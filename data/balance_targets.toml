@@ -119,6 +119,17 @@ generator_tier_multiple = 13.1
 # which puts the T2 extractor's at 10.4, from 9.
 extractor_upkeep_t1 = 2
 extractor_upkeep_tier_multiple = 5.196
+# Build power by tier (Pass 7, the same pick): the T1 factories' 20 and the T1 engineer's 5 are
+# the anchors, and each kind of factory, and the engineers, go up a multiple a tier, the one through
+# today's T3 (a fit of logs, whole points): land 20, 42, 90; air 20, 49, 120; naval 20, 55, 150;
+# engineers 5, 12, 30. Support factories build at their headquarters' power. A factory's cost
+# follows its build power ([price_list.factories]). The T2 naval factory's falls most, 90 to 55:
+# the soaks (2026-11-28) kept the first T2 and T3 factories and the match lengths within a minute
+# or two, the first T3 on Scattered Isles 2 minutes later.
+factory_build_power_t1 = 20
+factory_build_power_tier_multiple = { land = 2.121, air = 2.449, naval = 2.739 }
+engineer_build_power_t1 = 5
+engineer_build_power_tier_multiple = 2.449
 
 [pace]
 # Minutes, AI against AI of equal skill.

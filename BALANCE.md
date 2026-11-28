@@ -700,6 +700,15 @@ out close and why: evidence about the process, not a target.
   Extractor upkeep goes 5.196 times a tier, through the T3 extractor's 54, so the T2 one's is
   10.4, from 9. No fight moves. In the soaks the first T2 factory and match lengths are
   unchanged and the first T3 factory comes about a minute sooner.
+- Pass 7, build power (2026-11-28, the same pick). The T1 factories' 20 and the T1 engineer's 5
+  are the anchors, and each kind of factory, and the engineers, go up a multiple a tier, the one
+  through today's T3, in whole points (`[economy] factory_build_power_tier_multiple`): land 20,
+  42, 90; air 20, 49, 120; naval 20, 55, 150; engineers 5, 12, 30, as today. Support factories
+  build at their headquarters' power. Costs follow by the factory recipe: the T2 land factory
+  +1.6%, the T2 air factory +9.8% (its support factory +21%), the T2 naval factory -18.7% and
+  its support factory -36.7%.
+  In the soaks the first T2 factory is unchanged, the first T3 within a minute (2 minutes later
+  on Scattered Isles), and match lengths move both ways. 270 unit families are not derived yet.
 
 ## Order of work
 
