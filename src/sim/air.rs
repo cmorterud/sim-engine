@@ -3,7 +3,7 @@
 //! it never stops, so it turns in arcs and makes passes over its target. With nothing to do it
 //! lands. It burns fuel as it flies, and refuels and is repaired on an airfield.
 
-use super::components::{rotate_toward, Combat, Flight, Order, OrderKind, Position, SimId, Turning, UnitStats, Velocity};
+use super::components::{rotate_toward, Combat, Flight, MoveLanding, Order, OrderKind, Position, SimId, Turning, UnitStats, Velocity};
 use super::config::GRAVITY_RAW;
 use super::spatial::GridEntry;
 use super::terrain::Terrain;
@@ -296,7 +296,7 @@ impl SimWorld {
             let patrolling = patrol.is_some();
 
             // On patrol and low on fuel, it goes to the nearest airfield of its team.
-            if patrolling && flight.refit.is_none() && flight.fuel * 100 < flight.max_fuel * REFUEL_SHARE_PERCENT {
+            if patrolling && flight.move_landing.is_none() && flight.refit.is_none() && flight.fuel * 100 < flight.max_fuel * REFUEL_SHARE_PERCENT {
                 let nearest = stagings.iter().filter(|spot| spot.team == stats.team).min_by_key(|spot| (here.distance_squared(&spot.center), spot.id));
                 if let Some(spot) = nearest {
                     flight.refit = Some(spot.id);
@@ -359,6 +359,13 @@ impl SimWorld {
             let mut heading_for = if staging.is_some() { None } else { target.or(ground_target) };
             let attacking = heading_for.is_some();
             let close = Fp::from_bits(stats.max_speed.to_bits().saturating_mul(ARRIVE_TICKS));
+            let low_approach_height = stats.radius * 2;
+            let fits = |point: Vec2Fp| {
+                // The cell as units count it, so mirror-image spots on a cell's edge
+                // are in mirror-image cells.
+                let (cell_x, cell_y) = terrain.unit_cell_of(point);
+                terrain.in_bounds(point) && terrain.is_passable(point) && !occupancy.contains_key(&((cell_y * terrain.cells_per_side() + cell_x) as u32))
+            };
             // Where a move it has just finished was to: its spot to land on.
             let mut arrived_at = None;
             if let Some(index) = staging {
@@ -376,21 +383,33 @@ impl SimWorld {
                     (flight.speed, flight.altitude) = (Fp::ZERO, Fp::ZERO);
                     continue;
                 }
-            } else if heading_for.is_none() && order.kind != OrderKind::Idle {
+            } else if heading_for.is_none() && order.kind != OrderKind::Idle && flight.move_landing.is_none() {
                 let goal = flow.goal(order.route).unwrap_or(here);
                 // Following a unit never ends: it keeps making passes over it.
                 let ends = order.kind != OrderKind::Attack && !flow.is_following(order.route);
-                // A move is to its own spot, in its group's grid or the goal itself. The last one,
-                // which it lands at, is over once it is close enough to slow down onto it; one on a
-                // patrol, or with more to come, once it is there. An attack-move is over at its
-                // goal, as it always was: it is a sweep, and fighting it lands only where it can.
+                // Final moves keep their order through touchdown. A short move from rest also
+                // lands there, so a queued point nearby cannot be skipped before takeoff.
+                // Airborne waypoints, patrols and attack-moves are reached in flight.
                 let spot = if ends { order.slot.unwrap_or(goal) } else { goal };
-                let last = order.kind == OrderKind::Move && !patrolling && queue.is_none_or(|queue| queue.0.is_empty());
-                let reach = if last { stopping_distance(stats.max_speed, stats.max_speed) + close } else { close };
+                let grounded = !flight.airborne() && flight.speed == Fp::ZERO;
+                let land_at_goal = order.kind == OrderKind::Move && !patrolling && (grounded || queue.is_none_or(|queue| queue.0.is_empty()));
+                let reach = if land_at_goal { stopping_distance(stats.max_speed, stats.max_speed) + close } else { close };
                 if ends && here.distance_squared(&spot) <= wide_mul(reach, reach) {
-                    flow.release(order.route);
-                    *order = Order::IDLE;
-                    arrived_at = Some(spot);
+                    if land_at_goal {
+                        if let Some(spot) = free_spot(id, spot, turning.facing, stats.radius, &taken, fits) {
+                            flight.spot = Some(spot);
+                            // A replacement order can arrive while a short move is still
+                            // lifting or turning. It can line up again at the same low height.
+                            let low_and_slow = flight.altitude <= low_approach_height && flight.speed <= stats.max_speed / 4;
+                            flight.move_landing = Some(if low_and_slow { MoveLanding::Reposition } else { MoveLanding::Glide });
+                            taken.push((id, spot, stats.radius));
+                        }
+                    }
+                    if flight.move_landing.is_none() {
+                        flow.release(order.route);
+                        *order = Order::IDLE;
+                        arrived_at = Some(spot);
+                    }
                 } else {
                     heading_for = Some(spot);
                 }
@@ -417,23 +436,16 @@ impl SimWorld {
             // or heading out over it, it turns back in first.
             let glide = turning.facing.scaled(flight.speed.saturating_mul(fp_int(LANDING_TICKS / 2 + 1)));
             let near_edge = !terrain.in_bounds(here) || !terrain.in_bounds(here + glide);
-            let idle = heading_for.is_none() && !patrolling && flight.refit.is_none();
+            let settling = heading_for.is_none() && flight.refit.is_none() && (!patrolling || flight.move_landing.is_some());
             // It lands on a spot of its own, on open ground, off any structure (such as the
             // facility it has just left) and clear of the other aircraft down or coming down:
             // where it finished its move, or else where it would come to a stop flying straight
             // on. In the air, aircraft fly through one another as their ways cross; on the
             // ground they never overlap (the design owner, 2026-11-27). One already resting
             // keeps where it is.
-            if !idle {
+            if !settling {
                 flight.spot = None;
             } else if flight.spot.is_none() {
-                let fits = |point: Vec2Fp| {
-                    let on_map = terrain.in_bounds(point);
-                    // The cell as units count it, so that mirror-image spots on a cell's edge
-                    // are in mirror-image cells.
-                    let (cell_x, cell_y) = terrain.unit_cell_of(point);
-                    on_map && terrain.is_passable(point) && !occupancy.contains_key(&((cell_y * terrain.cells_per_side() + cell_x) as u32))
-                };
                 flight.spot = if !flight.airborne() && flight.speed == Fp::ZERO && fits(here) {
                     Some(here)
                 } else {
@@ -448,16 +460,23 @@ impl SimWorld {
             // On its way to its spot, it slows as it nears it so as to stop on it, and comes
             // down once it is slowing.
             let mut final_speed = None;
-            if let (true, Some(spot)) = (idle, flight.spot) {
+            if let (true, Some(spot)) = (settling, flight.spot) {
                 if spot != here {
                     heading_for = Some(spot);
                     let distance = sqrt_wide(here.distance_squared(&spot));
                     final_speed = Some((speed_to_stop_in(distance, stats.max_speed).max(stats.max_speed / LANDING_TICKS), distance));
                 }
             }
-            let landing = idle && flight.spot == Some(here);
+            let landing = settling && flight.spot == Some(here);
             // Out of fuel, it flies at half its height and speed.
             let (top_speed, height) = (if flight.out_of_fuel() { stats.max_speed / 2 } else { stats.max_speed }, flight.cruising_height());
+            let repositioning = flight.move_landing == Some(MoveLanding::Reposition);
+            let reposition_turn = heading_for.filter(|_| repositioning).map(|point| {
+                let toward = (point - here).normalized();
+                (toward, rotate_toward(turning.facing, toward, turning.max_turn))
+            });
+            let reposition_height = height.min(low_approach_height);
+            let reposition_climb = (reposition_height / (LANDING_TICKS / 2)).max(Fp::DELTA);
             // A fighter in range behind an aircraft it attacks eases off to the speed its target
             // flies away from it, to stay on its tail rather than overshoot and loop round; never
             // below half its own, and it still turns no faster than it can.
@@ -477,7 +496,7 @@ impl SimWorld {
             // full speed it makes at full speed. In a dogfight too (the design owner, 2026-11-26).
             // Not while a bomber breaks off, which flies on on purpose.
             let floor = flight.min_speed.min(top_speed);
-            let turning_in = heading_for.filter(|_| floor < top_speed && !flight.hovers && !flight.breaking_off && !hold && !landing).and_then(|point| {
+            let turning_in = heading_for.filter(|_| floor < top_speed && !flight.hovers && !flight.breaking_off && !hold && !landing && !repositioning).and_then(|point| {
                 let offset = point - here;
                 let facing = turning.facing;
                 (offset != Vec2Fp::ZERO && inside_turn(facing, offset, turn_radius(top_speed, turning.max_turn))).then_some(())?;
@@ -493,7 +512,21 @@ impl SimWorld {
             if landing {
                 // On its spot, it has stopped, and settles onto it.
                 flight.speed = Fp::ZERO;
-                flight.altitude = down(flight.altitude, flight.elevation, Fp::ZERO);
+                let descent = if repositioning { reposition_climb } else { flight.elevation / LANDING_TICKS };
+                flight.altitude = (flight.altitude - descent).max(Fp::ZERO);
+                if !flight.airborne() && flight.move_landing.take().is_some() {
+                    flow.release(order.route);
+                    *order = Order::IDLE;
+                }
+            } else if let Some((toward, facing)) = reposition_turn {
+                // Lift and line up at low altitude before translating toward the spot.
+                flight.altitude = (flight.altitude + reposition_climb).min(reposition_height);
+                let speed_limit = top_speed / 4;
+                flight.speed = if flight.altitude == reposition_height && facing == toward {
+                    up(flight.speed, stats.max_speed, final_speed.map_or(speed_limit, |(speed, _)| speed.min(speed_limit)))
+                } else {
+                    Fp::ZERO
+                };
             } else if hold {
                 flight.speed = down(flight.speed, stats.max_speed, Fp::ZERO);
                 flight.altitude = up(flight.altitude, flight.elevation, height);
@@ -535,8 +568,12 @@ impl SimWorld {
                 (spare > 0).then(|| throw.saturating_add(stats.max_speed.saturating_mul(fp_int(spare))))
             });
             let facing = turning.facing;
-            turning.facing = match heading_for {
-                Some(point) => {
+            turning.facing = match (heading_for, reposition_turn) {
+                (_, Some((_, turned))) => {
+                    flight.breaking_off = false;
+                    turned
+                }
+                (Some(point), None) => {
                     let offset = point - here;
                     let distance_squared = here.distance_squared(&point);
                     if !attacking || flight.hovers {
@@ -570,13 +607,13 @@ impl SimWorld {
                     }
                 }
                 // On its spot, it stays facing the way it came in.
-                None if landing => {
+                (None, None) if landing => {
                     flight.breaking_off = false;
                     facing
                 }
                 // Over water or cliffs, or waiting for a pad, it circles where it is, unless that
                 // would take it off the map, and past the edge it turns back onto it.
-                None => {
+                (None, None) => {
                     flight.breaking_off = false;
                     let toward = if near_edge { (center - here).normalized() } else { Vec2Fp::new(-facing.y, facing.x) };
                     rotate_toward(facing, toward, turning.max_turn)

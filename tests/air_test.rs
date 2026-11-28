@@ -4,7 +4,7 @@
 use sim_engine::math::fp::{fp_int, Fp, Vec2Fp};
 use sim_engine::sim::blueprints::Res;
 use sim_engine::sim::commands::SimCommand;
-use sim_engine::sim::components::{OrderKind, SimId, Team};
+use sim_engine::sim::components::{Combat, OrderKind, SimId, Team, Turning};
 use sim_engine::sim::config::{SimConfig, TerrainStyle};
 use sim_engine::math::rect::RectFp;
 use sim_engine::sim::world::SimWorld;
@@ -56,18 +56,20 @@ fn aircraft_fly_over_walls_at_their_height_and_land_where_they_were_sent() {
     let scout = spawn(&mut world, "t1_air_scout", Team::Blue, point(1_000, 2_500));
     let goal = point(3_500, 2_500);
     world.advance_tick(&[SimCommand::Move { units: vec![scout], goal }]);
-    let arrived = (0..400).find(|_| {
+    let approach = (0..400).find(|_| {
         world.advance_tick(&[]);
         let at = world.unit_position(scout).unwrap();
-        let idle = world.unit_order(scout).unwrap().kind == OrderKind::Idle;
-        assert!(idle || at.z == world.terrain.height_at(at.xy()) + scout_height(&world), "it flies at its own height");
-        idle
+        let reserved = flight(&world, scout).spot.is_some();
+        assert!(reserved || at.z == world.terrain.height_at(at.xy()) + scout_height(&world), "it flies at its own height");
+        reserved
     });
-    assert!(arrived.is_some(), "it should get there");
+    assert!(approach.is_some(), "it should start landing");
+    assert_eq!(world.unit_order(scout).unwrap().kind, OrderKind::Move);
     assert!(distance(&world, scout, goal) < 800, "close enough to slow down onto it");
     // It slows, comes down, and rests on the goal itself.
     run(&mut world, 60);
     let landed = world.unit_position(scout).unwrap();
+    assert_eq!(world.unit_order(scout).unwrap().kind, OrderKind::Idle);
     assert_eq!(landed.z, world.terrain.height_at(landed.xy()) + fp_int(8), "it rests on the ground");
     assert!(distance(&world, scout, goal) < 2, "on the goal: {landed:?}");
     run(&mut world, 50);
@@ -277,6 +279,156 @@ fn an_aircraft_told_to_follow_a_unit_keeps_with_it() {
 
 fn flight(world: &SimWorld, id: SimId) -> sim_engine::sim::components::Flight {
     *world.ecs.get::<&sim_engine::sim::components::Flight>(world.unit_entity(id).unwrap()).unwrap()
+}
+
+fn landed_bomber(world: &mut SimWorld) -> (SimId, Vec2Fp) {
+    let bomber = spawn(world, "t3_strategic_bomber", Team::Blue, point(2_000, 2_500));
+    run(world, 80);
+    assert!(!flight(world, bomber).airborne());
+    world.ecs.get::<&mut Turning>(world.unit_entity(bomber).unwrap()).unwrap().facing = point(1, 0);
+    (bomber, world.unit_position(bomber).unwrap().xy())
+}
+
+#[test]
+fn a_grounded_bomber_lifts_turns_and_lands_at_short_destinations() {
+    for (dx, dy) in [(8, 0), (300, 0), (0, 300), (0, -300), (-300, 0), (360, 480), (720, 0)] {
+        let mut world = world();
+        let (bomber, start) = landed_bomber(&mut world);
+        let goal = start + point(dx, dy);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+        let first = flight(&world, bomber);
+        assert!(first.altitude > Fp::ZERO);
+        assert_eq!(world.unit_position(bomber).unwrap().xy(), start, "first it lifts in place");
+        let mut peak = first.altitude;
+        let mut farthest = 0;
+        let arrived = (0..180).any(|_| {
+            assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Move);
+            world.advance_tick(&[]);
+            let f = flight(&world, bomber);
+            peak = peak.max(f.altitude);
+            farthest = farthest.max(distance(&world, bomber, start));
+            !f.airborne()
+        });
+        assert!(arrived, "failed to land at offset ({dx}, {dy})");
+        assert!(peak > first.altitude && peak < first.elevation, "a gradual climb stays low");
+        let direct_distance = (i64::from(dx).pow(2) + i64::from(dy).pow(2)).isqrt();
+        assert!(farthest <= direct_distance + 2, "the bomber should travel directly to its spot");
+        let landed = world.unit_position(bomber).unwrap();
+        assert_eq!(landed.xy(), goal);
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Idle);
+        assert_eq!(flight(&world, bomber).speed, Fp::ZERO);
+        run(&mut world, 20);
+        assert_eq!(world.unit_position(bomber), Some(landed));
+    }
+}
+
+#[test]
+fn nearby_queued_bomber_waypoints_are_visited_in_order() {
+    let mut world = world();
+    let (bomber, start) = landed_bomber(&mut world);
+    let goals = [start + point(-80, 0), start + point(30, 70), start + point(50, -60)];
+    let commands: Vec<_> = goals.iter().map(|&goal| SimCommand::FormationMove {
+        units: vec![bomber], goal, attack: false, queued: true,
+    }).collect();
+    world.advance_tick(&commands);
+    let mut visited = Vec::new();
+    for _ in 0..400 {
+        world.advance_tick(&[]);
+        if !flight(&world, bomber).airborne() {
+            let point = world.unit_position(bomber).unwrap().xy();
+            if visited.last() != Some(&point) {
+                visited.push(point);
+            }
+        }
+    }
+    assert_eq!(visited, goals);
+    assert!(world.order_queues.is_empty());
+    assert_eq!(world.flow_field.route_count(), 0);
+}
+
+#[test]
+fn a_patrol_queued_during_a_short_bomber_move_starts_after_touchdown() {
+    let mut world = world();
+    let (bomber, start) = landed_bomber(&mut world);
+    let goal = start + point(100, 0);
+    world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+    world.advance_tick(&[SimCommand::Patrol { units: vec![bomber], points: vec![goal, goal + point(0, 1_000)], queued: true }]);
+    let landed = (0..180).any(|_| {
+        world.advance_tick(&[]);
+        !flight(&world, bomber).airborne() && world.unit_position(bomber).unwrap().xy() == goal
+    });
+    assert!(landed, "the queued patrol waits for the active move");
+    run(&mut world, 100);
+    assert!(flight(&world, bomber).airborne(), "then the patrol starts");
+    assert!(distance(&world, bomber, goal) > 100);
+}
+
+#[test]
+fn a_new_bomber_move_replaces_the_reserved_short_landing() {
+    for stop_first in [false, true] {
+        let mut world = world();
+        let (bomber, start) = landed_bomber(&mut world);
+        let first = start + point(-200, 0);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal: first }]);
+        assert_eq!(flight(&world, bomber).spot, Some(first));
+        run(&mut world, 6);
+        assert!(flight(&world, bomber).airborne());
+        if stop_first {
+            world.advance_tick(&[SimCommand::Stop { units: vec![bomber] }]);
+            assert_eq!(world.flow_field.route_count(), 0);
+            assert_ne!(flight(&world, bomber).spot, Some(first));
+        }
+        let goal = world.unit_position(bomber).unwrap().xy() + point(0, -160);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+        assert_eq!(flight(&world, bomber).spot, Some(goal));
+        run(&mut world, 150);
+        assert_eq!(world.unit_position(bomber).unwrap().xy(), goal);
+        assert!(!flight(&world, bomber).airborne());
+        assert_eq!(world.flow_field.route_count(), 0);
+    }
+}
+
+#[test]
+fn a_short_bomber_move_uses_open_ground_beside_a_blocked_destination() {
+    let mut world = world();
+    let (bomber, start) = landed_bomber(&mut world);
+    let goal = start + point(0, 200);
+    world.add_box_obstacle(RectFp::new(goal - point(24, 24), goal + point(24, 24)));
+    world.prepare_map();
+    world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+    run(&mut world, 180);
+    let landed = world.unit_position(bomber).unwrap().xy();
+    assert!(world.terrain.is_passable(landed));
+    assert!(distance(&world, bomber, goal) < 70, "lands near the requested spot");
+    assert_ne!(landed, start);
+    assert!(!flight(&world, bomber).airborne());
+}
+
+#[test]
+fn a_bomber_lands_at_the_end_of_a_move_despite_acquiring_a_target() {
+    for enemy_at in [point(2_100, 900), point(4_100, 1_300)] {
+        let mut world = world();
+        let bomber = spawn(&mut world, "t3_strategic_bomber", Team::Blue, point(1_100, 1_100));
+        let enemy = spawn(&mut world, "t1_medium_tank", Team::Red, enemy_at);
+        let goal = point(4_100, 1_100);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+        let entity = world.unit_entity(bomber).unwrap();
+        let mut acquired = false;
+        let did_land = (0..300).any(|_| {
+            assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Move);
+            acquired |= world.ecs.get::<&Combat>(entity).unwrap().target == Some(enemy);
+            world.advance_tick(&[]);
+            !flight(&world, bomber).airborne() && world.unit_position(bomber).unwrap().xy() == goal
+        });
+        assert!(acquired, "the bomber still acquires targets during a move");
+        assert!(did_land, "the acquired target must not interrupt touchdown");
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Idle);
+        if enemy_at.x < goal.x {
+            run(&mut world, 100);
+            assert!(!flight(&world, bomber).airborne(), "it should not resume pursuing the distant target");
+            assert_eq!(world.unit_position(bomber).unwrap().xy(), goal);
+        }
+    }
 }
 
 fn staging_center() -> Vec2Fp {

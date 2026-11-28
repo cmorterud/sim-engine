@@ -1735,6 +1735,11 @@ impl SimWorld {
                 self.flow_field.release(current.route);
             }
             *current = order;
+            if let Ok(mut flight) = self.ecs.get::<&mut Flight>(entity) {
+                if flight.move_landing.take().is_some() {
+                    flight.spot = None;
+                }
+            }
         }
     }
 
@@ -3008,16 +3013,16 @@ impl SimWorld {
                 // Drop a target that has died, moved out of range, or gone out of sight. On an
                 // attack-move, a unit keeps its target until it dies, out of range or sight, as if
                 // told to attack it, and goes after it, unless there is another within reach
-                // to fire at. So does a bomber on any order: each pass
+                // to fire at. A bomber also keeps a target between passes: each pass
                 // carries it past, out of range and out of its own sight, and dropping the target
-                // then sent the next bomb at whatever was nearest. A torpedo bomber, which makes a
-                // bomber's runs, keeps its ship so. Only a cloak, or a change that
-                // puts the target beyond its weapon, breaks it off.
+                // then sent the next bomb at whatever was nearest. A torpedo bomber keeps its
+                // ship the same way. During a plain move, targets fall away as they leave range
+                // so the aircraft can land without resuming pursuit of a distant target.
                 // Movement does the chasing. Builders are left out, since their walks are among
                 // their tasks, except one on patrol with nothing in hand. On patrol, a unit gives
                 // up a target its team has lost sight of, and goes back to its patrol.
                 let free_builder = builder.is_none_or(|builder| builder.tasks.is_empty() && patrolling);
-                let runs = bomb_bay.is_some() || (torpedo && flight.is_some());
+                let runs = order.kind != OrderKind::Move && (bomb_bay.is_some() || (torpedo && flight.is_some()));
                 let sticky = runs || (order.kind == OrderKind::AttackMove && free_builder);
                 if let Some(target) = combat.target {
                     // Not one too close for artillery, which could neither fire nor chase it.
