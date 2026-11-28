@@ -1742,6 +1742,11 @@ impl SimWorld {
                 self.flow_field.release(current.route);
             }
             *current = order;
+            if let Ok(mut flight) = self.ecs.get::<&mut Flight>(entity) {
+                if flight.move_landing.take().is_some() {
+                    flight.spot = None;
+                }
+            }
         }
     }
 
