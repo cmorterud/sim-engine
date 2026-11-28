@@ -362,7 +362,7 @@ struct Forces {
     /// Idle T1 land combat units, which fit a light transport.
     idle_light_combat: Vec<(SimId, Vec2Fp)>,
     /// T1 land combat units on their way somewhere, such as new ones walking out to the rally
-    /// point, which will be idle, and fit a light transport, soon.
+    /// point, or sent at an enemy near home, which will be idle, and fit a light transport, soon.
     moving_light_combat: usize,
     strategic_launchers: Vec<LauncherInfo>,
     strategic_defenses: Vec<LauncherInfo>,
@@ -963,7 +963,12 @@ impl AiBrain {
                             forces.idle_light_combat.push((id, position));
                         }
                     }
-                    if order.kind == OrderKind::Move && unit.tier == 1 && finished && world.ecs.get::<&crate::sim::components::Boarding>(entity).is_err() {
+                    // Those sent at an enemy near home count too, as they come back idle there: on
+                    // Scattered Isles, Light Walkers sent at enemies near home counted as neither
+                    // idle nor moving, so a squad was built for the waiting transport again and
+                    // again, and forty-one stood at home (2026-11-28).
+                    let defending = order.kind == OrderKind::AttackMove && position.distance_squared(&self.home) <= wide_mul(fp_int(DEFEND_RADIUS_UNITS), fp_int(DEFEND_RADIUS_UNITS));
+                    if (order.kind == OrderKind::Move || defending) && unit.tier == 1 && finished && world.ecs.get::<&crate::sim::components::Boarding>(entity).is_err() {
                         forces.moving_light_combat += 1;
                     }
                 }
