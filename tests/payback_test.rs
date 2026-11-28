@@ -132,3 +132,14 @@ fn build_power_grows_by_its_tier_multiples() {
     }
     assert_eq!(checked, 13, "the 10 land and air factories and three engineers");
 }
+
+/// The one-structure economy families are their own anchors (`[economy]`, Pass 7, 2026-11-28):
+/// the storages' storage and the Geothermal Plant's income.
+#[test]
+fn single_structure_families_are_their_anchors() {
+    let (economy, db) = (economy(), BlueprintDb::standard());
+    let unit = |key: &str| db.get(db.find(key).expect("a unit"));
+    assert_eq!(unit("mass_storage").mass_storage.to_num::<f64>(), number(&economy["mass_storage_t1"]));
+    assert_eq!(unit("energy_storage").energy_storage.to_num::<f64>(), number(&economy["energy_storage_t1"]));
+    assert_eq!(per_second(unit("geothermal_plant").energy_income), number(&economy["geothermal_income_t1"]));
+}

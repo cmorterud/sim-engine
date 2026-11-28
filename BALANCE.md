@@ -712,6 +712,17 @@ out close and why: evidence about the process, not a target.
   The island spending test now plays three seeds and checks the mean: seed 1 alone launched
   11,952 of build time in ships with the T2 land factory at 42, against about 50,000 on seeds 2
   and 3. 275 unit families are not derived yet.
+- Pass 7, adjacency (2026-11-28, the design owner's pick: by contact, one anchor a giver). Each
+  giver's anchor an effect is what it gives a neighbor no bigger than itself, the inspiration's
+  bonus to the smallest neighbor; a bigger neighbor gets the share of its edge the giver
+  touches, the giver's footprint over its size class (`[adjacency]`,
+  `sim::blueprints::by_contact`). The inspiration's table follows this but for a few cases,
+  which move: an extractor's discount to a factory 7.5% to 2.5% (by tier 10% and 12.5% to 3.75%
+  and 5%), a T2 generator's or geothermal plant's to a factory 12.5% to 9.4%, a T3 generator's
+  15.6% to 18.75%, the T3 fabricator's to a 3 by 3 neighbor 12.5% to 20%, and the largest
+  neighbors' odd values. Storage and the Geothermal Plant's income are their own anchors. The AI
+  does not plan around adjacency, and the goldens are unchanged. 264 unit families are not
+  derived yet.
 
 ## Order of work
 

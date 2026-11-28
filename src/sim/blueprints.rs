@@ -192,29 +192,58 @@ pub struct AdjacencyBonus {
 pub const ADJACENCY_SCALE: i64 = 100_000;
 
 impl AdjacencyGiver {
-    /// The inspiration's numbers, unchanged.
+    /// Its footprint, the size class it gives at full strength up to.
+    pub const fn size(self) -> usize {
+        match self {
+            Self::T2Power | Self::Geothermal | Self::T3Fabricator => 3,
+            Self::T3Power => 4,
+            _ => 1,
+        }
+    }
+
+    /// Its bonuses, by contact (2026-11-28, the design owner's pick, `[adjacency]` in
+    /// data/balance_targets.toml): each giver has one anchor an effect, what it gives a neighbor
+    /// no bigger than itself, and a bigger neighbor gets the share of its edge the giver touches,
+    /// the giver's size over its own. A full ring of givers gives every size about the same. The
+    /// anchors are the inspiration's bonuses to the smallest neighbor, which its table follows by
+    /// this rule but for a few cases, the extractors' larger discount to factories above all.
     pub const fn bonus(self) -> AdjacencyBonus {
         const NONE: [i32; 5] = [0; 5];
+        let size = self.size();
         let (weapon_energy, rate_of_fire) = match self {
-            Self::T1Power => ([2_500, 1_250, 830, 625, 500], [4_000, 1_250, 830, 625, 500]),
-            Self::T2Power | Self::Geothermal => ([5_000; 5], [6_250, 6_250, 6_250, 6_250, 2_500]),
-            Self::T3Power => ([7_500; 5], [10_000, 10_000, 10_000, 10_000, 4_000]),
+            Self::T1Power => (by_contact(2_500, size), by_contact(4_000, size)),
+            Self::T2Power | Self::Geothermal => (by_contact(5_000, size), by_contact(6_250, size)),
+            Self::T3Power => (by_contact(7_500, size), by_contact(10_000, size)),
             _ => (NONE, NONE),
         };
         let (energy_active, upkeep, mass_active, mass_output, energy_output) = match self {
-            Self::T1Power => ([6_250, 3_125, 2_080, 1_563, 250], [6_250, 3_125, 2_080, 1_563, 1_250], NONE, NONE, NONE),
-            Self::T2Power | Self::Geothermal => ([12_500; 5], [12_500; 5], NONE, NONE, NONE),
-            Self::T3Power => ([18_750, 18_750, 18_750, 15_620, 5_000], [18_750; 5], NONE, NONE, NONE),
-            Self::T1Extractor => (NONE, NONE, [10_000, 5_000, 3_330, 7_500, 7_500], NONE, NONE),
-            Self::T2Extractor => (NONE, NONE, [15_000, 7_500, 5_000, 10_000, 10_000], NONE, NONE),
-            Self::T3Extractor => (NONE, NONE, [20_000, 10_000, 6_670, 12_500, 12_500], NONE, NONE),
-            Self::T1Fabricator => (NONE, NONE, [2_500, 1_250, 833, 1_250, 750], NONE, NONE),
-            Self::T3Fabricator => (NONE, NONE, [20_000, 20_000, 12_500, 20_000, 3_750], NONE, NONE),
-            Self::MassStorage => (NONE, NONE, NONE, [12_500, 6_250, 3_000, 3_125, 2_500], NONE),
-            Self::EnergyStorage => (NONE, NONE, NONE, NONE, [25_000, 12_500, 8_334, 6_250, 5_000]),
+            Self::T1Power => (by_contact(6_250, size), by_contact(6_250, size), NONE, NONE, NONE),
+            Self::T2Power | Self::Geothermal => (by_contact(12_500, size), by_contact(12_500, size), NONE, NONE, NONE),
+            Self::T3Power => (by_contact(18_750, size), by_contact(18_750, size), NONE, NONE, NONE),
+            Self::T1Extractor => (NONE, NONE, by_contact(10_000, size), NONE, NONE),
+            Self::T2Extractor => (NONE, NONE, by_contact(15_000, size), NONE, NONE),
+            Self::T3Extractor => (NONE, NONE, by_contact(20_000, size), NONE, NONE),
+            Self::T1Fabricator => (NONE, NONE, by_contact(2_500, size), NONE, NONE),
+            Self::T3Fabricator => (NONE, NONE, by_contact(20_000, size), NONE, NONE),
+            Self::MassStorage => (NONE, NONE, NONE, by_contact(12_500, size), NONE),
+            Self::EnergyStorage => (NONE, NONE, NONE, NONE, by_contact(25_000, size)),
         };
         AdjacencyBonus { energy_active, mass_active, upkeep, mass_output, energy_output, weapon_energy, rate_of_fire }
     }
+}
+
+/// A giver's anchor to each size class of neighbor, by contact: the whole anchor to one no bigger
+/// than the giver, and to a bigger one the giver's size over its own, rounded.
+pub const fn by_contact(anchor: i32, giver_size: usize) -> [i32; 5] {
+    let mut bonuses = [0; 5];
+    let mut index = 0;
+    while index < 5 {
+        let size = (index + 1) as i32;
+        let touches = if (giver_size as i32) < size { giver_size as i32 } else { size };
+        bonuses[index] = (anchor * touches + size / 2) / size;
+        index += 1;
+    }
+    bonuses
 }
 
 /// What a factory builds: land units or aircraft. Headquarters and support factories of a kind

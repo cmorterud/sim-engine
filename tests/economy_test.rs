@@ -484,15 +484,16 @@ fn factory_demand(neighbors: &[&str]) -> (f64, f64) {
 }
 
 #[test]
-fn neighbors_cut_a_factorys_costs_as_in_faf() {
+fn neighbors_cut_a_factorys_costs_by_contact() {
     let (base_mass, base_energy) = factory_demand(&[]);
     // A T1 generator takes 1.563% off a factory's energy, and nothing off its mass.
     let (mass, energy) = factory_demand(&["power_generator", "power_generator"]);
     assert!((mass - base_mass).abs() < 1e-5, "materiel should not change: {mass} against {base_mass}");
     assert!((energy / base_energy - 0.968_74).abs() < 0.000_2, "two T1 generators: {}", energy / base_energy);
-    // A T1 extractor takes 7.5% off its mass.
+    // A T1 extractor takes 2.5% off its mass: its 10% to a neighbor its size, by the quarter of a
+    // factory's edge it touches ([adjacency], 2026-11-28; 7.5% before).
     let (mass, _) = factory_demand(&["mass_extractor"]);
-    assert!((mass / base_mass - 0.925).abs() < 0.000_2, "an extractor: {}", mass / base_mass);
+    assert!((mass / base_mass - 0.975).abs() < 0.000_2, "an extractor: {}", mass / base_mass);
     // Mass storage gives a factory nothing.
     let (mass, energy) = factory_demand(&["mass_storage"]);
     assert!((mass - base_mass).abs() < 1e-5 && (energy - base_energy).abs() < 1e-5);
