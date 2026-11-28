@@ -1090,3 +1090,42 @@ fn fighters_fire_only_within_their_nose_arc() {
         assert!(fired >= 3, "{key} fired {fired} shots");
     }
 }
+
+/// An automatically acquired ground target is a real attack order. A replacement move
+/// must not resume that attack when it arrives, even with fog disabled.
+#[test]
+fn a_move_cancels_an_automatic_bomber_attack_past_arrival() {
+    for key in ["t1_bomber", "t3_strategic_bomber", "t2_gunship"] {
+        let mut world = world();
+        let plane = spawn(&mut world, key, Team::Blue, point(1_000, 1_000));
+        let target = spawn(&mut world, "t1_medium_tank", Team::Red, point(1_250, 1_000));
+        let entity = world.unit_entity(plane).unwrap();
+        let enemy = world.unit_entity(target).unwrap();
+        world.ecs.get::<&mut sim_engine::sim::components::Combat>(enemy).unwrap().range = Fp::ZERO;
+        let acquired = (0..100).any(|_| {
+            world.advance_tick(&[]);
+            world.unit_order(plane).unwrap().kind == OrderKind::Attack
+        });
+        assert!(acquired, "{key} should receive a real attack order");
+        assert_eq!(world.ecs.get::<&sim_engine::sim::components::Combat>(entity).unwrap().forced_target, Some(target));
+
+        let goal = point(4_500, 4_500);
+        world.advance_tick(&[SimCommand::Move { units: vec![plane], goal }]);
+        assert_eq!(world.unit_order(plane).unwrap().kind, OrderKind::Move);
+        assert_eq!(world.ecs.get::<&sim_engine::sim::components::Combat>(entity).unwrap().forced_target, None);
+        let arrived = (0..1_500).any(|_| {
+            world.advance_tick(&[]);
+            world.unit_order(plane).unwrap().kind == OrderKind::Idle
+        });
+        assert!(arrived, "{key} should finish the retreat");
+        for _ in 0..500 {
+            world.advance_tick(&[]);
+            assert_eq!(world.unit_order(plane).unwrap().kind, OrderKind::Idle, "{key} must not resume the cancelled attack");
+            let combat = world.ecs.get::<&sim_engine::sim::components::Combat>(entity).unwrap();
+            assert_eq!(combat.forced_target, None);
+            assert_eq!(combat.target, None);
+        }
+        assert!(world.unit_health(target).is_some(), "the original enemy still exists");
+        assert!(distance(&world, plane, goal) < 250, "{key} stays near the ordered destination");
+    }
+}
