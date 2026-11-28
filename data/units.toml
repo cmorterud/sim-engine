@@ -545,7 +545,9 @@ footprint = 1
 vision = 480
 requires_deposit = true
 mass_income = 6
-upkeep = 9
+# [economy] extractor_upkeep_tier_multiple (2026-11-28): the T1 extractor's 2 a second, times 5.196
+# a tier, 9 to 10.4.
+upkeep = "10.4"
 build_power = 15
 upgrades_to = "mass_extractor_t3"
 adjacency = "t2_extractor"
@@ -1070,14 +1072,16 @@ name = "Power Generator (T2)"
 class = "economy"
 tier = 2
 # Cost by its payback (2026-11-27, [economy] payback_seconds): what it makes in T2's 250 seconds,
-# energy at T2's rate: 1,320 to 1,250.
-mass = 1136
-energy = 11400
-build_time = 2081
+# energy at T2's rate: 1,320 to 1,250. Its income by [economy] generator_tier_multiple
+# (2026-11-28): the T1 generator's 20 a second times 13.1, 500 to 262, so its cost by the same
+# payback 1,250 to 655, and its build time with its mass.
+mass = 595
+energy = 6000
+build_time = 1090
 health = 2521
 footprint = 3
 vision = 480
-energy_income = 500
+energy_income = 262
 death_explosion = { damage = 1500, radius = 100 }
 adjacency = "t2_power"
 
@@ -1086,13 +1090,16 @@ id = "power_generator_t3"
 name = "Power Generator (T3)"
 class = "economy"
 tier = 3
-mass = 3240
-energy = 57600
-build_time = 6824
+# Its income by [economy] generator_tier_multiple (2026-11-28): the T1 generator's 20 a second times
+# 13.1 twice, 2,500 to 3,432. It keeps its own payback ([economy] payback_held), so its cost goes
+# with it, 3,816 to 5,251, and its build time with its mass.
+mass = 4458
+energy = 79300
+build_time = 9390
 health = 9014
 footprint = 4
 vision = 580
-energy_income = 2500
+energy_income = 3432
 death_explosion = { damage = 5500, radius = 200 }
 
 # Upgraded from a Radar, or built by T2 builders, and upgrades to a Deep Scan Array.

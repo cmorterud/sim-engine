@@ -88,13 +88,13 @@ economy = "not derived yet: the inspiration's build power"
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_extractor"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
+economy = "not derived yet: the inspiration's adjacency; its income and upkeep are the anchors ([economy] extractor_income_t1, [economy] extractor_upkeep_t1)"
 
 [units.power_generator]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.power_generator"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
+economy = "not derived yet: the inspiration's adjacency; its income is the anchor ([economy] generator_income_t1)"
 
 [units.mass_storage]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_storage"
@@ -212,13 +212,13 @@ special = "not derived yet: held, its blast on death"
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_extractor_t2"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
+economy = "not derived yet: the inspiration's adjacency; its income by rule, its tier's line unit's mass in the T1 extractor's time ([economy] extractor_income_t1), its upkeep [economy] extractor_upkeep_tier_multiple"
 
 [units.mass_extractor_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_extractor_t3, inside [broadsides] t3_battleship.mass_extractor_t3, one broadside"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
+economy = "not derived yet: the inspiration's adjacency; its income by rule, its tier's line unit's mass in the T1 extractor's time ([economy] extractor_income_t1), its upkeep [economy] extractor_upkeep_tier_multiple"
 
 [units.geothermal_plant]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.geothermal_plant"
@@ -404,14 +404,14 @@ economy = "not derived yet: the inspiration's build power"
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.power_generator_t2"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
+economy = "not derived yet: the inspiration's adjacency; its income by rule, [economy] generator_tier_multiple"
 special = "not derived yet: held, its blast on death"
 
 [units.power_generator_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.power_generator_t3"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
+economy = "not derived yet: the inspiration's adjacency; its income by rule, [economy] generator_tier_multiple"
 special = "not derived yet: held, its blast on death"
 
 [units.radar_t2]

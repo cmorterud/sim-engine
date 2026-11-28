@@ -73,7 +73,8 @@ fn an_extractor_upgrades_to_t2_and_then_t3_while_it_keeps_working() {
     });
     assert!(took.is_some_and(|took| (ticks - 10..=ticks + 5).contains(&took)), "{took:?}, not about {ticks}");
     world.advance_tick(&[]);
-    assert_eq!(one_tick(&mut world), (Res::from_num(6) / 10, -Res::from_num(9) / 10), "6 materiel a second, for 9 energy");
+    let t2_upkeep = world.blueprints.get(world.blueprints.id("mass_extractor_t2")).upkeep;
+    assert_eq!(one_tick(&mut world), (Res::from_num(6) / 10, -t2_upkeep), "6 materiel a second, for its upkeep ([economy] extractor_upkeep_tier_multiple)");
     assert_eq!(world.unit_health(mex), Some(world.blueprints.get(world.blueprints.id("mass_extractor_t2")).health), "full health kept at the same share");
 
     // And on to T3: 2,807 build time at the T2's 15 build power, about 187 seconds.

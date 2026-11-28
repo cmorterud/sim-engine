@@ -101,6 +101,24 @@ payback_held = { power_generator_t3 = 153, geothermal_plant = 16 }
 t1_extractor_seconds_per_anchor = [17, 21]
 # Tech costs (factory upgrades, T2 and T3 structures) scale with income, so the timings in [pace]
 # hold.
+# Incomes by tier (Pass 7, the design owner's pick, 2026-11-28: one T1 anchor a family, and one
+# multiple a tier, fitted so the soaks keep [pace]). The T1 Materiel Extractor's 2 a second and its
+# upkeep of 2, and the T1 Power Generator's 20 a second, are the anchors.
+# Extractors: each tier's buys its tier's land line unit's mass in the T1 extractor's time, 20
+# seconds, so 2, 6 and 18 a second as the Medium Tank, Heavy Tank and Heavy Walker go 40, 120 and
+# 360 (tests/payback_test.rs). That is today's: deposits are fixed, so this is what sets how fast
+# income grows.
+extractor_income_t1 = 2
+# Generators: times this a tier, the multiple nearest today's 500 and 2,500 (a fit of logs): 262
+# and 3,432. Each generator costs its payback of what it makes, so its size moves little but how
+# many are built: the soaks (2026-11-28) had the first T3 factory about a minute sooner, the first
+# T2 and the match lengths unchanged.
+generator_income_t1 = 20
+generator_tier_multiple = 13.1
+# Extractor upkeep: times this a tier, the multiple through the T3 extractor's 54 (3 to the 1.5),
+# which puts the T2 extractor's at 10.4, from 9.
+extractor_upkeep_t1 = 2
+extractor_upkeep_tier_multiple = 5.196
 
 [pace]
 # Minutes, AI against AI of equal skill.

@@ -66,3 +66,36 @@ fn fabricators_turn_energy_into_materiel_at_their_tiers_rate() {
     }
     assert_eq!(checked, 2, "the two fabricators");
 }
+
+/// A second's worth of a per-tick amount.
+fn per_second(amount: sim_engine::sim::blueprints::Res) -> f64 {
+    amount.to_num::<f64>() * TICKS_PER_SECOND as f64
+}
+
+/// Incomes by tier (`[economy]`, Pass 7, 2026-11-28): each tier's extractor buys its tier's land
+/// line unit's mass in the T1 extractor's time, and generators and extractor upkeep grow by their
+/// multiples a tier from their T1 anchors.
+#[test]
+fn incomes_grow_by_their_tier_multiples() {
+    let (economy, db) = (economy(), BlueprintDb::standard());
+    let targets: toml::Table = sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let line = targets["price_list"]["line"]["land"].as_array().expect("[price_list] line.land");
+    let line_mass = |tier: u8| db.get(db.find(line[usize::from(tier) - 1].as_str().expect("a key")).expect("a line unit")).mass.to_num::<f64>();
+    let close = |got: f64, wanted: f64, what: &str| assert!((got - wanted).abs() <= 0.05_f64.max(wanted * 0.002), "{what} is {got}, not {wanted}");
+    let anchor = |key: &str| number(&economy[key]);
+    let mut checked = 0;
+    for unit in db.iter().filter(|unit| unit.is_structure() && !is_fabricator(unit)) {
+        let tiers_up = i32::from(unit.tier) - 1;
+        if unit.requires_deposit && unit.mass_income > sim_engine::sim::blueprints::Res::ZERO {
+            close(per_second(unit.mass_income), anchor("extractor_income_t1") * line_mass(unit.tier) / line_mass(1), &format!("{}'s income", unit.key));
+            let upkeep = (anchor("extractor_upkeep_t1") * anchor("extractor_upkeep_tier_multiple").powi(tiers_up) * 10.0).round() / 10.0;
+            close(per_second(unit.upkeep), upkeep, &format!("{}'s upkeep", unit.key));
+            checked += 1;
+        } else if !unit.requires_vent && unit.energy_income > sim_engine::sim::blueprints::Res::ZERO && unit.class == sim_engine::sim::blueprints::UnitClass::Economy {
+            let income = (anchor("generator_income_t1") * anchor("generator_tier_multiple").powi(tiers_up)).round();
+            close(per_second(unit.energy_income), income, &format!("{}'s income", unit.key));
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 6, "three extractors and three generators");
+}
