@@ -513,10 +513,11 @@ fn energy_storage_holds_energy_and_adds_to_the_generators_it_touches() {
     assert_eq!(world.economies[0].energy_capacity - capacity, Res::from_num(10_000));
     // A T2 generator, of the 3 by 3 size, gets a twelfth more from each.
     let mut world = test_world();
+    let t2 = world.blueprints.get(id(&world, "power_generator_t2")).energy_income.to_num::<f64>() * 10.0;
     world.spawn_finished_structure(id(&world, "power_generator_t2"), Team::Blue, 50, 50).unwrap();
     world.spawn_finished_structure(storage, Team::Blue, 53, 50).unwrap();
     world.advance_tick(&[]);
-    assert!((per_second(&world) - 500.0 * 1.083_34).abs() < 0.01, "{}", per_second(&world));
+    assert!((per_second(&world) - t2 * 1.083_34).abs() < 0.01, "{}", per_second(&world));
 }
 
 #[test]

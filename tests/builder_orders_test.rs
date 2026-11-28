@@ -118,7 +118,8 @@ fn builders_that_cannot_build_a_new_structure_help_those_that_can() {
     world.advance_tick(&[SimCommand::Build { units: both, blueprint: generator_kind, cell_x: 40, cell_y: 50, queued: false }]);
     assert_eq!(tasks(&world, engineer), [BuildTask::Assist { target: commander }], "the engineer should help the commander");
     let stopped_at = progress(&world, factory).unwrap();
-    for _ in 0..300 {
+    // Not so long that the two finish the T2 generator (1,090 build time at about 57 build power).
+    for _ in 0..120 {
         world.advance_tick(&[]);
     }
     assert_eq!(progress(&world, factory), Some(stopped_at), "nobody should go on building the factory");
