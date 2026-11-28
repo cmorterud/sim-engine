@@ -682,6 +682,15 @@ out close and why: evidence about the process, not a target.
   782.9 and the Torpedo Bomber's 145.4 to 142.8. The T2 strike aircraft's escort efficiency
   against the T2 army falls from 0.96 to 0.85, at the floor of its band. 335 unit families are
   not derived yet.
+- Pass 6, sight (2026-11-28, the design owner's pick): every unit whose sight had no rule sees
+  as far as its tier's line unit in its domain (`balance::tier_sight`): 385, 480 and 580 on land,
+  640, 640 and 1,000 at sea and for structures on the water. Radar and sonar stay set by role,
+  the Cruiser the fleet's radar ship, so spotting stays a job. The balance fights run without
+  fog, so sight moves only what sensors cost past it: the Cruiser's radar now pays from 640
+  rather than 1,280, and its list price rises 1.0%; nothing else moves 0.5%. In fogged games
+  structures see further (300 to 400 before), the Cruiser 1,280 to 640, the T3 Mobile Artillery
+  1,010 to 580, the torpedo launchers 240 and 400 to 640, and the Missile Sub 320 to 1,000. 285
+  unit families are not derived yet.
 
 ## Order of work
 

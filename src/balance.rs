@@ -1421,6 +1421,24 @@ pub fn gun_sight(unit: &Blueprint) -> Option<f64> {
     Some((reach * line / 5.0).round() * 5.0)
 }
 
+/// The sight of a unit that has no sight rule of its own (2026-11-28, the derivation plan's Pass
+/// 6, the design owner's pick): its tier's line unit's, in its domain (`[price_list] line`), so
+/// that a structure, a builder, a ship or a gun that reaches past it sees what the line beside it
+/// sees and leans on radar and sonar, which stay set by role, for the rest. None in the air,
+/// which has no line.
+pub fn tier_sight(db: &BlueprintDb, unit: &Blueprint) -> Option<f64> {
+    use crate::price_list::{domain_of, Domain};
+    let domain = match domain_of(unit) {
+        Domain::Land => "land",
+        Domain::Navy => "navy",
+        Domain::Air => return None,
+    };
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let keys = table["price_list"]["line"][domain].as_array().expect("[price_list] line lists a unit for each tier");
+    let key = keys[usize::from(unit.tier.clamp(1, 3)) - 1].as_str().expect("a unit key");
+    Some(db.get(db.id(key)).vision.to_num())
+}
+
 /// The speed a gun's shell flies at, in units a tick, by its family's rule (2026-11-28, the
 /// derivation plan's Pass 2), or None where something else sets it: a land role's own flight
 /// (`balance::t1_land_roles` and on), artillery, a lobbed broadside, a missile, a bomb, a laser.

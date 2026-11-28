@@ -56,7 +56,7 @@ movement = "hover"
 turn_rate = 180
 turn_radius = 10
 radius = 8
-vision = 360
+vision = 385
 build_power = 5
 build_range = 100
 builds = ["land_factory_t1", "mass_extractor", "power_generator", "mass_storage", "energy_storage", "t1_point_defense", "radar", "geothermal_plant", "air_factory", "naval_factory", "t1_aa_turret", "t1_sonar", "t1_torpedo_launcher", "wall"]
@@ -130,7 +130,7 @@ energy = 1502
 build_time = 215
 health = 4005
 footprint = 4
-vision = 400
+vision = 385
 build_power = 20
 builds = ["t1_engineer", "t1_light_walker", "t1_light_artillery", "t1_mobile_aa", "t1_land_scout", "t1_medium_tank"]
 upgrades_to = "land_factory_t2"
@@ -147,7 +147,7 @@ energy = 10223
 build_time = 2099
 health = 7975
 footprint = 4
-vision = 400
+vision = 480
 build_power = 40
 builds = ["t1_engineer", "t2_engineer", "t1_light_walker", "t1_light_artillery", "t2_heavy_tank", "t1_mobile_aa", "t2_mobile_flak", "t2_assault_hovercraft", "t2_mobile_missile_launcher", "t1_land_scout", "t1_medium_tank", "t2_grenadier_walker", "t2_mobile_shield", "t2_combat_engineer"]
 upgrades_to = "land_factory_t3"
@@ -165,7 +165,7 @@ energy = 365
 build_time = 61
 health = 405
 footprint = 1
-vision = 300
+vision = 385
 requires_deposit = true
 mass_income = 2
 # The inspiration's: 2 energy a second to run, and it upgrades in place, at its own build power of 10.
@@ -186,7 +186,7 @@ energy = 735
 build_time = 122
 health = 585
 footprint = 1
-vision = 300
+vision = 385
 energy_income = 20
 adjacency = "t1_power"
 
@@ -200,7 +200,7 @@ energy = 1500
 build_time = 250
 health = 795
 footprint = 1
-vision = 300
+vision = 385
 mass_storage = 500
 adjacency = "mass_storage"
 
@@ -222,7 +222,7 @@ energy = 2485
 build_time = 311
 health = 3885
 footprint = 1
-vision = 480
+vision = 385
 weapon = { range = 496, reload_ticks = 3, projectile_speed = 91, damage = 150, turn_rate = 516 }
 
 # A dome that stops enemy shells from outside, while those under it fire out freely
@@ -247,7 +247,7 @@ energy = 10313
 build_time = 1977
 health = 203
 footprint = 3
-vision = 400
+vision = 480
 shield = { radius = 260, health = 13020, regen = 186, recharge_seconds = 20, upkeep = 30 }
 
 # Missiles (GAME_SPECIFICATION.md §8). The launchers and defenses are tier 2 and 3: T2 and T3
@@ -300,7 +300,7 @@ energy = 3200
 build_time = 400
 health = 978
 footprint = 1
-vision = 400
+vision = 480
 missile_defense = { kind = "tactical", range = 620, reload_ticks = 18 }
 
 # Builds nuclear missiles, one at a time, and fires one each time it is ordered to.
@@ -314,7 +314,7 @@ energy = 412500
 build_time = 25000
 health = 3995
 footprint = 3
-vision = 560
+vision = 580
 build_power = 1500
 builds = ["strategic_missile"]
 max_stock = 5
@@ -347,7 +347,7 @@ energy = 105000
 build_time = 5841
 health = 3782
 footprint = 2
-vision = 400
+vision = 580
 build_power = 1080
 builds = ["strategic_interceptor"]
 max_stock = 7
@@ -377,7 +377,7 @@ energy = 43607
 build_time = 11040
 health = 16014
 footprint = 4
-vision = 400
+vision = 580
 build_power = 90
 builds = ["t1_engineer", "t2_engineer", "t3_engineer", "t1_light_walker", "t1_light_artillery", "t2_heavy_tank", "t1_mobile_aa", "t2_mobile_flak", "t2_assault_hovercraft", "t2_mobile_missile_launcher", "t3_mobile_artillery", "t1_land_scout", "t1_medium_tank", "t2_grenadier_walker", "t2_mobile_shield", "t2_combat_engineer", "t3_heavy_walker", "t3_siege_walker"]
 factory_kind = "land"
@@ -400,7 +400,7 @@ movement = "hover"
 turn_rate = 150
 turn_radius = 10
 radius = 9
-vision = 400
+vision = 480
 build_power = 12
 build_range = 120
 builds = ["land_factory_t1", "mass_extractor", "power_generator", "mass_storage", "energy_storage", "t1_point_defense", "shield_generator", "tactical_missile_launcher", "tactical_missile_defense", "radar", "stealth_field_generator", "geothermal_plant", "mass_fabricator", "air_factory", "naval_factory", "t1_aa_turret", "airfield", "t2_flak", "mass_extractor_t2", "power_generator_t2", "radar_t2", "t2_point_defense", "land_factory_t2_support", "air_factory_t2_support", "t2_artillery", "naval_factory_t2_support", "t1_sonar", "t1_torpedo_launcher", "t2_sonar", "t2_torpedo_launcher", "wall"]
@@ -421,7 +421,7 @@ movement = "hover"
 turn_rate = 120
 turn_radius = 10
 radius = 10
-vision = 520
+vision = 580
 build_power = 30
 build_range = 140
 builds = ["land_factory_t1", "mass_extractor", "power_generator", "mass_storage", "energy_storage", "t1_point_defense", "shield_generator", "tactical_missile_launcher", "tactical_missile_defense", "strategic_missile_launcher", "strategic_missile_defense", "radar", "stealth_field_generator", "rig_yard", "geothermal_plant", "mass_fabricator", "mass_fabricator_t3", "air_factory", "naval_factory", "t1_aa_turret", "airfield", "t2_flak", "t3_sam", "mass_extractor_t2", "power_generator_t2", "radar_t2", "t2_point_defense", "land_factory_t2_support", "air_factory_t2_support", "mass_extractor_t3", "power_generator_t3", "deep_scan_array", "land_factory_t3_support", "air_factory_t3_support", "t2_artillery", "t3_artillery", "naval_factory_t2_support", "naval_factory_t3_support", "t1_sonar", "t1_torpedo_launcher", "t2_sonar", "t2_torpedo_launcher", "wall", "t3_heavy_point_defense", "t3_heavy_shield"]
@@ -473,7 +473,7 @@ energy = 5400
 build_time = 664
 health = 257
 footprint = 3
-vision = 400
+vision = 480
 stealth_field = 480
 jammer = { radius = 620, decoys = 8 }
 upkeep = 25
@@ -492,7 +492,7 @@ energy = 30000
 build_time = 4097
 health = 10004
 footprint = 5
-vision = 400
+vision = 580
 build_power = 120
 builds = ["field_rig"]
 adjacency_size = 20
@@ -542,7 +542,7 @@ energy = 5700
 build_time = 943
 health = 2007
 footprint = 1
-vision = 400
+vision = 480
 requires_deposit = true
 mass_income = 6
 upkeep = 9
@@ -562,7 +562,7 @@ energy = 30900
 build_time = 2807
 health = 7035
 footprint = 1
-vision = 400
+vision = 580
 requires_deposit = true
 mass_income = 18
 upkeep = 54
@@ -581,7 +581,7 @@ energy = 800
 build_time = 400
 health = 1785
 footprint = 3
-vision = 300
+vision = 385
 requires_vent = true
 energy_income = 100
 
@@ -598,7 +598,7 @@ energy = 4000
 build_time = 500
 health = 360
 footprint = 1
-vision = 300
+vision = 480
 mass_income = 1
 upkeep = 100
 death_explosion = { damage = 370, radius = 100, only_while_running = true }
@@ -614,7 +614,7 @@ energy = 120000
 build_time = 5000
 health = 5974
 footprint = 3
-vision = 400
+vision = 580
 mass_income = 16
 # Turns energy into materiel at T3's rate, 100 a materiel, as the T2 one does at T2's (2026-11-27,
 # [economy] energy_per_materiel; 1,500 until then).
@@ -637,7 +637,7 @@ energy = 1642
 build_time = 205
 health = 4005
 footprint = 4
-vision = 400
+vision = 385
 build_power = 20
 builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t1_light_transport"]
 upgrades_to = "air_factory_t2"
@@ -738,7 +738,7 @@ energy = 1559
 build_time = 195
 health = 4485
 footprint = 1
-vision = 480
+vision = 385
 # It reaches 1.25 times its tier's mobile anti-air (the Mobile Anti-Air's 640), as the Flak Cannon
 # and the SAM do theirs ([model] static_anti_air_over_mobile): 800 (880 until 2026-11-27).
 weapon = { range = 800, reload_ticks = 7, projectile_speed = 90, damage = "69.0", targets = "air", turn_rate = 180 }
@@ -759,7 +759,7 @@ speed = "7.2"
 turn_rate = 90
 turn_radius = 10
 radius = 8
-vision = 400
+vision = 385
 weapon = { range = 640, reload_ticks = 10, projectile_speed = 90, damage = "20.4", targets = "air", turn_rate = 180 }
 
 # Upgraded from the Air Factory: its mass, energy, and build time are what the upgrade costs.
@@ -774,7 +774,7 @@ energy = 16460
 build_time = 2103
 health = 7975
 footprint = 4
-vision = 400
+vision = 480
 build_power = 40
 builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t1_light_transport", "t2_transport"]
 upgrades_to = "air_factory_t3"
@@ -791,7 +791,7 @@ energy = 91149
 build_time = 11004
 health = 16014
 footprint = 4
-vision = 400
+vision = 580
 build_power = 120
 builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_spy_plane", "t3_air_superiority", "t3_strategic_bomber", "t3_heavy_gunship", "t1_light_transport", "t2_transport", "t3_heavy_transport"]
 
@@ -962,7 +962,7 @@ energy = 5764
 build_time = 1009
 health = 4984
 footprint = 1
-vision = 560
+vision = 580
 # The deterrent to T3 aircraft. Its missiles steer themselves to their aircraft, as only anti-air missiles do. It destroys a
 # Strategic Bomber in about 11 seconds, eight missiles, and a Gunship in about 2, two
 # ([kill_times], 2026-11-25).
@@ -987,7 +987,7 @@ speed = "6.2"
 turn_rate = 90
 turn_radius = 20
 radius = 10
-vision = 400
+vision = 480
 weapon = { kind = "flak", range = 800, reload_ticks = 5, projectile_speed = 40, damage = 45, splash_radius = 80, targets = "air", turn_rate = 180, spread = 60 }
 
 # Support factories (GAME_SPECIFICATION.md §15), as in the inspiration: T2 and T3 builders
@@ -1005,7 +1005,7 @@ energy = 3563
 build_time = 891
 health = 3962
 footprint = 4
-vision = 400
+vision = 480
 build_power = 40
 factory_kind = "land"
 support = true
@@ -1023,7 +1023,7 @@ energy = 7765
 build_time = 2142
 health = 8024
 footprint = 4
-vision = 400
+vision = 580
 build_power = 90
 factory_kind = "land"
 support = true
@@ -1040,7 +1040,7 @@ energy = 6321
 build_time = 948
 health = 3962
 footprint = 4
-vision = 400
+vision = 480
 build_power = 40
 factory_kind = "air"
 support = true
@@ -1058,7 +1058,7 @@ energy = 25164
 build_time = 2368
 health = 8024
 footprint = 4
-vision = 400
+vision = 580
 build_power = 120
 factory_kind = "air"
 support = true
@@ -1076,7 +1076,7 @@ energy = 11400
 build_time = 2081
 health = 2521
 footprint = 3
-vision = 400
+vision = 480
 energy_income = 500
 death_explosion = { damage = 1500, radius = 100 }
 adjacency = "t2_power"
@@ -1091,7 +1091,7 @@ energy = 57600
 build_time = 6824
 health = 9014
 footprint = 4
-vision = 400
+vision = 580
 energy_income = 2500
 death_explosion = { damage = 5500, radius = 200 }
 
@@ -1133,7 +1133,7 @@ energy = 4340
 build_time = 775
 health = 2212
 footprint = 1
-vision = 560
+vision = 480
 weapon = { range = 1095, reload_ticks = 17, projectile_speed = 200, damage = 210, splash_radius = 40, turn_rate = 516, spread = 2 }
 
 # Aircraft land on its four pads to refuel at 50 times the rate on the ground, and are repaired
@@ -1148,7 +1148,7 @@ energy = 2100
 build_time = 350
 health = 463
 footprint = 3
-vision = 400
+vision = 480
 airfield = { slots = 4, repair = 500, repair_energy = 30 }
 
 # Holds 10,000 energy, and adds to the output of the generators it touches.
@@ -1162,7 +1162,7 @@ energy = 1200
 build_time = 200
 health = 495
 footprint = 1
-vision = 300
+vision = 385
 energy_storage = 10000
 adjacency = "energy_storage"
 
@@ -1182,7 +1182,7 @@ energy = 13585
 build_time = 1600
 health = 7049
 footprint = 1
-vision = 560
+vision = 480
 weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2000, splash_radius = 70, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
 
 [[unit]]
@@ -1196,7 +1196,7 @@ build_time = 121400
 health = 15024
 footprint = 4
 adjacency_size = 16
-vision = 560
+vision = 580
 weapon = { range = 16500, reload_ticks = 133, projectile_speed = 150, damage = 11500, splash_radius = 83, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
 
 # Artillery: it reaches three times the Heavy Walker's range and outranges the T3 heavy point
@@ -1223,7 +1223,7 @@ speed = "5.8"
 turn_rate = 114
 turn_radius = 20
 radius = 12
-vision = 1010
+vision = 580
 # It fires every 13.8 seconds: its health over its damage a second is the [model] time to kill at
 # T3 with the gun artillery's factor (role_time_to_kill artillery, the Light Artillery's 1.15),
 # 18.2 x 1.15 = 20.9 seconds (2026-11-27; 11.5 until then, from a rule retired on 2026-11-25).
@@ -1277,7 +1277,7 @@ energy = 1198
 build_time = 240
 health = 4485
 footprint = 6
-vision = 400
+vision = 640
 build_power = 20
 factory_kind = "naval"
 on_water = true
@@ -1335,7 +1335,7 @@ energy = 9740
 build_time = 3117
 health = 16001
 footprint = 6
-vision = 400
+vision = 640
 build_power = 90
 factory_kind = "naval"
 on_water = true
@@ -1353,7 +1353,7 @@ energy = 42824
 build_time = 20556
 health = 25982
 footprint = 6
-vision = 400
+vision = 1000
 build_power = 150
 factory_kind = "naval"
 on_water = true
@@ -1370,7 +1370,7 @@ energy = 4960
 build_time = 1804
 health = 7975
 footprint = 6
-vision = 400
+vision = 640
 build_power = 90
 factory_kind = "naval"
 support = true
@@ -1389,7 +1389,7 @@ energy = 8360
 build_time = 8208
 health = 16014
 footprint = 6
-vision = 400
+vision = 1000
 build_power = 150
 factory_kind = "naval"
 support = true
@@ -1474,7 +1474,7 @@ speed = "9.6"
 turn_rate = 51
 turn_radius = 60
 radius = 20
-vision = 1280
+vision = 640
 radar = 3040
 sonar = 2400
 movement = "naval"
@@ -1586,7 +1586,7 @@ speed = "10.8"
 turn_rate = 41
 turn_radius = 80
 radius = 40
-vision = 800
+vision = 1000
 radar = 960
 sonar = 400
 torpedo_defense = { range = 600, reload_ticks = 100 }
@@ -1731,7 +1731,7 @@ build_time = 283
 health = 3124
 footprint = 1
 on_water = true
-vision = 240
+vision = 640
 sonar = 720
 # It reaches the defense window's floor, 1.15 times its tier's navy direct fire (the frigate's
 # 607), as the T2 launcher does the destroyer's ([model] point_defense_over_direct_fire_min):
@@ -1758,7 +1758,7 @@ build_time = 1244
 health = 11634
 footprint = 2
 on_water = true
-vision = 400
+vision = 640
 sonar = 720
 weapon = { range = 1443, reload_ticks = 10, projectile_speed = 30, damage = "218.6", targets = "naval" }
 
@@ -1838,7 +1838,7 @@ speed = "9.6"
 turn_rate = 36
 turn_radius = 50
 radius = 20
-vision = 320
+vision = 1000
 sonar = 1200
 movement = "submarine"
 build_power = 1080
@@ -2155,7 +2155,7 @@ speed = "6.2"
 turn_rate = 90
 turn_radius = 20
 radius = 8
-vision = 400
+vision = 480
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 24 until then).
 shield = { radius = 170, health = 3000, regen = 55, recharge_seconds = 20, upkeep = 80 }
 
@@ -2279,7 +2279,7 @@ energy = 20694
 build_time = 2352
 health = 6469
 footprint = 1
-vision = 480
+vision = 580
 # A gatling cannon, about 626 damage a second. Its reach is the T3 defense window's: the Mobile
 # Heavy Artillery's divided by 1.2 (2026-11-26, reports/plans/2026-11-26-derived-stats.md).
 weapon = { range = 1313, reload_ticks = 7, projectile_speed = 240, damage = 438, splash_radius = 20, turn_rate = 516, spread = 4 }
@@ -2303,7 +2303,7 @@ energy = 54762
 build_time = 4978
 health = 517
 footprint = 3
-vision = 400
+vision = 580
 shield = { radius = 440, health = 36000, regen = 200, recharge_seconds = 20, upkeep = 400 }
 
 [[unit]]
