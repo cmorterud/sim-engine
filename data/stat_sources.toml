@@ -39,7 +39,7 @@ health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_t
 body = "not derived yet: held, today's radius"
 speed = "not derived yet: an identity knob ([constants]), today's top speed"
 turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, today's build power and range"
 
 [units.t1_light_walker]
@@ -75,31 +75,31 @@ sensors = "rule: its role's sight over its reach in balance::t2_land_roles"
 [units.land_factory_t1]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.land_factory_t1"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.land_factory_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.land_factory_t2"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.mass_extractor]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_extractor"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 
 [units.power_generator]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.power_generator"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 
 [units.mass_storage]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_storage"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 
 [units.t1_point_defense]
@@ -108,12 +108,12 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: held, three times its earlier ([premiums] point_defense_holds_against_line_units prices it)"
 range = "rule: [model] point_defense_under_artillery, a fifth inside T1 artillery's"
 timing = "not derived yet: held, its reload; its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.shield_generator]
 health = "rule: the middle of what a Heavy Tank destroys, through its dome, in [kills] t2_heavy_tank.shield_generator"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "not derived yet: held, its dome's size and upkeep; its health and regeneration are the design owner's, one cruiser held and two break it, one broadside takes it down ([broadsides] t3_battleship)"
 
 [units.tactical_missile_launcher]
@@ -122,14 +122,14 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: the inspiration's missile, inside [kills] tactical_missile_launcher, two to a commander or a field rig"
 range = "not derived yet: the inspiration's"
 timing = "not derived yet: held, its reload and cruise height; its missile at [constants] tactical_missile_speed"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, its build power"
 special = "not derived yet: the inspiration's stock"
 
 [units.tactical_missile_defense]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_defense"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "not derived yet: held, a mount's reach and reload, the same wherever it is carried"
 
 [units.strategic_missile_launcher]
@@ -138,21 +138,21 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: the inspiration's two rings"
 range = "not derived yet: the inspiration's"
 timing = "not derived yet: the inspiration's flight; its missile at [constants] strategic_missile_speed"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, its build power"
 special = "not derived yet: the inspiration's stock"
 
 [units.strategic_missile_defense]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_defense"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, its build power"
 special = "not derived yet: the inspiration's reach and stock"
 
 [units.land_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.land_factory_t3"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.t2_engineer]
@@ -160,7 +160,7 @@ health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tan
 body = "not derived yet: held, today's radius"
 speed = "not derived yet: an identity knob ([constants]), today's top speed"
 turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, today's build power and range"
 
 [units.t3_engineer]
@@ -168,7 +168,7 @@ health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_w
 body = "not derived yet: held, today's radius"
 speed = "not derived yet: an identity knob ([constants]), today's top speed"
 turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, today's build power and range"
 
 [units.radar]
@@ -186,14 +186,14 @@ economy = "not derived yet: held, its upkeep"
 [units.stealth_field_generator]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.stealth_field_generator"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, its upkeep"
 special = "not derived yet: held, its stealth field and decoys"
 
 [units.rig_yard]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.rig_yard"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.field_rig]
@@ -211,39 +211,39 @@ special = "not derived yet: held, its blast on death"
 [units.mass_extractor_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_extractor_t2"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 
 [units.mass_extractor_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_extractor_t3, inside [broadsides] t3_battleship.mass_extractor_t3, one broadside"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 
 [units.geothermal_plant]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.geothermal_plant"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 
 [units.mass_fabricator]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_fabricator"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's adjacency; its rate is [economy] energy_per_materiel, its tier's"
 special = "not derived yet: held, its blast on death while running"
 
 [units.mass_fabricator_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_fabricator_t3"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's adjacency; its rate is [economy] energy_per_materiel, its tier's"
 special = "not derived yet: held, its blast on death while running"
 
 [units.air_factory]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.air_factory"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.t1_air_scout]
@@ -279,7 +279,7 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: held, the inspiration's two shots as one"
 range = "rule: [model] static_anti_air_over_mobile"
 timing = "not derived yet: held, its reload; its shell is the [shells] anti_air_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.t1_mobile_aa]
 health = "rule: [air] anti_air_health_over_bomb, a bomb and a half (balance::derive_t1_air)"
@@ -289,18 +289,18 @@ range = "rule: [model] mobile_anti_air_over_line"
 speed = "rule: the T1 line's speed in balance::t1_land_roles, a multiple of [anchor] speed"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: held, its reload; its shell is the [shells] anti_air_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.air_factory_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.air_factory_t2"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.air_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.air_factory_t3"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.t2_gunship]
@@ -356,7 +356,7 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: held, its shell"
 range = "rule: [model] static_anti_air_over_mobile"
 timing = "not derived yet: held, its reload, blast and spread; its shell is the [shells] flak_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.t3_sam]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_sam"
@@ -364,7 +364,7 @@ body = "not derived yet: held, its footprint"
 damage = "rule: [kills] t3_sam.t2_gunship and t3_sam.t3_strategic_bomber"
 range = "rule: [model] static_anti_air_over_mobile, over what T3's mobile anti-air would reach"
 timing = "not derived yet: held, its missile's blast; its missile flies at the [shells] anti_air_speed anchor (balance::shell_speed), its reload is [kill_times] sam_t2_gunship and sam_t3_strategic_bomber, its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.t2_mobile_flak]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_mobile_flak"
@@ -374,43 +374,43 @@ range = "rule: [model] mobile_anti_air_over_line"
 speed = "rule: the T2 line's speed in balance::t2_land_roles, a multiple of [anchor] speed"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: the inspiration's blast and spread; its shell is the [shells] flak_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.land_factory_t2_support]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.land_factory_t2_support"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.land_factory_t3_support]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.land_factory_t3_support"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.air_factory_t2_support]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.air_factory_t2_support"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.air_factory_t3_support]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.air_factory_t3_support"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.power_generator_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.power_generator_t2"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 special = "not derived yet: held, its blast on death"
 
 [units.power_generator_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.power_generator_t3"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 special = "not derived yet: held, its blast on death"
 
@@ -426,18 +426,18 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: the inspiration's volley as one shot"
 range = "rule: [model] point_defense_under_artillery, a fifth inside T2 artillery's"
 timing = "not derived yet: the inspiration's reload, blast and spread; its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.airfield]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.airfield"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "anchor: the design owner's pads and repair, a mechanic rule ([price_list.unlisted] airfield)"
 
 [units.energy_storage]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.energy_storage"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's income, storage, upkeep and adjacency"
 
 [units.t2_artillery]
@@ -446,7 +446,7 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: the inspiration's"
 range = "not derived yet: held, past what the list's closing share prices ([domains.cells] battleship_over_t2_artillery_reach measures the battleship against it)"
 timing = "not derived yet: the inspiration's reload and shell; its blast [splash] wide_reach_over_spacing, its spread [kills] t2_artillery_spread, its turret's swivel balance::turret_swivel"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's energy a shot"
 
 [units.t3_artillery]
@@ -455,7 +455,7 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: kept at least [kills] t3_artillery_kills_every_t3_land_unit, which does not pin it"
 range = "not derived yet: the inspiration's, across a map"
 timing = "not derived yet: the inspiration's reload and shell; its blast [splash] wide_reach_over_spacing, its spread [kills] t3_artillery_spread, its turret's swivel balance::turret_swivel"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's energy a shot"
 
 [units.t3_mobile_artillery]
@@ -466,7 +466,7 @@ range = "rule: [model] artillery_over_line, three times the T3 line's reach, a q
 speed = "rule: the artillery role's speed in balance::t2_land_roles (T3 has none), a multiple of [anchor] speed"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: the inspiration's spread, with its shell speed, blast and setup held; its reload is [model] role_time_to_kill artillery, its turret's swivel balance::turret_swivel"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.t2_fighter_bomber]
 health = "rule: the middle of what an Interceptor brings down in [kills] t1_interceptor.t2_fighter_bomber, inside [volleys] t2_cruiser.t2_fighter_bomber"
@@ -481,7 +481,7 @@ sensors = "not derived yet: held, its vision and radar"
 [units.naval_factory]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.naval_factory"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.t1_frigate]
@@ -492,30 +492,30 @@ range = "rule: [model] closing_share_role brawler, and its anti-air [model] ship
 speed = "rule: [model] speed_navy at the T1 line's share (balance::t1_land_roles)"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
 timing = "not derived yet: held, its reloads and blast; its gun's shell speed is [constants] ship_gun_speed, its anti-air's the [shells] anti_air_speed anchor (balance::shell_speed), its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
-sensors = "not derived yet: held, its vision, radar and sonar"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 
 [units.naval_factory_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.naval_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.naval_factory_t2_support]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2_support"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.naval_factory_t3_support]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3_support"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
 [units.t2_destroyer]
@@ -526,7 +526,7 @@ range = "rule: [model] closing_share_navy_over_land, the navy line's reach; its 
 speed = "rule: [model] speed_navy at the T2 line's share (balance::t2_land_roles)"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
 timing = "not derived yet: held, its reloads, blasts and spread; its guns' shell speed is [constants] ship_gun_speed, its anti-air's the [shells] anti_air_speed anchor (balance::shell_speed), its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
-sensors = "not derived yet: held, its vision, radar and sonar"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 special = "not derived yet: the inspiration's anti-torpedo charge"
 
 [units.t2_cruiser]
@@ -537,7 +537,7 @@ range = "not derived yet: held, its missiles twice a cannon cruiser's reach that
 speed = "rule: [model] speed_navy at the artillery role's share (balance::t2_land_roles), for its missiles"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: the inspiration's missile speed and cruise height, with its guns' reloads held; its guns' shells fly at [constants] ship_gun_speed, its anti-air missiles at the [shells] anti_air_speed anchor (balance::shell_speed), its volleys [volleys] t2_cruiser, its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
-sensors = "not derived yet: held, its vision, radar and sonar"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 special = "not derived yet: held, its missile defense mounts"
 
 [units.t3_battleship]
@@ -548,7 +548,7 @@ range = "rule: [domains.cells] battleship_over_t2_artillery_reach; its anti-air 
 speed = "rule: [model] speed_navy at the T3 heavy role's share (balance::t3_land_roles)"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
 timing = "not derived yet: held, its anti-air's reload and its blast; its broadside [model] battleship_broadside_seconds, lobbed at the design owner's speed, its anti-air's shell the [shells] anti_air_speed anchor (balance::shell_speed), its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
-sensors = "not derived yet: held, its vision, radar and sonar"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 special = "not derived yet: held, its missile defense mounts"
 
 [units.t3_battlecruiser]
@@ -559,7 +559,7 @@ range = "rule: [model] closing_share_navy_over_land at its speed; its torpedo [m
 speed = "rule: [model] battlecruiser_speed_over_battleship, the design owner's"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning), faster than the battleship's, as the design owner asked"
 timing = "not derived yet: held, its reloads; its turrets' swivel is balance::turret_swivel"
-sensors = "not derived yet: held, its vision, radar and sonar"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 special = "not derived yet: the inspiration's anti-torpedo charge and missile defense mount"
 
 [units.t1_attack_sub]
@@ -570,7 +570,7 @@ range = "not derived yet: held, from the derived-stats pass, which no [model] cl
 speed = "rule: [model] speed_navy at the T1 line's share (balance::t1_land_roles)"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: the inspiration's deck gun's reload; its deck gun's shell flies at [constants] ship_gun_speed, its torpedo at [constants] torpedo_speed, its deck gun's swivel balance::turret_swivel"
-sensors = "not derived yet: held, its vision and sonar"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 
 [units.t2_torpedo_bomber]
 health = "rule: the middle of what a destroyer's anti-air brings down in [secondary_kills] t2_destroyer.air"
@@ -600,7 +600,7 @@ body = "not derived yet: held, its footprint"
 damage = "rule: the middle of what sinks a frigate in [kills] t1_torpedo_launcher.t1_frigate, the design owner's count"
 range = "rule: [model] point_defense_over_direct_fire_min, past the frigate's gun"
 timing = "not derived yet: held, its reload; its torpedo at [constants] torpedo_speed"
-sensors = "not derived yet: held, its vision and sonar"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 
 [units.t2_torpedo_launcher]
 health = "rule: the middle of what a destroyer's guns break in [kills] t2_destroyer.t2_torpedo_launcher, the design owner's count"
@@ -608,7 +608,7 @@ body = "not derived yet: held, its footprint"
 damage = "rule: the middle of what sinks a destroyer in [kills] t2_torpedo_launcher.t2_destroyer, the design owner's count"
 range = "rule: [model] point_defense_over_direct_fire_min, past the destroyer's guns"
 timing = "not derived yet: held, its reload; its torpedoes at [constants] torpedo_speed"
-sensors = "not derived yet: held, its vision and sonar"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 
 [units.t2_assault_hovercraft]
 health = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
@@ -625,7 +625,7 @@ health = "rule: the middle of what a destroyer's guns sink, through its dome, in
 body = "not derived yet: held, today's radius"
 speed = "rule: [model] speed_navy at the T2 line's share (balance::t2_land_roles)"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
-sensors = "not derived yet: held, its vision and sonar"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 special = "not derived yet: held, its dome's size, health and regeneration; its recharge is the design owner's 20 seconds"
 
 [units.t3_missile_sub]
@@ -636,7 +636,7 @@ range = "not derived yet: the inspiration's"
 speed = "rule: [model] speed_navy at the artillery role's share (balance::t2_land_roles, as T3 has none)"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: the inspiration's"
-sensors = "not derived yet: the inspiration's"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 economy = "not derived yet: the inspiration's"
 special = "not derived yet: the inspiration's"
 
@@ -685,7 +685,7 @@ health = "rule: the middle of what a Heavy Tank destroys, through its dome, in [
 body = "not derived yet: held, today's radius"
 speed = "rule: the T2 line's speed in balance::t2_land_roles, a multiple of [anchor] speed"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "not derived yet: held, its dome's size, health and regeneration; its recharge is the design owner's 20 seconds"
 
 [units.t2_combat_engineer]
@@ -728,7 +728,7 @@ range = "rule: [model] closing_share_role sub_hunter"
 speed = "rule: [model] speed_navy at the T2 assault role's share (balance::t2_land_roles), as the sub hunter"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: held, its reload; its torpedo at [constants] torpedo_speed"
-sensors = "not derived yet: held, its vision and sonar"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 special = "rule: its decoys three times as often as the destroyer's, as its torpedoes do three times its damage a second ([price_list] decoy_share)"
 
 [units.t3_heavy_point_defense]
@@ -737,12 +737,12 @@ body = "not derived yet: held, its footprint"
 damage = "not derived yet: held, two and a half times its earlier ([premiums] point_defense_holds_against_line_units prices it)"
 range = "rule: [model] point_defense_under_artillery, a fifth inside the Mobile Heavy Artillery's"
 timing = "not derived yet: the inspiration's reload, blast and spread; its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.t3_heavy_shield]
 health = "rule: the middle of what a Heavy Walker destroys, through its dome, in [kills] t3_heavy_walker.t3_heavy_shield"
 body = "not derived yet: held, its footprint"
-sensors = "not derived yet: held, today's vision"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "not derived yet: held, its dome's size and upkeep; its health and regeneration [kill_times] battleship_breaks_t3_shield"
 
 [units.wall]
