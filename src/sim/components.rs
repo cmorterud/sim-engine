@@ -313,6 +313,12 @@ pub struct Turning {
 /// where there is open ground, and circles where there is none. Nothing on the ground blocks it,
 /// and it pushes nothing aside.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MoveLanding {
+    Glide = 1,
+    Reposition = 2,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Flight {
     /// How high above the ground or the water it flies.
     pub elevation: Fp,
@@ -347,6 +353,8 @@ pub struct Flight {
     /// The spot on the ground it has taken to land on, or rests on: its own, which no other
     /// aircraft lands on or within reach of. None while it has somewhere else to go.
     pub spot: Option<Vec2Fp>,
+    /// An explicit move that has reserved a landing spot and ends at touchdown.
+    pub(crate) move_landing: Option<MoveLanding>,
 }
 
 impl Flight {

@@ -506,6 +506,7 @@ impl SimWorld {
                 breaking_off_ticks: 0,
                 turn: Vec2Fp::new(Fp::ONE, Fp::ZERO),
                 spot: None,
+                move_landing: None,
             };
             self.ecs.insert_one(entity, airborne).expect("entity was just spawned");
             let mut position = self.ecs.get::<&mut Position>(entity).expect("units have positions");
@@ -2735,6 +2736,9 @@ impl SimWorld {
                 for value in [spot.x, spot.y] {
                     hasher.write(&value.to_bits().to_le_bytes());
                 }
+            }
+            if let Some(landing) = flight.move_landing {
+                hasher.write(&[landing as u8]);
             }
         }
         if let Ok(anti_air) = self.ecs.get::<&AntiAir>(entity) {
