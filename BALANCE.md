@@ -691,6 +691,15 @@ out close and why: evidence about the process, not a target.
   structures see further (300 to 400 before), the Cruiser 1,280 to 640, the T3 Mobile Artillery
   1,010 to 580, the torpedo launchers 240 and 400 to 640, and the Missile Sub 320 to 1,000. 285
   unit families are not derived yet.
+- Pass 7, incomes (2026-11-28, the design owner's pick: one T1 anchor a family, and one multiple
+  a tier fitted so the soaks keep `[pace]`). The T1 extractor's 2 a second and upkeep of 2, and
+  the T1 generator's 20 a second, are the anchors (`[economy]`). Each tier's extractor buys its
+  tier's land line unit's mass in the T1 extractor's 20 seconds, so 2, 6 and 18, as today.
+  Generators go 13.1 times a tier, the multiple nearest today's 500 and 2,500: 262 and 3,432, and
+  their costs follow by their paybacks (the T2 one 1,250 to 655, the T3 one 3,816 to 5,251).
+  Extractor upkeep goes 5.196 times a tier, through the T3 extractor's 54, so the T2 one's is
+  10.4, from 9. No fight moves. In the soaks the first T2 factory and match lengths are
+  unchanged and the first T3 factory comes about a minute sooner.
 
 ## Order of work
 
