@@ -993,17 +993,18 @@ name = "Mobile Flak"
 class = "tank"
 tier = 2
 # Its health by hit count (2026-11-28, [kills] t2_heavy_tank): a Heavy Tank destroys it in 10, 1,000 to 978; 160 to 158 by its health per mass.
-# The compact-pass escort derivation sets damage to 37; the ground anti-air price follows.
-mass = 140
-energy = 699
-build_time = 699
+# The compact-pass escort derivation set damage to 37. A small buff brings it to 38,
+# with cost following the ground anti-air pricing rule.
+mass = 141
+energy = 708
+build_time = 708
 health = 978
 speed = "6.2"
 turn_rate = 90
 turn_radius = 20
 radius = 10
 vision = 480
-weapon = { kind = "flak", range = 800, reload_ticks = 5, projectile_speed = 40, damage = 37, splash_radius = 80, targets = "air", turn_rate = 180, spread = 60 }
+weapon = { kind = "flak", range = 800, reload_ticks = 5, projectile_speed = 40, damage = 38, splash_radius = 80, targets = "air", turn_rate = 180, spread = 60 }
 
 # Support factories (GAME_SPECIFICATION.md §15), as in the inspiration: T2 and T3 builders
 # build them for less than an upgrade costs, but only while the team has a headquarters, a factory
