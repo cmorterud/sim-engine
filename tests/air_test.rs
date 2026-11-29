@@ -1302,6 +1302,11 @@ fn bombers_make_compact_repeated_damage_dealing_passes() {
         let center = world.unit_position(target).unwrap().xy();
         let bomber = spawn(&mut world, key, Team::Blue, point(500, 2_560));
         let full = fp_int(30_000);
+        {
+            let mut health = world.ecs.get::<&mut Health>(target_entity).unwrap();
+            health.max = full;
+            health.current = full;
+        }
         world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target }]);
         let (mut hits, mut legs, mut peak) = (0, 0, 0);
         let mut was_breaking_off = false;
