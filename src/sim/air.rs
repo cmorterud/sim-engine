@@ -20,6 +20,11 @@ const PI_RAW: i32 = 12_868;
 /// Ticks of straight flight a bomber leaves itself, after turning round, to settle on the line
 /// to its target before it must let go.
 const BOMB_RUN_UP_TICKS: i32 = 10;
+/// Target share of the old outbound leg for bomb and torpedo attack runs.
+/// The physical re-entry floor can require more distance than this percentage.
+const BOMBER_BREAK_OFF_PERCENT: i32 = 50;
+/// A small straight-flight margin beyond the throw and turning radius, to line up a release.
+const COMPACT_RUN_UP_TICKS: i32 = 2;
 /// This close to the end of a move, in ticks of flight, an aircraft has arrived.
 const ARRIVE_TICKS: i32 = 3;
 /// Ticks to slow to a stop and come down, or to take off again.
@@ -117,6 +122,16 @@ fn turn_radius(speed: Fp, max_turn: Fp) -> Fp {
         return Fp::MAX;
     }
     speed.saturating_div(max_turn)
+}
+
+/// Reduce the requested outbound distance, including reload-based extensions, without
+/// turning back inside the release distance plus room for a turn and a short straight approach.
+/// With a fixed weapon reload, a compact run may pass the target before the weapon is ready;
+/// the bomber can make another run rather than flying far away just to wait for its reload.
+fn compact_bomber_break_off(requested: Fp, throw: Fp, radius: Fp, speed: Fp) -> Fp {
+    let scaled = requested.saturating_mul(fp_int(BOMBER_BREAK_OFF_PERCENT) / 100);
+    let alignment = throw.saturating_add(radius).saturating_add(speed.saturating_mul(fp_int(COMPACT_RUN_UP_TICKS)));
+    scaled.max(alignment)
 }
 
 /// Whether a point lies inside one of the two circles the aircraft would fly turning hard left
@@ -541,13 +556,11 @@ impl SimWorld {
             }
             let speed = flight.speed;
 
-            // A bomber lets go well short of its target, its bomb's throw ahead, so it flies on
-            // far enough past to turn round and line up for that again: twice round its turn,
-            // then the throw, then a run-up to settle on the line.
-            // A torpedo bomber lets go from as far out as its reach, so it throws nothing: it
-            // needs only room to turn round and settle on the line.
+            // The old, generous outbound distance is the reference for compact bombing runs.
+            // A bomb carries forward as it falls; a homing torpedo has no ballistic throw.
+            // Both need room to turn and align, but neither needs the full old fly-out leg.
             let throw = if bombing { Some(bomb_throw(flight.elevation, stats.max_speed)) } else { torpedo_runs.then_some(Fp::ZERO) };
-            let break_off = match throw {
+            let requested_break_off = match throw {
                 Some(throw) => {
                     // Room to line up again, however tight its turn: a target moving across its
                     // path needs a straight run at it.
@@ -556,9 +569,10 @@ impl SimWorld {
                 }
                 None => flight.break_off,
             };
-            // And further still while it would be back where it lets go before its bomb is ready,
-            // round half its turn and back less the throw, rather than pass over unready and go
-            // round again: a bomber that turns quicker than it reloads wastes no passes.
+            let compact = |requested| throw.map_or(requested, |throw| compact_bomber_break_off(requested, throw, radius, stats.max_speed));
+            let break_off = compact(requested_break_off);
+            // Reload still informs the preferred distance, but it is shortened by the same
+            // multiplier. Do not let the cooldown restore the old long straight outbound leg.
             let unready_reach = throw.and_then(|throw| {
                 let half_turn = Fp::from_bits(PI_RAW).saturating_div(turning.max_turn).to_num::<i32>();
                 // With a run-up to spare, as when lining up: it is ready before it gets there.
@@ -577,7 +591,7 @@ impl SimWorld {
                     if !attacking || flight.hovers {
                         flight.breaking_off = false;
                     } else if flight.breaking_off {
-                        let out = unready_reach.map_or(break_off, |reach| reach.max(break_off));
+                        let out = unready_reach.map_or(break_off, |reach| compact(reach).max(break_off));
                         // At the outer margin past the map's edge it turns back whatever its run.
                         let at_limit = [here.x, here.y].iter().any(|&value| value.to_bits() <= 1 - outer || value.to_bits() >= max + outer);
                         // And once it has flown twice that, however near the target still is: an

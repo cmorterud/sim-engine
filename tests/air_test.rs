@@ -1288,3 +1288,41 @@ fn a_move_cancels_an_automatic_bomber_attack_past_arrival() {
         assert!(distance(&world, plane, goal) < 250, "{key} stays near the ordered destination");
     }
 }
+
+/// The three bomb-dropping aircraft turn back on a compact leg and still land repeated hits.
+/// Use a durable, stationary target well away from map edges so neither a kill nor the outer
+/// flight limit can make a long pass appear short.
+#[test]
+fn bombers_make_compact_repeated_damage_dealing_passes() {
+    use sim_engine::sim::components::Health;
+    for (key, max_outbound) in [("t1_bomber", 750), ("t2_fighter_bomber", 1_250), ("t3_strategic_bomber", 1_800)] {
+        let mut world = world();
+        let target = world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, 128, 128).unwrap();
+        let target_entity = world.unit_entity(target).unwrap();
+        let center = world.unit_position(target).unwrap().xy();
+        let bomber = spawn(&mut world, key, Team::Blue, point(500, 2_560));
+        let full = fp_int(30_000);
+        world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target }]);
+        let (mut hits, mut legs, mut peak) = (0, 0, 0);
+        let mut was_breaking_off = false;
+        for _ in 0..1_600 {
+            world.ecs.get::<&mut Health>(target_entity).unwrap().current = full;
+            world.advance_tick(&[]);
+            if world.unit_health(target).unwrap() < full {
+                hits += 1;
+            }
+            let breaking_off = flight(&world, bomber).breaking_off;
+            if breaking_off || was_breaking_off {
+                peak = peak.max(distance(&world, bomber, center));
+            }
+            if was_breaking_off && !breaking_off {
+                legs += 1;
+            }
+            was_breaking_off = breaking_off;
+        }
+        assert!(hits >= 3, "{key} must hit on repeated runs, got {hits}");
+        assert!(legs >= 3, "{key} must finish repeated outbound legs, got {legs}");
+        assert!(peak <= max_outbound, "{key} outbound distance {peak} exceeds {max_outbound}");
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Attack);
+    }
+}
