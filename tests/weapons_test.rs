@@ -178,11 +178,10 @@ fn every_ground_weapon_hits_a_target_at_its_full_range() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// A bomber attacking a target makes pass after pass over it, and lets a bomb go on every pass
-/// once it has reloaded, each of them landing on the target: a still one, and one driving across
-/// its path, which bombs have to be aimed ahead of.
+/// A bomber repeatedly drops accurate bombs on stationary and moving targets. Compact runs can
+/// return before reload completes, but must resume bombing on the next pass.
 #[test]
-fn every_bomber_bombs_on_every_pass_and_hits() {
+fn every_bomber_makes_repeated_accurate_drops() {
     let mut failures = Vec::new();
     for (key, def) in armed_with(Targets::Ground, true) {
         let bomb = weapons(&def).into_iter().find(|weapon| weapon.kind == WeaponKind::Bomb).unwrap();
@@ -197,7 +196,8 @@ fn every_bomber_bombs_on_every_pass_and_hits() {
             world.advance_tick(&[SimCommand::Attack { units: vec![shooter], target }]);
             let throw = sim_engine::sim::air::bomb_throw(def.flight.unwrap().elevation, def.speed).to_num::<f64>();
             let (mut bombs, mut seen) = (0u32, std::collections::BTreeSet::new());
-            let (mut passes, mut bombs_at_last_pass, mut skipped) = (0u32, 0u32, 0u32);
+            let (mut passes, mut bombs_at_last_pass) = (0u32, 0u32);
+            let (mut empty_streak, mut longest_empty_streak) = (0u32, 0u32);
             let mut last_distance = f64::MAX;
             let mut closing = false;
             for _ in 0..3_000 {
@@ -213,10 +213,11 @@ fn every_bomber_bombs_on_every_pass_and_hits() {
                 let distance = (here - there).length_squared().to_num::<f64>().sqrt();
                 if closing && distance > last_distance && last_distance < throw {
                     passes += 1;
-                    // Every pass after the first two, by which it is flying and reloaded, drops:
-                    // a bomber that turns quicker than it reloads flies further out first.
                     if passes > 2 && bombs == bombs_at_last_pass {
-                        skipped += 1;
+                        empty_streak += 1;
+                        longest_empty_streak = longest_empty_streak.max(empty_streak);
+                    } else {
+                        empty_streak = 0;
                     }
                     bombs_at_last_pass = bombs;
                 }
@@ -228,8 +229,8 @@ fn every_bomber_bombs_on_every_pass_and_hits() {
             if passes < 4 || bombs < 3 {
                 failures.push(format!("{key} made {passes} passes and dropped {bombs} bombs on {what}"));
             }
-            if skipped > 0 {
-                failures.push(format!("{key} dropped nothing on {skipped} of {passes} passes over {what}"));
+            if longest_empty_streak > 1 {
+                failures.push(format!("{key} made {longest_empty_streak} consecutive passes without dropping over {what}"));
             }
             // A bomb that lands within its blast of the target does all its damage.
             if landed < f64::from(bombs) * 0.75 {

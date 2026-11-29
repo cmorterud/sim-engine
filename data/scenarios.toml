@@ -245,7 +245,7 @@ id = "navy_frigates_against_t1_bombers"
 title = "T1 at sea: six T1 bombers against a Frigate"
 ground = "water"
 target = "kill_times.six_t1_bombers_sink_a_frigate_passes"
-blue_over_red = 3.28
+blue_over_red = 4.74
 shows = "Six Attack Bombers sink a Frigate in two passes and lose none: it outlives one pass's six bombs, not two. Its anti-air needs about 21 seconds for one bomber, so a lone frigate is prey, and frigates are safe from bombers only in numbers or under an air force."
 try = "Bring two or three frigates together, and count the passes it takes."
 blue = [{ unit = "t1_bomber", count = 6, at = [600, 2_560] }]
@@ -259,8 +259,8 @@ target = "domains.cells.fleet_beats_air_force_t3"
 shows = "A massed T3 fleet, a Battleship and a Battlecruiser with cruisers, destroyers, and shield corvettes seven-tenths of its cost, against an equal cost of the T3 air force: air superiority fighters and heavy gunships. The escorts keep the air off the capital ships, and the fleet keeps nearly all of itself."
 try = "Attack-move in. Then send the heavy gunships at the cruisers, one at a time, before going for the battleship."
 blue = [
-    { unit = "t3_air_superiority", count = 24, at = [1_300, 2_560], columns = 8 },
-    { unit = "t3_heavy_gunship", count = 32, at = [1_220, 2_560], columns = 16 },
+    { unit = "t3_air_superiority", count = 18, at = [1_300, 2_560], columns = 6 },
+    { unit = "t3_heavy_gunship", count = 24, at = [1_220, 2_560], columns = 12 },
 ]
 red = [
     { unit = "t2_destroyer", count = 4, at = [3_000, 2_560], columns = 4 },
