@@ -291,12 +291,13 @@ fn a_nuclear_missile_flattens_everything_in_its_blast_once_per_order() {
     // Nothing is fired until it is ordered.
     assert!(run_until(&mut world, 30, |world| missiles_from(world, silo) > 0).is_none());
     // 710 away: outside the inner ring of 600, inside the outer one of 800.
-    let edge = structure(&mut world, "power_generator", Team::Red, 207, 22);
+    let edge = structure(&mut world, "mass_storage", Team::Red, 207, 22);
     world.advance_tick(&[SimCommand::AttackGround { units: vec![silo], point: ground_zero() }]);
     assert!(run_until(&mut world, 500, |world| base.iter().all(|id| !alive(world, *id))).is_some(), "the inner ring should flatten the base");
     assert!(alive(&world, far), "1,370 away is outside the blast");
-    let full = world.blueprints.get(world.blueprints.id("power_generator")).health;
-    assert_eq!(health(&world, edge), full - fp_int(500), "the outer ring does 500");
+    // The outer ring destroys every T1 land unit, 615, and leaves a Mass Storage standing.
+    let full = world.blueprints.get(world.blueprints.id("mass_storage")).health;
+    assert_eq!(health(&world, edge), full - fp_int(615), "the outer ring does 615");
     let entity = world.unit_entity(silo).unwrap();
     assert_eq!(world.ecs.get::<&Launcher>(entity).unwrap().stock, 1, "one order, one missile");
     assert_eq!(world.ecs.get::<&Combat>(entity).unwrap().ground_target, None);

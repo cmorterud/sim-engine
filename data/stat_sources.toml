@@ -124,7 +124,7 @@ range = "not derived yet: the inspiration's"
 timing = "not derived yet: held, its reload and cruise height; its missile at [constants] tactical_missile_speed"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, its build power"
-special = "not derived yet: the inspiration's stock"
+special = "anchor: the design owner's stock ([inherited] max_stock)"
 
 [units.tactical_missile_defense]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_defense"
@@ -135,19 +135,19 @@ special = "not derived yet: held, a mount's reach and reload, the same wherever 
 [units.strategic_missile_launcher]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_launcher"
 body = "not derived yet: held, its footprint"
-damage = "not derived yet: the inspiration's two rings"
+damage = "rule: its inner ring destroys every unit and structure short of an experimental ([inherited] nuke_inner_kills_all_but_experimentals), its outer every T1 land unit ([inherited] nuke_outer_kills_every_t1_land_unit), at the design owner's sizes ([inherited] nuke_ring_radii)"
 range = "not derived yet: the inspiration's"
 timing = "not derived yet: the inspiration's flight; its missile at [constants] strategic_missile_speed"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, its build power"
-special = "not derived yet: the inspiration's stock"
+special = "anchor: the design owner's stock ([inherited] max_stock)"
 
 [units.strategic_missile_defense]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_defense"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: held, its build power"
-special = "not derived yet: the inspiration's reach and stock"
+special = "not derived yet: the inspiration's reach; its stock is the design owner's ([inherited] max_stock)"
 
 [units.land_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.land_factory_t3"
@@ -527,7 +527,7 @@ speed = "rule: [model] speed_navy at the T2 line's share (balance::t2_land_roles
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
 timing = "not derived yet: held, its reloads, blasts and spread; its guns' shell speed is [constants] ship_gun_speed, its anti-air's the [shells] anti_air_speed anchor (balance::shell_speed), its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
 sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
-special = "not derived yet: the inspiration's anti-torpedo charge"
+special = "anchor: its anti-torpedo charges, one every 10 seconds, the design owner's ([inherited] decoy_anchor)"
 
 [units.t2_cruiser]
 health = "rule: the middle of what a destroyer's guns sink in [kills] t2_destroyer.t2_cruiser"
@@ -560,7 +560,7 @@ speed = "rule: [model] battlecruiser_speed_over_battleship, the design owner's"
 turning = "not derived yet: an identity knob ([constants]), its tightest arc; its turn rate is its tier's line unit's circle ([constants] hull_turning), faster than the battleship's, as the design owner asked"
 timing = "not derived yet: held, its reloads; its turrets' swivel is balance::turret_swivel"
 sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
-special = "not derived yet: the inspiration's anti-torpedo charge and missile defense mount"
+special = "not derived yet: the inspiration's missile defense mount; its anti-torpedo charges are the Destroyer's ([inherited] decoy_anchor)"
 
 [units.t1_attack_sub]
 health = "rule: the middle of what a frigate's gun sinks surfaced in [kills] t1_frigate.t1_attack_sub"
@@ -756,7 +756,7 @@ body = "not derived yet: held, today's radius"
 speed = "rule: a transport, at the T1 strike speed ([air] strike_speed_thirds)"
 turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t1_light_transport of the Spy Plane's, which is held"
 sensors = "not derived yet: held, today's vision"
-special = "not derived yet: the inspiration's cargo room"
+special = "anchor: the design owner's cargo room ([inherited] transport_room)"
 
 [units.t2_transport]
 health = "rule: [kill_times] flak_t2_transport"
@@ -767,7 +767,7 @@ speed = "rule: a transport, at the T2 strike speed ([air] strike_speed_thirds)"
 turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t2_transport of the Spy Plane's, which is held"
 timing = "not derived yet: held, its reload; its shell is balance::shell_speed"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
-special = "not derived yet: the inspiration's cargo room"
+special = "anchor: the design owner's cargo room ([inherited] transport_room)"
 
 [units.t3_heavy_transport]
 health = "rule: [kill_times] flak_t3_heavy_transport, through its shield"
@@ -778,4 +778,4 @@ speed = "rule: a transport, at the T3 strike speed ([air] strike_speed_thirds)"
 turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t3_heavy_transport of the Spy Plane's, which is held"
 timing = "not derived yet: held, its reloads; its gun's shell is balance::shell_speed, its anti-air's the [shells] anti_air_speed anchor"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
-special = "not derived yet: held, its cargo room and its shield's size and regeneration"
+special = "not derived yet: held, its shield's size and regeneration; its cargo room is the design owner's ([inherited] transport_room)"

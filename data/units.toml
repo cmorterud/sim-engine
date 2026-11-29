@@ -320,11 +320,14 @@ vision = 580
 build_power = 1500
 builds = ["strategic_missile"]
 max_stock = 5
-# The inspiration's two rings: 70,000 within 30 of its units and 500 within 40, at twenty of ours to one.
+# Its two rings (2026-11-29, the design owner's pick, [inherited] in data/balance_targets.toml):
+# the inner destroys every unit and structure short of an experimental, the battleship's health; the
+# outer every T1 land unit, the Mobile Anti-Air's, as the Discharge's least does. Their sizes are the
+# design owner's.
 # Its missile leaves once the silo's doors are open, rises slowly out, climbs straight up to 2,000
 # over the higher of the silo and the target, flies level, and comes straight down, at one speed,
 # with nothing but an interceptor to stop it (2026-11-25).
-weapon = { range = 20000, reload_ticks = 100, projectile_speed = 25, damage = 500, splash_radius = 800, inner_damage = 70000, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
+weapon = { range = 20000, reload_ticks = 100, projectile_speed = 25, damage = 615, splash_radius = 800, inner_damage = 90314, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
 
 [[unit]]
 id = "strategic_missile"
@@ -1861,7 +1864,7 @@ movement = "submarine"
 build_power = 1080
 builds = ["strategic_missile"]
 max_stock = 3
-weapon = { range = 8200, reload_ticks = 100, projectile_speed = 25, damage = 500, splash_radius = 800, inner_damage = 70000, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
+weapon = { range = 8200, reload_ticks = 100, projectile_speed = 25, damage = 615, splash_radius = 800, inner_damage = 90314, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
 extra_weapons = [{ kind = "tactical_missile", automatic = true, range = 5120, reload_ticks = 100, projectile_speed = 32, damage = 2000, splash_radius = 60, cruise_height = 60 }]
 
 # Siege: it fires cruise missiles on its own at what is in range, structures first, then what has
@@ -1926,11 +1929,12 @@ units = ["command_rig"]
 slot = "fabrication"
 requires = "t2_fabrication"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
-# at T3 prices: build power 603.2, health 249.4; 2,762 to 853.
-mass = 741
-energy = 15435
-build_time = 2593
-build_power = 100
+# at T3 prices: build power 603.2, health 249.4; 2,762 to 853. Its build power is the T3 Land
+# Factory's (2026-11-29, [inherited]), 100 to 90: build power 499.2, health 283.2; 853 to 782.
+mass = 680
+energy = 14162
+build_time = 2379
+build_power = 90
 build_tier = 3
 health = 3000
 regen = 20
@@ -2035,11 +2039,12 @@ name = "Rapid Fabricator"
 units = ["field_rig"]
 slot = "fabrication"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
-# at T3 prices: build power 436.8; 1,243 to 437.
-mass = 281
-energy = 17748
-build_time = 1476
-build_power = 98
+# at T3 prices: build power 436.8; 1,243 to 437. Its build power is the T3 Land Factory's
+# (2026-11-29, [inherited]), 98 to 90: build power 353.6; 437 to 354.
+mass = 228
+energy = 14374
+build_time = 1195
+build_power = 90
 
 [[enhancement]]
 id = "sensor_mast"

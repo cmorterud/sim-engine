@@ -176,6 +176,40 @@ extractor_build_power_tier_multiple = 1.5
 # around adjacency, so no soak moves.
 anchors = { t1_power = { energy_active = 6250, upkeep = 6250, weapon_energy = 2500, rate_of_fire = 4000 }, t2_power = { energy_active = 12500, upkeep = 12500, weapon_energy = 5000, rate_of_fire = 6250 }, geothermal = { energy_active = 12500, upkeep = 12500, weapon_energy = 5000, rate_of_fire = 6250 }, t3_power = { energy_active = 18750, upkeep = 18750, weapon_energy = 7500, rate_of_fire = 10000 }, t1_extractor = { mass_active = 10000 }, t2_extractor = { mass_active = 15000 }, t3_extractor = { mass_active = 20000 }, t1_fabricator = { mass_active = 2500 }, t3_fabricator = { mass_active = 20000 }, mass_storage = { mass_output = 12500 }, energy_storage = { energy_output = 25000 } }
 
+[inherited]
+# Pass 9 of the stat audit (2026-11-29, the design owner's pick, "take it, nuke rings too"): the rules
+# carried over from the inspiration get a rule where a fight or a tier sets them, and the design
+# owner's own numbers, written down here, where nothing does (tests/inherited_rules_test.rs).
+# Veterancy's mass a rank and the wrecks' share by tier are in [constants.veterancy] and
+# [constants.wreckage].
+#
+# A strategic missile's inner ring destroys every unit and structure short of an experimental: its
+# damage is the toughest one's health (the battleship's). Its outer ring destroys every T1 land unit,
+# the same floor as the Discharge's least ([commander]): the toughest one's health (the Mobile
+# Anti-Air's). Blasts pass through shields, so domes do not count. The rings' sizes are the design
+# owner's.
+nuke_inner_kills_all_but_experimentals = true
+nuke_outer_kills_every_t1_land_unit = true
+nuke_ring_radii = { inner = 600, outer = 800 }
+# Missiles a launcher or a defense holds: the design owner's, as the game-ending costs are ([missiles]).
+max_stock = { tactical_missile_launcher = 6, strategic_missile_launcher = 5, t3_missile_sub = 3, strategic_missile_defense = 7 }
+# A fabrication pack, or the field rig's Rapid Fabricator, gives its tier's Land Factory's build
+# power ([economy] factory_build_power_t1 and its multiple). The Heavy Cannon doubles the Command
+# Rig's gun. Every other enhancement effect is the design owner's.
+fabrication_is_its_tiers_land_factory = true
+heavy_cannon_over_rig_gun = 2.0
+# Each transport's room in small, medium and large units: the design owner's. No rule tried landed
+# within 15% (T1's room and one multiple a tier cut T2's large room by a third).
+transport_room = { t1_light_transport = [6, 2, 1], t2_transport = [14, 6, 3], t3_heavy_transport = [28, 12, 6] }
+# The Discharge's store, scaling and limits are the design owner's; its least is the [commander]
+# rule's floor, checked there.
+discharge = { energy_required = 7500, energy_share_permille = 900, energy_per_damage = 6, min_damage = 1250, max_damage = 15000, commander_damage = 400, structure_damage = 800 }
+# Anti-torpedo charges: the Destroyer's, one every 10 seconds, is the anchor, and every ship that
+# carries them drops them as often, but the Torpedo Boat, three times as often by its rule
+# ([price_list.decoy_share]).
+decoy_anchor = "t2_destroyer"
+decoy_more_often = { t2_torpedo_boat = 3 }
+
 [pace]
 # Minutes, AI against AI of equal skill.
 match_minutes_median = 30
@@ -1246,8 +1280,12 @@ hull_turning = { holds = ["command_rig", "field_rig", "t1_engineer", "t2_enginee
 # share of its base health, in thousandths, and reaching one heals this share at once (the
 # commander more at each rank). Each rank regenerates this much a second, by row: T1, T2, T3 and
 # commanders, field rigs, experimentals; ships take the row above their tier.
+# The mass a rank by tier is a rule (2026-11-29, Pass 9): T1's twice its own mass is the anchor, and
+# each tier takes one multiple more, through T3's 1.25 times, so T2's 1.5 moved to 1.581.
 max_rank = 5
-mass_permille_by_tier = [2000, 1500, 1250]
+mass_permille_t1 = 2000
+mass_permille_tier_multiple = 0.7906
+mass_permille_by_tier = [2000, 1581, 1250]
 mass_permille_field_rig = 2000
 commander_mass = [1000, 2250, 4000, 6500, 10000]
 rank_health_permille = 100
@@ -1258,8 +1296,11 @@ regen_rows = [1, 3, 6, 9, 25]
 [constants.wreckage]
 # A wreck keeps this share of the unit's mass cost, in thousandths, then this share again by its
 # tier (T1 to experimental; commanders and field rigs as T1), and this share again if it sank. It
-# has this share of the unit's health.
+# has this share of the unit's health. The share by tier is a rule (2026-11-29, Pass 9): T1's 90%,
+# less 10 points each tier up; the rest are the design owner's numbers.
 mass_permille = 900
+tech_permille_t1 = 900
+tech_permille_step = 100
 tech_permille = [900, 800, 700, 600]
 sunk_permille = 600
 health_permille = 900

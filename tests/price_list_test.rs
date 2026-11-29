@@ -249,11 +249,11 @@ fn every_enhancement_costs_what_it_adds_to_its_rig() {
     // The commander's at T2 prices, its T3 pack at T3's; the field rig's at its own T3.
     let tier = |key: &str| price_list::enhancement_price(&db, key).expect("priced").tier;
     assert_eq!((tier("heavy_cannon"), tier("t2_fabrication"), tier("t3_fabrication"), tier("long_barrel")), (2, 2, 3, 3));
-    // The T3 pack pays only for what it adds over the T2 one: 58 more points of build power.
+    // The T3 pack pays only for what it adds over the T2 one: 48 more points of build power.
     let rate = price_list::build_power_rate(&db, "command_rig");
     let pack = price_list::enhancement_price(&db, "t3_fabrication").expect("priced");
     let build = pack.parts.iter().find(|(name, _)| *name == "build power").expect("build power").1;
-    assert!((build - 58.0 * rate).abs() < 0.01, "{build:.1} for 58 points at {rate:.2}");
+    assert!((build - 48.0 * rate).abs() < 0.01, "{build:.1} for 48 points at {rate:.2}");
 }
 
 /// Factories (2026-11-27, the design owner's pick): each costs its build power at the build-power
