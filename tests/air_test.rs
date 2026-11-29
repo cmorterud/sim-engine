@@ -1331,3 +1331,11 @@ fn bombers_make_compact_repeated_damage_dealing_passes() {
         assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Attack);
     }
 }
+
+#[test]
+fn bomber_weapon_reload_times_match_the_requested_cadence() {
+    let db = sim_engine::sim::blueprints::BlueprintDb::standard();
+    for (key, ticks) in [("t1_bomber", 50), ("t2_fighter_bomber", 100), ("t2_torpedo_bomber", 100), ("t3_strategic_bomber", 80)] {
+        assert_eq!(db.get(db.id(key)).weapon.expect("bomber has a weapon").reload_ticks, ticks, "{key}");
+    }
+}
