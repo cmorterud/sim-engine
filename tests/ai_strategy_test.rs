@@ -1,6 +1,6 @@
 //! Kinds of AI (GAME_SPECIFICATION.md §17.1): every strategy in data/ai_strategies.toml is sound
 //! data, and each plays as it says, against Balanced, in a match of its own. Balanced is the AI
-//! as it always played, which the golden AI match (tests/determinism_test.rs) holds it to.
+//! as it always played; tests/determinism_test.rs also exports a full AI match for cross-platform comparison.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
