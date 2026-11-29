@@ -720,7 +720,9 @@ out close and why: evidence about the process, not a target.
   which move: an extractor's discount to a factory 7.5% to 2.5% (by tier 10% and 12.5% to 3.75%
   and 5%), a T2 generator's or geothermal plant's to a factory 12.5% to 9.4%, a T3 generator's
   15.6% to 18.75%, the T3 fabricator's to a 3 by 3 neighbor 12.5% to 20%, and the largest
-  neighbors' odd values. Storage and the Geothermal Plant's income are their own anchors. The AI
+  neighbors' odd values. Storage and the Geothermal Plant's income are their own anchors; the extractors' build power,
+  which drives their upgrades, goes 10 then 15 (a multiple of 1.5), and the fabricators make 1
+  then 16 (from the T2 one's anchor). The AI
   does not plan around adjacency, and the goldens are unchanged. 264 unit families are not
   derived yet.
 
