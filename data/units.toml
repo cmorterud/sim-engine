@@ -1128,7 +1128,9 @@ health = 51
 footprint = 1
 vision = 480
 radar = 4000
-upkeep = 150
+# Its upkeep by [economy] sensor_upkeep_tier_multiple (2026-11-29): the Radar's 10 times 14.142
+# a tier, 150 to 141.
+upkeep = 141
 build_power = 20
 upgrades_to = "deep_scan_array"
 
