@@ -1688,9 +1688,10 @@ tier = 2
 # Re-solved with the navy's sizes set by hit counts (2026-11-28): 132.5 to 131.
 # Its size by hit counts (2026-11-28): a destroyer's anti-air brings it down in 81 ([secondary_kills]), health 1,252 to 1,248; its torpedoes sink a destroyer in 57 ([kills]), 189 to 187.6; 131.2 to 139.6 by its duel over the battle line's fleet sizes.
 # Re-solved once ground units and ships turned on their tier's line unit's circle (2026-11-28): 145.4 to 142.8.
-mass = 117
-energy = 3293
-build_time = 737
+# Re-solved once T2 units ranked by the veterancy rule (2026-11-29, Pass 9), 1.5 to 1.581 times their own mass: 142.8 to 145.1.
+mass = 119
+energy = 3338
+build_time = 747
 health = 1248
 speed = 30
 radius = 12
