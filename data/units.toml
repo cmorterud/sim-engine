@@ -1923,9 +1923,9 @@ units = ["command_rig"]
 slot = "fabrication"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: build power 332.8, health 531.5; 962 to 801, then 864 (2026-11-28).
-mass = 719
-energy = 18871
-build_time = 899
+mass = 858
+energy = 22511
+build_time = 1072
 build_power = 42
 build_tier = 2
 health = 2000
@@ -1940,9 +1940,9 @@ requires = "t2_fabrication"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: build power 603.2, health 249.4; 2,762 to 853. Its build power is the T3 Land
 # Factory's (2026-11-29, [inherited]), 100 to 90: build power 499.2, health 283.2; 853 to 782.
-mass = 680
-energy = 14162
-build_time = 2379
+mass = 757
+energy = 15769
+build_time = 2649
 build_power = 90
 build_tier = 3
 health = 3000
@@ -1955,9 +1955,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: health 491.0; 990 to 451, then 491 (2026-11-28).
-mass = 397
-energy = 11897
-build_time = 397
+mass = 543
+energy = 16277
+build_time = 543
 health = 1500
 regen = 40
 
@@ -1968,9 +1968,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: shields 4629.0; 3,262 to 4,248, then 4,629 (2026-11-28).
-mass = 3264
-energy = 159631
-build_time = 2980
+mass = 4469
+energy = 218575
+build_time = 4080
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 140 until then).
 shield = { radius = 30, health = 19000, regen = 30, recharge_seconds = 20, upkeep = 250 }
 
@@ -1981,9 +1981,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: shields 1392.0; 1,714 to 1,278, then 1,392 (2026-11-28).
-mass = 1137
-energy = 32489
-build_time = 1137
+mass = 1557
+energy = 44477
+build_time = 1557
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 45 until then).
 shield = { radius = 200, health = 5000, regen = 60, recharge_seconds = 20, upkeep = 200 }
 
@@ -1994,9 +1994,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: health 437.5, stealth 394.3; 752 to 832.
-mass = 719
-energy = 15477
-build_time = 884
+mass = 905
+energy = 19473
+build_time = 1112
 health = 2000
 stealth_upkeep = 50
 
@@ -2076,9 +2076,9 @@ units = ["field_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: shields 6414.4; 2,859 to 5,887, then 6,414 (2026-11-28).
-mass = 4487
-energy = 224807
-build_time = 16154
+mass = 6144
+energy = 307807
+build_time = 22118
 # Back 20 seconds after it falls, as every shield (the design owner's rule, 2026-11-25, for every
 # shield from 2026-11-27; 170 until then).
 shield = { radius = 30, health = 26000, regen = 50, recharge_seconds = 20, upkeep = 500 }
@@ -2091,9 +2091,9 @@ slot = "systems"
 requires = "support_shield"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: shields 6631.3; 6,770 to 6,086, then 6,631 (2026-11-28).
-mass = 3429
-energy = 353411
-build_time = 10578
+mass = 4695
+energy = 483873
+build_time = 14483
 # Back 20 seconds after it falls, as every shield (2026-11-27; 215 until then).
 shield = { radius = 200, health = 52000, regen = 150, recharge_seconds = 20, upkeep = 1000 }
 
@@ -2178,9 +2178,9 @@ name = "Mobile Shield Generator"
 class = "tank"
 tier = 2
 # Its hull by hit count (2026-11-28, [kills] t2_heavy_tank): a Heavy Tank destroys it through its dome in 31, 150 to 138; 218.1 to 219.0 with the army it covers repriced.
-mass = 219
-energy = 891
-build_time = 654
+mass = 212
+energy = 863
+build_time = 633
 health = 138
 speed = "6.2"
 turn_rate = 90

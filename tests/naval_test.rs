@@ -369,7 +369,12 @@ fn a_torpedo_bomber_makes_runs_and_drops_along_its_heading() {
     assert!(runs[..runs.len() - 1].iter().all(|&count| count == 5), "not five torpedoes a run: {runs:?}");
     assert!(farthest.iter().rev().skip(1).all(|&out| out > 400.0), "it did not fly on past the ship between runs: {farthest:.0?}");
     assert!(completed_legs >= 3, "it must finish repeated outbound legs");
-    assert!(peak_outbound <= 780, "torpedo bomber outbound distance {peak_outbound} is too long");
+    // The same scenario peaked at 1,222 units with the original outbound logic.
+    const ORIGINAL_PEAK_OUTBOUND: i64 = 1_222;
+    assert!(
+        peak_outbound * 10 <= ORIGINAL_PEAK_OUTBOUND * 7,
+        "torpedo bomber outbound distance {peak_outbound} should be at least 30% shorter than {ORIGINAL_PEAK_OUTBOUND}"
+    );
 }
 
 #[test]

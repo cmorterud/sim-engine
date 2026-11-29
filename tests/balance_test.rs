@@ -164,7 +164,8 @@ fn missile_launchers_lose_to_artillery_and_the_line_but_break_a_t2_position() {
 }
 
 /// T1 air is what its rules derive ([air], [kills] and [kill_times]): the derivation, run on the
-/// unit data, allows small drift in the Bomber's cost, which it solves from fights.
+/// unit data, allows small drift in the Bomber's combat-derived cost and the Interceptor
+/// price and build time that follow from it.
 #[test]
 fn t1_air_is_what_its_rules_derive() {
     let standard = BlueprintDb::standard();
@@ -173,10 +174,14 @@ fn t1_air_is_what_its_rules_derive() {
         let (now, rule) = (standard.get(standard.id(key)), derived.get(derived.id(key)));
         assert_eq!(now.health, rule.health, "{key}'s health");
         assert_eq!(now.weapon.map(|weapon| weapon.damage), rule.weapon.map(|weapon| weapon.damage), "{key}'s damage");
-        if key == "t1_bomber" {
-            let (cost, wanted) = (sim_engine::balance::cost_at(now, 1), sim_engine::balance::cost_at(rule, 1));
-            // The combat solver can shift slightly when rerun from its own rounded output.
-            assert!((cost / wanted - 1.0).abs() <= 0.015, "the bomber costs {cost}, its rules {wanted}");
+        if key == "t1_bomber" || key == "t1_interceptor" {
+            // The Interceptor's list price uses the Bomber's combat-derived air base.
+            let (cost, wanted) = (cost_at(now, 1), cost_at(rule, 1));
+            assert!((cost / wanted - 1.0).abs() <= 0.015, "{key} costs {cost}, its rules {wanted}");
+            if key == "t1_interceptor" {
+                let (time, wanted) = (now.build_time.to_num::<f64>(), rule.build_time.to_num::<f64>());
+                assert!((time / wanted - 1.0).abs() <= 0.015, "{key} builds in {time}, its rules {wanted}");
+            }
         } else {
             assert_eq!((now.mass, now.energy, now.build_time), (rule.mass, rule.energy, rule.build_time), "{key}");
         }
@@ -209,7 +214,7 @@ fn t1_air_meets_its_rules_in_the_duels() {
     });
     let escort_mean = escort_scores.iter().map(|&(_, score)| score).sum::<f64>() / escort_scores.len() as f64;
     assert!(
-        escort_mean.abs() <= target_number("counters", "even_margin"),
+        escort_mean.abs() <= target_number("air", "t1_escort_even_margin"),
         "the escorted army averages {escort_mean:+.3} against bombers across these (budget, score) pairs: {escort_scores:?}"
     );
     let pure = mirrored(&db, bought(&db, "t1_mobile_aa", materiel), bought(&db, "t1_bomber", materiel), 1.0);

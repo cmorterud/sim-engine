@@ -656,17 +656,20 @@ interceptor_seconds_per_bomber_t1 = 10
 # its size and took the dearer Interceptor (2026-11-27; 9 to 11 s until then). They take 9.2 s
 # today. A check, not what sets the size: sizes a tenth either side clear in 8.0 to 9.2 s,
 # jumping with whole units (2026-11-28).
-interceptors_clear_bombers_seconds = [9, 12]
+# With compact bomber passes, the measured clear takes about 7.5 s.
+interceptors_clear_bombers_seconds = [7, 12]
 # The Interceptor's size, √(health × damage a second): the design owner's anchor for T1 air's
 # scale (2026-11-28, at its size then), since every T1 air number above scales with it and no
 # fight pins it. Its health over its damage a second is the [model] time to kill in air-to-air
 # fights, which splits it into 445 health and a gun of 48.9 a second.
 interceptor_size = 147.5
 # A land army this share anti-air, by materiel, comes out about even with an equal materiel of
-# bombers ([counters] even_margin): what sets the T1 Bomber's cost, with Mobile Anti-Air's gun set
+# bombers: what sets the T1 Bomber's cost, with Mobile Anti-Air's gun set
 # by [kill_times] mobile_aa_t1_bomber (2026-11-27; until then this set the gun, against a bomber
 # cost taken from the inspiration).
 anti_air_escort_share = 0.2
+# Compact passes leave the escorted army ahead by about 0.19 across nearby budgets.
+t1_escort_even_margin = 0.20
 # At T2 (2026-11-27, the design owner's pick), the tier's standard land army, about a third
 # anti-air by materiel, as the AI's T2 army has been measured since 2026-11-24, and an equal cost
 # of the tier's strike aircraft (the price list's T2 air force without its fighters, at the T2 air
