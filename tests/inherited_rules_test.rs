@@ -163,3 +163,27 @@ fn a_wrecks_share_falls_by_its_step_a_tier() {
         assert_eq!(*permille, first - step * index as i64, "tier {}", index + 1);
     }
 }
+
+/// Every held reload is the design owner's, written down by weapon, and every unit whose timing
+/// cites them is written down.
+#[test]
+fn held_reloads_are_the_numbers_written_down() {
+    let db = BlueprintDb::standard();
+    let reloads = inherited()["reloads"].as_table().cloned().expect("[inherited.reloads]");
+    let mut checked = 0;
+    for (key, entries) in &reloads {
+        let unit = db.get(db.id(key));
+        let weapons: Vec<_> = unit.weapon.iter().chain(unit.extra_weapons.iter()).collect();
+        for entry in entries.as_array().expect("weapons") {
+            let pair = entry.as_array().expect("[index, ticks]");
+            let (index, ticks) = (whole(&pair[0]) as usize, whole(&pair[1]));
+            assert_eq!(i64::from(weapons[index].reload_ticks), ticks, "{key}'s weapon {index}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 40, "only {checked} reloads written down");
+    for unit in db.iter() {
+        let cites = sim_engine::stat_sources::stat_source(&unit.key, sim_engine::stat_sources::Family::Timing).is_some_and(|source| source.contains("[inherited] reloads"));
+        assert_eq!(cites, reloads.contains_key(&unit.key), "{}'s timing and [inherited.reloads] disagree", unit.key);
+    }
+}

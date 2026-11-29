@@ -747,6 +747,13 @@ out close and why: evidence about the process, not a target.
   Boat's three times as often. Stock limits, transport room, the Discharge's numbers, veterancy's
   health, healing and regeneration, and the wrecks' other shares are the design owner's. 250 unit
   families are not derived yet.
+- Reloads (2026-11-29, the design owner's pick, "write all 36 down as yours";
+  `[inherited.reloads]`). The kill-time rule, a weapon killing its hit count's target in the
+  `[model]` time to kill, pins fifteen held reloads and lands on three (the Gunship, the T2
+  Torpedo Launcher, the Field Rig within 10%); it moved the rest 22% to 9 times against the bands
+  they were set by. So every held reload, 41 weapons on 30 units, is the design owner's, at
+  today's value; reloads a rule sets stay with their rules. Nothing in play changes. 236 unit
+  families are not derived yet.
 
 ## Order of work
 
