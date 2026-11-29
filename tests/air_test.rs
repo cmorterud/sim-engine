@@ -1384,7 +1384,7 @@ fn bombers_clear_a_line_of_targets_at_reload_cadence() {
                 world.ecs.get::<&mut sim_engine::sim::components::ExtraWeapons>(entity).unwrap().0.clear();
                 ship
             } else {
-                world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, x / TERRAIN_CELL_UNITS, 128).unwrap()
+                world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, u32::try_from(x / TERRAIN_CELL_UNITS).expect("positive target cell"), 128).unwrap()
             };
             {
                 let mut health = world.ecs.get::<&mut Health>(world.unit_entity(target).unwrap()).unwrap();
