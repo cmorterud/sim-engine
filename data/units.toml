@@ -142,13 +142,15 @@ name = "Land Factory (T2)"
 class = "factory"
 tier = 2
 # Cost by its build power, hull and tech (2026-11-27, the design owner's pick, [price_list.factories]): 1410/11200 to 1287/10223.
-mass = 1287
-energy = 10223
-build_time = 2099
+# Its build power by [economy] factory_build_power_tier_multiple (2026-11-28), 40 to 42, and so its
+# cost by the same recipe, to 1307/10384.
+mass = 1307
+energy = 10384
+build_time = 2132
 health = 7975
 footprint = 4
 vision = 480
-build_power = 40
+build_power = 42
 builds = ["t1_engineer", "t2_engineer", "t1_light_walker", "t1_light_artillery", "t2_heavy_tank", "t1_mobile_aa", "t2_mobile_flak", "t2_assault_hovercraft", "t2_mobile_missile_launcher", "t1_land_scout", "t1_medium_tank", "t2_grenadier_walker", "t2_mobile_shield", "t2_combat_engineer"]
 upgrades_to = "land_factory_t3"
 factory_kind = "land"
@@ -771,13 +773,15 @@ name = "Air Factory (T2)"
 class = "factory"
 tier = 2
 # Cost by its build power, hull and tech (2026-11-27, the design owner's pick, [price_list.factories]): 920/18000 to 841/16460.
-mass = 841
-energy = 16460
-build_time = 2103
+# Its build power by [economy] factory_build_power_tier_multiple (2026-11-28), 40 to 49, and so its
+# cost by the same recipe, to 923/18068.
+mass = 923
+energy = 18068
+build_time = 2308
 health = 7975
 footprint = 4
 vision = 480
-build_power = 40
+build_power = 49
 builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t1_light_transport", "t2_transport"]
 upgrades_to = "air_factory_t3"
 factory_kind = "air"
@@ -1002,13 +1006,15 @@ name = "Land Factory (T2 Support)"
 class = "factory"
 tier = 2
 # Cost by its build power and hull (2026-11-27, the design owner's pick, [price_list.factories]): 580/4800 to 431/3563.
-mass = 431
-energy = 3563
-build_time = 891
+# Its build power by [economy] factory_build_power_tier_multiple (2026-11-28), 40 to 42, and so its
+# cost by the same recipe, to 451/3730.
+mass = 451
+energy = 3730
+build_time = 933
 health = 3962
 footprint = 4
 vision = 480
-build_power = 40
+build_power = 42
 factory_kind = "land"
 support = true
 builds = ["t1_engineer", "t2_engineer", "t1_light_walker", "t1_light_artillery", "t2_heavy_tank", "t1_mobile_aa", "t2_mobile_flak", "t2_assault_hovercraft", "t2_mobile_missile_launcher", "t1_land_scout", "t1_medium_tank", "t2_grenadier_walker", "t2_mobile_shield", "t2_combat_engineer"]
@@ -1037,13 +1043,15 @@ name = "Air Factory (T2 Support)"
 class = "factory"
 tier = 2
 # Cost by its build power and hull (2026-11-27, the design owner's pick, [price_list.factories]): 510/8000 to 403/6321.
-mass = 403
-energy = 6321
-build_time = 948
+# Its build power by [economy] factory_build_power_tier_multiple (2026-11-28), 40 to 49, and so its
+# cost by the same recipe, to 488/7654.
+mass = 488
+energy = 7654
+build_time = 1148
 health = 3962
 footprint = 4
 vision = 480
-build_power = 40
+build_power = 49
 factory_kind = "air"
 support = true
 builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t1_light_transport", "t2_transport"]

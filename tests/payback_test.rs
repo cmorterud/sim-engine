@@ -99,3 +99,36 @@ fn incomes_grow_by_their_tier_multiples() {
     }
     assert_eq!(checked, 6, "three extractors and three generators");
 }
+
+/// Build power by tier (`[economy]`, Pass 7, 2026-11-28): each kind of factory, and the
+/// engineers, build at their T1 anchor times their multiple a tier, in whole points, but for the
+/// kinds held as the design owner's knob. The Combat Engineer is its own.
+#[test]
+fn build_power_grows_by_its_tier_multiples() {
+    use sim_engine::sim::blueprints::{FactoryKind, UnitClass};
+    let (economy, db) = (economy(), BlueprintDb::standard());
+    let multiples = economy["factory_build_power_tier_multiple"].as_table().expect("[economy] factory_build_power_tier_multiple");
+    let held: Vec<&str> = economy["factory_build_power_held"].as_array().expect("[economy] factory_build_power_held").iter().filter_map(toml::Value::as_str).collect();
+    let mut checked = 0;
+    for unit in db.iter() {
+        let tiers_up = i32::from(unit.tier) - 1;
+        let wanted = match (unit.factory_kind, unit.class) {
+            (Some(kind), _) => {
+                let kind = match kind {
+                    FactoryKind::Land => "land",
+                    FactoryKind::Air => "air",
+                    FactoryKind::Naval => "naval",
+                };
+                if held.contains(&kind) {
+                    continue;
+                }
+                number(&economy["factory_build_power_t1"]) * number(&multiples[kind]).powi(tiers_up)
+            }
+            (None, UnitClass::Engineer) if unit.key != "t2_combat_engineer" => number(&economy["engineer_build_power_t1"]) * number(&economy["engineer_build_power_tier_multiple"]).powi(tiers_up),
+            _ => continue,
+        };
+        assert_eq!(unit.build_power.to_num::<f64>(), wanted.round(), "{}'s build power", unit.key);
+        checked += 1;
+    }
+    assert_eq!(checked, 13, "the 10 land and air factories and three engineers");
+}

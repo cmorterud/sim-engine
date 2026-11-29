@@ -382,14 +382,14 @@ fn upgrade_halts_production_then_improves_the_factory() {
         SimCommand::QueueUnit { factory, blueprint: t2, count: 1 },
         SimCommand::QueueUnit { factory, blueprint: bot, count: 1 },
     ]);
-    // Its build time at the T1 factory's 20 power: 2,099 is 105 s (by its build power, hull and
-    // tech since 2026-11-27). The bot behind it must wait.
+    // Its build time at the T1 factory's 20 power: 2,132 is 107 s (by its build power, hull and
+    // tech since 2026-11-27, and its build power since 2026-11-28). The bot behind it must wait.
     let upgrade_ticks = (world.blueprints.get(t2).build_time / Res::from_num(world.blueprints.get(t1).build_power) * Res::from_num(10)).to_num::<u32>();
     run(&mut world, upgrade_ticks - 50);
     assert_eq!(world.units.len(), 1, "production must halt during an upgrade");
     run(&mut world, 60);
     let power = world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().power;
-    assert_eq!(power, fp_int(40));
+    assert_eq!(power, world.blueprints.get(t2).build_power, "it takes the T2 factory's build power");
     assert_eq!(world.ecs.get::<&Health>(entity(&world, factory)).unwrap().max, world.blueprints.get(t2).health, "it takes the T2 factory's health");
     run(&mut world, 30);
     assert_eq!(world.units.len(), 2, "the queued bot should follow at the new build power");
@@ -411,7 +411,7 @@ fn an_upgrade_on_a_repeating_factory_happens_once_and_units_keep_looping() {
     run(&mut world, 1_400);
     let queue = world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().queue.clone();
     assert_eq!(queue, [bot], "only the bot should loop");
-    assert_eq!(world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().power, fp_int(40));
+    assert_eq!(world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().power, world.blueprints.get(t2).build_power);
     assert!(world.units.len() >= 3, "the bots should keep coming after the upgrade, got {} units", world.units.len());
 }
 
