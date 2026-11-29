@@ -1345,15 +1345,13 @@ name = "Naval Factory (T2)"
 class = "factory"
 tier = 2
 # Cost by its build power, hull and tech (2026-11-27, the design owner's pick, [price_list.factories]): 2000/10000 to 1948/9740.
-# Its build power by [economy] factory_build_power_tier_multiple (2026-11-28), 90 to 55, and so its
-# cost by the same recipe, to 1584/7921.
-mass = 1584
-energy = 7921
-build_time = 2535
+mass = 1948
+energy = 9740
+build_time = 3117
 health = 16001
 footprint = 6
 vision = 640
-build_power = 55
+build_power = 90
 factory_kind = "naval"
 on_water = true
 builds = ["t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t2_torpedo_boat"]
@@ -1382,15 +1380,13 @@ name = "Naval Factory (T2 Support)"
 class = "factory"
 tier = 2
 # Cost by its build power and hull (2026-11-27, the design owner's pick, [price_list.factories]): 1100/5500 to 992/4960.
-# Its build power by [economy] factory_build_power_tier_multiple (2026-11-28), 90 to 55, and so its
-# cost by the same recipe, to 628/3141.
-mass = 628
-energy = 3141
-build_time = 1142
+mass = 992
+energy = 4960
+build_time = 1804
 health = 7975
 footprint = 6
 vision = 640
-build_power = 55
+build_power = 90
 factory_kind = "naval"
 support = true
 on_water = true

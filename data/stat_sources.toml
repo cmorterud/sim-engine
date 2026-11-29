@@ -482,7 +482,7 @@ sensors = "not derived yet: held, its vision and radar"
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.naval_factory"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "anchor: today's T1 build power, [economy] factory_build_power_t1 (the design owner's pick of one T1 anchor a family, 2026-11-28)"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
 
 [units.t1_frigate]
 health = "rule: its gun's damage a second times the [model] time_to_kill_domain navy at T1"
@@ -498,25 +498,25 @@ sensors = "not derived yet: held, its radar and sonar, by its role; its vision i
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
 
 [units.naval_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
 
 [units.naval_factory_t2_support]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2_support"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
 
 [units.naval_factory_t3_support]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3_support"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
 
 [units.t2_destroyer]
 health = "rule: the [model] time_to_kill_domain navy, the navy line's, measured on its guns"

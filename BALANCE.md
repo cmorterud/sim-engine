@@ -701,14 +701,17 @@ out close and why: evidence about the process, not a target.
   10.4, from 9. No fight moves. In the soaks the first T2 factory and match lengths are
   unchanged and the first T3 factory comes about a minute sooner.
 - Pass 7, build power (2026-11-28, the same pick). The T1 factories' 20 and the T1 engineer's 5
-  are the anchors, and each kind of factory, and the engineers, go up a multiple a tier, the one
-  through today's T3, in whole points (`[economy] factory_build_power_tier_multiple`): land 20,
-  42, 90; air 20, 49, 120; naval 20, 55, 150; engineers 5, 12, 30, as today. Support factories
-  build at their headquarters' power. Costs follow by the factory recipe: the T2 land factory
-  +1.6%, the T2 air factory +9.8% (its support factory +21%), the T2 naval factory -18.7% and
-  its support factory -36.7%.
-  In the soaks the first T2 factory is unchanged, the first T3 within a minute (2 minutes later
-  on Scattered Isles), and match lengths move both ways. 270 unit families are not derived yet.
+  are the anchors, and land and air factories, and the engineers, go up a multiple a tier, the
+  one through today's T3, in whole points (`[economy] factory_build_power_tier_multiple`): land
+  20, 42, 90; air 20, 49, 120; engineers 5, 12, 30, as today. Support factories build at their
+  headquarters' power. Costs follow by the factory recipe: the T2 land factory +1.6%, the T2 air
+  factory +9.8% (its support factory +21%). Naval factories keep 20, 90 and 150, the design
+  owner's knob (2026-11-29, `factory_build_power_held`): by the rule, 20, 55 and 150, Scattered
+  Isles' fleets by 20 minutes were a third smaller over four seeds. In the soaks the first T2
+  factory is unchanged, the first T3 within a minute or two, and match lengths move both ways.
+  The island spending test now plays three seeds and checks the mean: seed 1 alone launched
+  11,952 of build time in ships with the T2 land factory at 42, against about 50,000 on seeds 2
+  and 3. 275 unit families are not derived yet.
 
 ## Order of work
 

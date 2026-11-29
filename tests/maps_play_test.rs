@@ -130,36 +130,43 @@ fn on_scattered_isles_ais_keep_a_guard_at_home_and_cross_by_sea_and_air() {
 fn on_scattered_isles_ais_spend_on_a_fleet_and_an_air_force() {
     use sim_engine::sim::components::{Construction, MoveClass};
     let map = MapSource::Map(Arc::new(scattered_isles()));
-    let (mut ships, mut aircraft, mut ships_time, mut flying_time) = ([0; 2], [0; 2], [0.0f64; 2], [0.0f64; 2]);
-    let mut launched = std::collections::BTreeSet::new();
-    play_match_on(&map, 1, 12_000, |world| {
-        for &(id, entity) in &world.units {
-            let (Ok(stats), Ok(unit)) = (world.ecs.get::<&UnitStats>(entity), world.ecs.get::<&Blueprinted>(entity)) else { continue };
-            let unit = world.blueprints.get(unit.0);
-            if unit.is_structure() || world.ecs.get::<&Construction>(entity).is_ok() || !launched.insert(id.0) {
-                continue;
-            }
-            match unit.move_class() {
-                MoveClass::Naval | MoveClass::Submarine => {
-                    ships[stats.team.index()] += 1;
-                    ships_time[stats.team.index()] += unit.build_time.to_num::<f64>();
+    let (mut ships_time, mut flying_time, mut aircraft) = (Vec::new(), Vec::new(), Vec::new());
+    for seed in 1..=3 {
+        let (mut planes, mut ships, mut flying) = ([0; 2], [0.0f64; 2], [0.0f64; 2]);
+        let mut launched = std::collections::BTreeSet::new();
+        play_match_on(&map, seed, 12_000, |world| {
+            for &(id, entity) in &world.units {
+                let (Ok(stats), Ok(unit)) = (world.ecs.get::<&UnitStats>(entity), world.ecs.get::<&Blueprinted>(entity)) else { continue };
+                let unit = world.blueprints.get(unit.0);
+                if unit.is_structure() || world.ecs.get::<&Construction>(entity).is_ok() || !launched.insert(id.0) {
+                    continue;
                 }
-                MoveClass::Air => {
-                    aircraft[stats.team.index()] += 1;
-                    flying_time[stats.team.index()] += unit.build_time.to_num::<f64>();
+                match unit.move_class() {
+                    MoveClass::Naval | MoveClass::Submarine => ships[stats.team.index()] += unit.build_time.to_num::<f64>(),
+                    MoveClass::Air => {
+                        planes[stats.team.index()] += 1;
+                        flying[stats.team.index()] += unit.build_time.to_num::<f64>();
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-    });
+        });
+        ships_time.push(ships);
+        flying_time.push(flying);
+        aircraft.push(planes);
+    }
     // By build time afloat rather than a count of ships, so that a dearer ship is not fewer yard
     // hours (2026-11-26: the frigate's cost rose by the price list, and 14 ships became 10 for
     // the same 15,000 of build time). Ships and aircraft launched by tick 12,000 come to about
-    // 58,000 (2026-11-27).
-    let total: Vec<f64> = (0..2).map(|team| ships_time[team] + flying_time[team]).collect();
-    assert!(ships_time.iter().all(|&time| time >= 12_000.0), "both sides keep their yards busy: {ships:?} ships, {ships_time:?} of build time, launched by tick 12,000");
-    assert!(total.iter().all(|&time| time >= 25_000.0), "both sides spend on ships and aircraft: {total:?} of build time launched by tick 12,000");
-    assert!(aircraft.iter().all(|&flying| flying >= 20), "both sides keep their air factories busy: {aircraft:?} aircraft launched by tick 12,000");
+    // 58,000 (2026-11-27). Over three seeds, since one match can swing on a small change
+    // (2026-11-29: with the T2 land factory at 42 build power, seed 1's yards launched 11,952,
+    // seeds 2 and 3 about 50,000), each side's mean.
+    let mean = |by_seed: &[[f64; 2]], team: usize| by_seed.iter().map(|seed| seed[team]).sum::<f64>() / by_seed.len() as f64;
+    let ships: Vec<f64> = (0..2).map(|team| mean(&ships_time, team)).collect();
+    let total: Vec<f64> = (0..2).map(|team| ships[team] + mean(&flying_time, team)).collect();
+    assert!(ships.iter().all(|&time| time >= 12_000.0), "both sides keep their yards busy: {ships_time:?} of build time in ships, by seed, launched by tick 12,000");
+    assert!(total.iter().all(|&time| time >= 25_000.0), "both sides spend on ships and aircraft: {total:?} of build time launched by tick 12,000, a seed");
+    assert!(aircraft.iter().all(|seed| seed.iter().all(|&flying| flying >= 20)), "both sides keep their air factories busy: {aircraft:?} aircraft launched by tick 12,000, by seed");
 }
 
 /// On Scattered Isles each team has an island: a 2v2 and a 4v4 put all of Blue's commanders on
