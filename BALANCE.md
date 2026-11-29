@@ -725,6 +725,13 @@ out close and why: evidence about the process, not a target.
   then 16 (from the T2 one's anchor). The AI
   does not plan around adjacency, and the goldens are unchanged. 264 unit families are not
   derived yet.
+- Pass 7, sensors and artillery (2026-11-29, the same pick). The T1 Radar's upkeep of 10 and the
+  T1 Sonar's of 20 are the anchors, and each line goes up its own multiple a tier through its top
+  tier's (`[economy] sensor_upkeep_tier_multiple`): the radars 10, 141 (from 150) and 2,000, the
+  sonars 20 and 100. The build power that drives a sensor's upgrade goes 13, then 20. The T2
+  Artillery Installation's 1,000 energy a shot is the anchor, and the T3 one's 16,000 is 16 times
+  it. The Stealth Field Generator, the only one, is its own anchor. 256 unit families are not
+  derived yet.
 
 ## Order of work
 

@@ -149,3 +149,32 @@ fn single_structure_families_are_their_anchors() {
     assert_eq!(unit("energy_storage").energy_storage.to_num::<f64>(), number(&economy["energy_storage_t1"]));
     assert_eq!(per_second(unit("geothermal_plant").energy_income), number(&economy["geothermal_income_t1"]));
 }
+
+/// Sensors' upkeep and the build power that drives their upgrades, and the artillery
+/// installations' energy a shot (`[economy]`, Pass 7, 2026-11-29): each line's anchor times its
+/// multiple a tier.
+#[test]
+fn sensors_and_artillery_grow_by_their_tier_multiples() {
+    let (economy, db) = (economy(), BlueprintDb::standard());
+    let unit = |key: &str| db.get(db.find(key).expect("a unit"));
+    let close = |got: f64, wanted: f64, what: &str| assert!((got - wanted).abs() < 0.5, "{what} is {got}, not {wanted}");
+    for (line, first) in [("radar", "radar"), ("sonar", "t1_sonar")] {
+        let mut next = Some(db.find(first).expect("a unit"));
+        let mut tiers_up = 0;
+        while let Some(id) = next {
+            let sensor = db.get(id);
+            let upkeep = number(&economy["sensor_upkeep_t1"][line]) * number(&economy["sensor_upkeep_tier_multiple"][line]).powi(tiers_up);
+            close(per_second(sensor.upkeep), upkeep.round(), &format!("{}'s upkeep", sensor.key));
+            if sensor.upgrades_to.is_some() {
+                let power = number(&economy["sensor_build_power_t1"]) * number(&economy["sensor_build_power_tier_multiple"]).powi(tiers_up);
+                close(sensor.build_power.to_num::<f64>(), power.round(), &format!("{}'s build power", sensor.key));
+            }
+            next = sensor.upgrades_to;
+            tiers_up += 1;
+        }
+    }
+    close(per_second(unit("stealth_field_generator").upkeep), number(&economy["stealth_field_upkeep_t2"]), "the Stealth Field Generator's upkeep");
+    let shot = |key: &str| unit(key).weapon.expect("a gun").energy_per_shot.to_num::<f64>();
+    close(shot("t2_artillery"), number(&economy["artillery_energy_per_shot_t2"]), "the T2 Artillery Installation's energy a shot");
+    close(shot("t3_artillery"), number(&economy["artillery_energy_per_shot_t2"]) * number(&economy["artillery_energy_tier_multiple"]), "the T3 Artillery Installation's energy a shot");
+}

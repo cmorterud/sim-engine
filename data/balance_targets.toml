@@ -97,6 +97,21 @@ payback_held = { power_generator_t3 = 153, geothermal_plant = 16 }
 # anchor, the lowest tier that has one, and the T3 one goes up the multiple through its 16.
 fabricator_income_t2 = 1
 fabricator_tier_multiple = 16
+# Sensors' upkeep (Pass 7, 2026-11-29): the T1 Radar's 10 and the T1 Sonar's 20 are the anchors,
+# and each line up its own multiple a tier, through its top tier's: the Radar, the T2 Radar and
+# the Deep Scan Array 10, 141 (from 150) and 2,000; the sonars 20 and 100. The Stealth Field
+# Generator, the one there is, at T2, is its own anchor.
+sensor_upkeep_t1 = { radar = 10, sonar = 20 }
+sensor_upkeep_tier_multiple = { radar = 14.142, sonar = 5 }
+stealth_field_upkeep_t2 = 25
+# A sensor's build power drives its upgrade: the T1 Radar's and T1 Sonar's 13 is the anchor, and
+# it goes up the multiple through the T2 Radar's 20, the top tier that upgrades.
+sensor_build_power_t1 = 13
+sensor_build_power_tier_multiple = 1.538
+# Energy a shot for the artillery installations (Pass 7): the T2 Artillery Installation's 1,000 is
+# the anchor, the lowest tier that has one, and the T3 one goes up the multiple through its 16,000.
+artillery_energy_per_shot_t2 = 1000
+artillery_energy_tier_multiple = 16
 # Build time stays each unit's own, an identity knob (the design owner's pick, 2026-11-27): land
 # units take 6 seconds of build power a materiel, aircraft 2.0 to 6.5 and ships 3.4 to 4.9. One
 # number a domain would have had the T1 Bomber build 75% slower and the Gunship 46% faster.
