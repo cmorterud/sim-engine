@@ -1597,6 +1597,13 @@ impl SimWorld {
             if let Ok(mut combat) = self.ecs.get::<&mut Combat>(entity) {
                 combat.forced_target = None;
                 combat.ground_target = None;
+                combat.chasing = false;
+                combat.line_blocked = false;
+                combat.closing = None;
+                // An aircraft's old fire-control target must not survive a replacement order.
+                if self.ecs.get::<&Flight>(entity).is_ok() {
+                    combat.target = None;
+                }
             }
             if let Ok(mut factory) = self.ecs.get::<&mut super::components::Factory>(entity) {
                 factory.assisting = None;
@@ -2510,9 +2517,9 @@ impl SimWorld {
         }
     }
 
-    /// Sends idle fighters after the enemy aircraft they spotted (`step_combat`), as if told to
-    /// attack them. Once it is destroyed, or out of their team's sight, they are idle again.
-    /// `scrambles` lists (target, fighter) pairs.
+    /// Gives idle aircraft a real attack order on an enemy they just found in reach.
+    /// Replacing that order cancels the pursuit; fire-control targets alone cannot steer idle aircraft.
+    /// `scrambles` lists (target, aircraft) pairs.
     fn start_scrambles(&mut self, mut scrambles: Vec<(SimId, SimId)>) {
         scrambles.sort_unstable();
         for group in scrambles.chunk_by(|first, second| first.0 == second.0) {
@@ -2801,12 +2808,13 @@ impl SimWorld {
         let mut finished_attacks: Vec<SimId> = Vec::new();
         let mut finished_discharges: Vec<SimId> = Vec::new();
         let mut fired_nukes: Vec<SimId> = Vec::new();
-        // Idle fighters taking off after enemy aircraft: (target, fighter).
+        // Idle aircraft starting an attack on an enemy within reach: (target, aircraft).
         let mut scrambles: Vec<(SimId, SimId)> = Vec::new();
         // Units on patrol going after what only one of their other weapons has in range:
         // (target, unit).
         let mut patrol_chases: Vec<(SimId, SimId)> = Vec::new();
         let patrols = &self.patrols;
+        let order_queues = &self.order_queues;
         // How each unit is moving and turning, for the guns that lead it, read before the units'
         // weapons are borrowed: as the shots will read them when they are fired.
         let courses: Vec<(Vec3Fp, Vec2Fp)> = units
@@ -2994,7 +3002,11 @@ impl SimWorld {
                 // sight of it, and goes back to what it was doing. So does a unit on patrol that
                 // went after an intruder: it goes back to its patrol.
                 let scrambled = combat.chasing && (flight.is_some() || patrolling);
-                match locate(forced).filter(|entry| !scrambled || (sensed(entry) && !hidden(entry.id))) {
+                match locate(forced).filter(|entry| {
+                    // An automatic bombing run may pass outside sight before turning back.
+                    let bombing_run = !patrolling && !entry.is_air && (bomb_bay.is_some() || (torpedo && flight.is_some()));
+                    !scrambled || (!hidden(entry.id) && (bombing_run || sensed(entry)))
+                }) {
                     Some(entry) if can_engage(entry) => {
                         (combat.target, may_pick) = (Some(forced), false);
                     }
@@ -3013,17 +3025,15 @@ impl SimWorld {
                 // Drop a target that has died, moved out of range, or gone out of sight. On an
                 // attack-move, a unit keeps its target until it dies, out of range or sight, as if
                 // told to attack it, and goes after it, unless there is another within reach
-                // to fire at. A bomber also keeps a target between passes: each pass
-                // carries it past, out of range and out of its own sight, and dropping the target
-                // then sent the next bomb at whatever was nearest. A torpedo bomber keeps its
-                // ship the same way. During a plain move, targets fall away as they leave range
-                // so the aircraft can land without resuming pursuit of a distant target.
+                // to fire at. A bomber on an attack-move keeps its target between passes, too.
+                // On a plain move or while idle, a fire-control target must be in reach; an idle
+                // aircraft that wants to pursue one gets a real attack order below.
                 // Movement does the chasing. Builders are left out, since their walks are among
                 // their tasks, except one on patrol with nothing in hand. On patrol, a unit gives
                 // up a target its team has lost sight of, and goes back to its patrol.
                 let free_builder = builder.is_none_or(|builder| builder.tasks.is_empty() && patrolling);
-                let runs = order.kind != OrderKind::Move && (bomb_bay.is_some() || (torpedo && flight.is_some()));
-                let sticky = runs || (order.kind == OrderKind::AttackMove && free_builder);
+                let runs = bomb_bay.is_some() || (torpedo && flight.is_some());
+                let sticky = order.kind == OrderKind::AttackMove && free_builder;
                 if let Some(target) = combat.target {
                     // Not one too close for artillery, which could neither fire nor chase it.
                     let in_reach = locate(target).is_some_and(can_engage);
@@ -3112,10 +3122,14 @@ impl SimWorld {
             // An idle fighter, landed or circling, takes off after an enemy aircraft that comes
             // within its gun's reach across the ground, as if told to attack it (the design
             // owner, 2026-11-27).
-            let idle_fighter = fighter_reach.filter(|_| {
-                order.kind == OrderKind::Idle && combat.forced_target.is_none() && ground.is_none() && flight.is_some_and(|flight| flight.refit.is_none())
-            });
-            if let Some(reach) = idle_fighter.filter(|_| stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL)) {
+            let idle_aircraft = order.kind == OrderKind::Idle
+                && combat.forced_target.is_none()
+                && ground.is_none()
+                && !patrolling
+                && order_queues.binary_search_by_key(&id, |queue| queue.0).is_err()
+                && flight.is_some_and(|flight| flight.refit.is_none());
+            let mut scramble = None;
+            if let Some(reach) = fighter_reach.filter(|_| idle_aircraft && stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL)) {
                 let reach = i64::from(reach.to_bits());
                 let mut best: Option<(i64, SimId)> = None;
                 let mut consider = |other: &super::spatial::GridEntry| {
@@ -3129,8 +3143,14 @@ impl SimWorld {
                     }
                 };
                 grid.for_each_candidate(Some(stats.team.enemy()), Layer::Air, me.x, me.y, reach as i32 + max_mobile, &mut consider);
-                if let Some((_, found)) = best {
-                    scrambles.push((found, id));
+                scramble = best.map(|(_, found)| found);
+            }
+            // Other armed aircraft also take off after enemies in reach of their main weapon.
+            // The fighter's anti-air search takes precedence, as before.
+            if idle_aircraft {
+                let target = scramble.or_else(|| combat.target.filter(|&target| locate(target).is_some_and(can_engage)));
+                if let Some(target) = target {
+                    scrambles.push((target, id));
                 }
             }
 
