@@ -210,6 +210,44 @@ discharge = { energy_required = 7500, energy_share_permille = 900, energy_per_da
 decoy_anchor = "t2_destroyer"
 decoy_more_often = { t2_torpedo_boat = 3 }
 
+# Reloads (2026-11-29, the design owner's pick, "write all 36 down as yours"): the kill-time rule (a
+# weapon kills its hit count's target in the [model] time to kill) landed on only three of the
+# fifteen reloads it pins, and moved the rest 22% to 9 times against the bands they were set by, so
+# each held reload is the design owner's, in ticks, by weapon: its index on the unit (the main
+# weapon 0, then its others in order) and its reload. Reloads that a rule sets ([kill_times],
+# [volleys], [broadsides], [model] battleship_broadside_seconds, a land role) are not here.
+[inherited.reloads]
+t1_point_defense = [[0, 3]]
+tactical_missile_launcher = [[0, 150]]
+field_rig = [[0, 10]]
+t1_interceptor = [[0, 10]]
+t1_bomber = [[0, 50]]
+t1_aa_turret = [[0, 7]]
+t1_mobile_aa = [[0, 10]]
+t2_gunship = [[0, 3]]
+t3_air_superiority = [[0, 10]]
+t3_heavy_gunship = [[0, 4], [1, 13]]
+t2_flak = [[0, 8]]
+t2_point_defense = [[0, 17]]
+t2_artillery = [[0, 200]]
+t3_artillery = [[0, 133]]
+t2_fighter_bomber = [[0, 100], [1, 10]]
+t1_frigate = [[0, 17], [1, 10]]
+t2_destroyer = [[0, 40], [1, 40], [2, 14], [3, 40]]
+t2_cruiser = [[1, 40]]
+t3_battleship = [[3, 17]]
+t3_battlecruiser = [[0, 20], [1, 20], [2, 100]]
+t1_attack_sub = [[0, 40], [1, 10]]
+t2_torpedo_bomber = [[0, 100]]
+t1_torpedo_launcher = [[0, 40]]
+t2_torpedo_launcher = [[0, 10]]
+t3_missile_sub = [[0, 100], [1, 100]]
+t2_combat_engineer = [[0, 5]]
+t2_torpedo_boat = [[0, 8]]
+t3_heavy_point_defense = [[0, 7]]
+t2_transport = [[0, 5]]
+t3_heavy_transport = [[0, 5], [1, 1]]
+
 [pace]
 # Minutes, AI against AI of equal skill.
 match_minutes_median = 30
