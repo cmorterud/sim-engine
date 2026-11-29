@@ -1079,7 +1079,9 @@ tier_efficiency = [1.0, 1.0, 1.0, 1.0]
 # their roles (2026-11-28), air_t3 0.946 to 0.922. With aircraft at the speeds of their roles
 # ([air] strike_speed_thirds, 2026-11-28), air_t3 0.922 to 0.885: the Gunship slower, so the T2
 # strike aircraft do less against the T2 army, and the T3 ones are priced to match.
-domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.331, air_t2 = 0.904, air_t3 = 0.885 }
+# Compact passes re-derive the T1 air base from the escort matchup and the T3 air base from
+# the T2 and T3 battle lines.
+domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.269, air_t2 = 0.904, air_t3 = 0.760 }
 # Reach past the line's: x = c (r / r_line - 1), price x h / (1 - x h), h about 1 for shells and
 # 0 for missiles. Short of it: -c (1 - r / r_line) (v_line / v). Speed: speed_share (1 - v_line / v).
 speed_share = 0.3
@@ -1263,16 +1265,17 @@ airfield = "the design owner's: its repair slots are a mechanic rule, which no f
 # flying its run (the Strategic Bomber at T3, the T1 Bomber below), bombs, guns and torpedoes against
 # a target holding still. The share each lands, as tests/kill_times_test.rs measures it (measured
 # again 2026-11-27, with turrets that fire only once laid on their target; the Fighter-Bomber's anti-air
-# again once its guns were fixed to its nose, 0.98 to 0.90).
+# again once its guns were fixed to its nose, 0.98 to 0.90). Re-measured the five changed
+# shares with compact passes and the 8-second Strategic Bomber reload.
 [price_list.landed_share]
 t1_interceptor = 0.91
-t2_fighter_bomber_anti_air = 0.90
+t2_fighter_bomber_anti_air = 1.01
 t3_air_superiority = 1.0
-t1_bomber = 0.54
-t2_fighter_bomber = 0.92
-t3_strategic_bomber = 0.90
+t1_bomber = 0.75
+t2_fighter_bomber = 0.75
+t3_strategic_bomber = 0.80
 # The torpedo bomber flying a bomber's runs, five torpedoes a pass (2026-11-27): 0.82 to 0.87.
-t2_torpedo_bomber = 0.87
+t2_torpedo_bomber = 0.67
 t2_gunship = 1.0
 t3_heavy_gunship = 1.0
 
