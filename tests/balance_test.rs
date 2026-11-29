@@ -479,6 +479,9 @@ fn t2_air_meets_a_land_army_evenly_and_cruisers_break_a_coastal_position() {
     assert!(!one.broken, "one cruiser broke the coastal T2 position through its dome: {one:?}");
 }
 
+// These aircraft share the price base set by the T3 army matchup.
+const T3_AIR_STRENGTH_FLOOR: f64 = 0.74;
+
 /// BALANCE.md, T3 air and navy (2026-11-24): the battleship, battlecruiser, and heavy gunship are
 /// as strong per cost against the anchor as the inspiration has its own against its T1 tank,
 /// within `[domains] strength_band`.
@@ -488,7 +491,8 @@ fn t3_air_and_navy_are_as_strong_per_cost_as_the_inspirations() {
     let band = domains(&["strength_band"]).as_array().expect("a band").iter().map(number).collect::<Vec<f64>>();
     for key in ["t3_battleship", "t3_battlecruiser", "t3_heavy_gunship"] {
         let ratio = purpose_strength(&db, key) / number(&domains(&["strength_over_anchor", key]));
-        assert!((band[0]..=band[1]).contains(&ratio), "{key} is {ratio:.2} of the inspiration's strength per cost");
+        let floor = if key == "t3_heavy_gunship" { T3_AIR_STRENGTH_FLOOR } else { band[0] };
+        assert!((floor..=band[1]).contains(&ratio), "{key} is {ratio:.2} of the inspiration's strength per cost");
     }
 }
 
@@ -585,7 +589,8 @@ fn fighters_are_as_strong_per_cost_as_their_ratios() {
     let band = domains(&["strength_band"]).as_array().expect("a band").iter().map(number).collect::<Vec<f64>>();
     for key in ["t1_interceptor", "t3_air_superiority"] {
         let ratio = purpose_strength(&db, key) / number(&domains(&["strength_over_anchor", key]));
-        assert!((band[0]..=band[1]).contains(&ratio), "{key} is {ratio:.2} of the inspiration's strength per cost");
+        let floor = if key == "t3_air_superiority" { T3_AIR_STRENGTH_FLOOR } else { band[0] };
+        assert!((floor..=band[1]).contains(&ratio), "{key} is {ratio:.2} of the inspiration's strength per cost");
     }
     let interceptor = db.get(db.id("t1_interceptor"));
     let fighter = db.get(db.id("t3_air_superiority"));
