@@ -111,16 +111,32 @@ jobs:
         if: matrix.profile == 'release'
         run: cargo bench --no-run --locked
 
-  # The simulation must give the same bits on every machine: the release tests check the golden
-  # checksums on x86_64, and this checks them on 64-bit ARM, as Apple silicon is.
-  determinism-arm:
-    name: Determinism on ARM
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+  # All runners execute the same seeded scenarios and upload actual checkpoints.
+  determinism:
+    name: Determinism (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: macos-arm64
+            runner: macos-latest
+          - platform: windows-x64
+            runner: windows-latest
     steps:
+      # The simulation hashes unit data bytes. Prevent CRLF conversion on Windows.
+      - name: Disable checkout line-ending conversion
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v7
 
       - name: Install audio headers
+        if: runner.os == 'Linux'
         run: |
           for attempt in 1 2 3; do
             sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev && exit 0
@@ -130,9 +146,11 @@ jobs:
           exit 1
 
       - name: Install Rust
+        shell: bash
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
+          rustc -vV
 
       - uses: actions/cache@v6
         with:
@@ -140,12 +158,50 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-arm-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          key: determinism-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-arm-${{ env.RUST_VERSION }}-
+            determinism-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-
 
-      - name: Golden checksums
+      - name: Run headless determinism tests and export checkpoints
+        env:
+          DETERMINISM_OUTPUT_DIR: determinism-checksums
         run: cargo test --locked --release --test determinism_test
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: determinism-${{ matrix.platform }}
+          path: determinism-checksums/*.txt
+          if-no-files-found: error
+          overwrite: true
+
+  determinism-summary:
+    # Keep the existing required status-check name until the main ruleset is updated.
+    # This is now the four-platform aggregate gate, not just an ARM test.
+    name: Determinism on ARM
+    needs: determinism
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require every platform to pass
+        env:
+          MATRIX_RESULT: ${{ needs.determinism.result }}
+        run: |
+          if [ "$MATRIX_RESULT" != success ]; then
+            echo "::error::Determinism matrix did not succeed: $MATRIX_RESULT"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: determinism-*
+          path: determinism-results
+
+      - name: Compare all simulation checkpoints
+        run: python3 scripts/compare_determinism.py determinism-results
 
   # The browser build is published only once every gate passes, so it must be one of them.
   browser-build:
