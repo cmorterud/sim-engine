@@ -93,6 +93,10 @@ payback_seconds = [55, 250, 400, 400]
 payback_held = { power_generator_t3 = 153, geothermal_plant = 16 }
 # Fabricators turn energy into materiel at their tier's rate (energy_per_materiel). Their costs are
 # the design owner's: at the rate, they make nothing net.
+# How much they make (2026-11-29, Pass 7's pick): the T2 Materiel Fabricator's 1 a second is the
+# anchor, the lowest tier that has one, and the T3 one goes up the multiple through its 16.
+fabricator_income_t2 = 1
+fabricator_tier_multiple = 16
 # Build time stays each unit's own, an identity knob (the design owner's pick, 2026-11-27): land
 # units take 6 seconds of build power a materiel, aircraft 2.0 to 6.5 and ships 3.4 to 4.9. One
 # number a domain would have had the T1 Bomber build 75% slower and the Gunship 46% faster.
@@ -119,6 +123,12 @@ generator_tier_multiple = 13.1
 # which puts the T2 extractor's at 10.4, from 9.
 extractor_upkeep_t1 = 2
 extractor_upkeep_tier_multiple = 5.196
+# Storage (Pass 7): one structure a kind, at T1, so each is its own anchor.
+mass_storage_t1 = 500
+energy_storage_t1 = 10000
+# The Geothermal Plant's income: one plant, at T1, on a map's vents, its own anchor (5 T1
+# generators' worth).
+geothermal_income_t1 = 100
 # Build power by tier (Pass 7, the same pick): the T1 factories' 20 and the T1 engineer's 5 are
 # the anchors, and each kind of factory, and the engineers, go up a multiple a tier, the one through
 # today's T3 (a fit of logs, whole points): land 20, 42, 90; air 20, 49, 120; naval 20, 55, 150;
@@ -133,6 +143,23 @@ factory_build_power_tier_multiple = { land = 2.121, air = 2.449 }
 factory_build_power_held = ["naval"]
 engineer_build_power_t1 = 5
 engineer_build_power_tier_multiple = 2.449
+# An extractor's build power drives its own upgrade: the T1 extractor's 10 is the anchor, and it
+# goes up the multiple through the T2 extractor's 15, the top tier that upgrades (2026-11-29).
+extractor_build_power_t1 = 10
+extractor_build_power_tier_multiple = 1.5
+
+[adjacency]
+# Adjacency by contact (Pass 7, the design owner's pick, 2026-11-28): each giver has one anchor an
+# effect, what it gives a finished neighbor of its team no bigger than itself, in hundred-
+# thousandths; a bigger neighbor gets the share of its edge the giver touches, the giver's
+# footprint over its own size class (sim::blueprints::by_contact), so a full ring of givers gives
+# every size about the same. Factories count as size 4. The anchors are the inspiration's bonuses
+# to the smallest neighbor: its table follows this rule but for a few cases, which the rule moves:
+# an extractor's discount to a factory falls from 7.5% to 2.5% (a fabricator's from 1.25% to
+# 0.625%); the T3 fabricator's to a size-3 neighbor rises 12.5% to 20%; and the largest neighbors'
+# odd values (a T1 generator's energy discount to size 5, 0.25% to 1.25%). The AI does not plan
+# around adjacency, so no soak moves.
+anchors = { t1_power = { energy_active = 6250, upkeep = 6250, weapon_energy = 2500, rate_of_fire = 4000 }, t2_power = { energy_active = 12500, upkeep = 12500, weapon_energy = 5000, rate_of_fire = 6250 }, geothermal = { energy_active = 12500, upkeep = 12500, weapon_energy = 5000, rate_of_fire = 6250 }, t3_power = { energy_active = 18750, upkeep = 18750, weapon_energy = 7500, rate_of_fire = 10000 }, t1_extractor = { mass_active = 10000 }, t2_extractor = { mass_active = 15000 }, t3_extractor = { mass_active = 20000 }, t1_fabricator = { mass_active = 2500 }, t3_fabricator = { mass_active = 20000 }, mass_storage = { mass_output = 12500 }, energy_storage = { energy_output = 25000 } }
 
 [pace]
 # Minutes, AI against AI of equal skill.

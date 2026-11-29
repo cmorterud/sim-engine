@@ -60,6 +60,8 @@ fn fabricators_turn_energy_into_materiel_at_their_tiers_rate() {
     let mut checked = 0;
     for unit in db.iter().filter(|unit| is_fabricator(unit)) {
         let rate = by_tier(&economy, "energy_per_materiel", unit.tier);
+        let income = number(&economy["fabricator_income_t2"]) * number(&economy["fabricator_tier_multiple"]).powi(i32::from(unit.tier) - 2);
+        assert!((per_second(unit.mass_income) - income).abs() < 1e-6, "{} makes {} a second, not {income}", unit.key, per_second(unit.mass_income));
         let converts = unit.upkeep.to_num::<f64>() / unit.mass_income.to_num::<f64>();
         assert!((converts / rate - 1.0).abs() < 1e-4, "{} turns {converts} energy into a materiel, not {rate}", unit.key);
         checked += 1;
@@ -90,6 +92,10 @@ fn incomes_grow_by_their_tier_multiples() {
             close(per_second(unit.mass_income), anchor("extractor_income_t1") * line_mass(unit.tier) / line_mass(1), &format!("{}'s income", unit.key));
             let upkeep = (anchor("extractor_upkeep_t1") * anchor("extractor_upkeep_tier_multiple").powi(tiers_up) * 10.0).round() / 10.0;
             close(per_second(unit.upkeep), upkeep, &format!("{}'s upkeep", unit.key));
+            if unit.upgrades_to.is_some() {
+                let power = number(&economy["extractor_build_power_t1"]) * number(&economy["extractor_build_power_tier_multiple"]).powi(tiers_up);
+                close(unit.build_power.to_num::<f64>(), power.round(), &format!("{}'s build power", unit.key));
+            }
             checked += 1;
         } else if !unit.requires_vent && unit.energy_income > sim_engine::sim::blueprints::Res::ZERO && unit.class == sim_engine::sim::blueprints::UnitClass::Economy {
             let income = (anchor("generator_income_t1") * anchor("generator_tier_multiple").powi(tiers_up)).round();
@@ -131,4 +137,15 @@ fn build_power_grows_by_its_tier_multiples() {
         checked += 1;
     }
     assert_eq!(checked, 13, "the 10 land and air factories and three engineers");
+}
+
+/// The one-structure economy families are their own anchors (`[economy]`, Pass 7, 2026-11-28):
+/// the storages' storage and the Geothermal Plant's income.
+#[test]
+fn single_structure_families_are_their_anchors() {
+    let (economy, db) = (economy(), BlueprintDb::standard());
+    let unit = |key: &str| db.get(db.find(key).expect("a unit"));
+    assert_eq!(unit("mass_storage").mass_storage.to_num::<f64>(), number(&economy["mass_storage_t1"]));
+    assert_eq!(unit("energy_storage").energy_storage.to_num::<f64>(), number(&economy["energy_storage_t1"]));
+    assert_eq!(per_second(unit("geothermal_plant").energy_income), number(&economy["geothermal_income_t1"]));
 }
