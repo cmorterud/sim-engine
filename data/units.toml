@@ -903,8 +903,8 @@ radar = 1280
 # Eases off only slightly for a turn (the design owner, 2026-11-26): to nine tenths.
 flight = { elevation = 352, turn_rate = 70, break_off = 1000, fuel = 1500, min_speed = 36 }
 # The bomb is released about 1,080 short of its target. Compact passes reduce outbound flight
-# but keep the ballistic alignment floor and the existing 12-second reload.
-weapon = { kind = "bomb", range = 1800, reload_ticks = 120, projectile_speed = 40, damage = 5200, splash_radius = 83 }
+# but keep the ballistic alignment floor. The reload is 8 seconds.
+weapon = { kind = "bomb", range = 1800, reload_ticks = 80, projectile_speed = 40, damage = 5200, splash_radius = 83 }
 
 # With an anti-air gun.
 # Cost, build time, health, and damage set against the Medium Tank as the inspiration has its
