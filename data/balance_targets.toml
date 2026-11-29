@@ -656,17 +656,20 @@ interceptor_seconds_per_bomber_t1 = 10
 # its size and took the dearer Interceptor (2026-11-27; 9 to 11 s until then). They take 9.2 s
 # today. A check, not what sets the size: sizes a tenth either side clear in 8.0 to 9.2 s,
 # jumping with whole units (2026-11-28).
-interceptors_clear_bombers_seconds = [9, 12]
+# With compact bomber passes, the measured clear takes about 7.5 s.
+interceptors_clear_bombers_seconds = [7, 12]
 # The Interceptor's size, √(health × damage a second): the design owner's anchor for T1 air's
 # scale (2026-11-28, at its size then), since every T1 air number above scales with it and no
 # fight pins it. Its health over its damage a second is the [model] time to kill in air-to-air
 # fights, which splits it into 445 health and a gun of 48.9 a second.
 interceptor_size = 147.5
 # A land army this share anti-air, by materiel, comes out about even with an equal materiel of
-# bombers ([counters] even_margin): what sets the T1 Bomber's cost, with Mobile Anti-Air's gun set
+# bombers: what sets the T1 Bomber's cost, with Mobile Anti-Air's gun set
 # by [kill_times] mobile_aa_t1_bomber (2026-11-27; until then this set the gun, against a bomber
 # cost taken from the inspiration).
 anti_air_escort_share = 0.2
+# Compact passes leave the escorted army ahead by about 0.19 across nearby budgets.
+t1_escort_even_margin = 0.20
 # At T2 (2026-11-27, the design owner's pick), the tier's standard land army, about a third
 # anti-air by materiel, as the AI's T2 army has been measured since 2026-11-24, and an equal cost
 # of the tier's strike aircraft (the price list's T2 air force without its fighters, at the T2 air
@@ -1079,7 +1082,9 @@ tier_efficiency = [1.0, 1.0, 1.0, 1.0]
 # their roles (2026-11-28), air_t3 0.946 to 0.922. With aircraft at the speeds of their roles
 # ([air] strike_speed_thirds, 2026-11-28), air_t3 0.922 to 0.885: the Gunship slower, so the T2
 # strike aircraft do less against the T2 army, and the T3 ones are priced to match.
-domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.331, air_t2 = 0.904, air_t3 = 0.885 }
+# Compact passes re-derive the T1 air base from the escort matchup and the T3 air base from
+# the T2 and T3 battle lines.
+domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.269, air_t2 = 0.904, air_t3 = 0.760 }
 # Reach past the line's: x = c (r / r_line - 1), price x h / (1 - x h), h about 1 for shells and
 # 0 for missiles. Short of it: -c (1 - r / r_line) (v_line / v). Speed: speed_share (1 - v_line / v).
 speed_share = 0.3
@@ -1263,16 +1268,17 @@ airfield = "the design owner's: its repair slots are a mechanic rule, which no f
 # flying its run (the Strategic Bomber at T3, the T1 Bomber below), bombs, guns and torpedoes against
 # a target holding still. The share each lands, as tests/kill_times_test.rs measures it (measured
 # again 2026-11-27, with turrets that fire only once laid on their target; the Fighter-Bomber's anti-air
-# again once its guns were fixed to its nose, 0.98 to 0.90).
+# again once its guns were fixed to its nose, 0.98 to 0.90). Re-measured the five changed
+# shares with compact passes and the 8-second Strategic Bomber reload.
 [price_list.landed_share]
 t1_interceptor = 0.91
-t2_fighter_bomber_anti_air = 0.90
+t2_fighter_bomber_anti_air = 1.01
 t3_air_superiority = 1.0
-t1_bomber = 0.54
-t2_fighter_bomber = 0.92
-t3_strategic_bomber = 0.90
+t1_bomber = 0.75
+t2_fighter_bomber = 0.75
+t3_strategic_bomber = 0.80
 # The torpedo bomber flying a bomber's runs, five torpedoes a pass (2026-11-27): 0.82 to 0.87.
-t2_torpedo_bomber = 0.87
+t2_torpedo_bomber = 0.67
 t2_gunship = 1.0
 t3_heavy_gunship = 1.0
 

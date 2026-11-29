@@ -1288,3 +1288,142 @@ fn a_move_cancels_an_automatic_bomber_attack_past_arrival() {
         assert!(distance(&world, plane, goal) < 250, "{key} stays near the ordered destination");
     }
 }
+
+/// The three bomb-dropping aircraft turn back on a compact leg and still land repeated hits.
+/// Use a durable, stationary target well away from map edges so neither a kill nor the outer
+/// flight limit can make a long pass appear short.
+#[test]
+fn bombers_make_compact_repeated_damage_dealing_passes() {
+    use sim_engine::sim::components::Health;
+    for (key, max_outbound) in [("t1_bomber", 750), ("t2_fighter_bomber", 1_250), ("t3_strategic_bomber", 1_800)] {
+        let mut world = world();
+        let target = world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, 128, 128).unwrap();
+        let target_entity = world.unit_entity(target).unwrap();
+        let center = world.unit_position(target).unwrap().xy();
+        let bomber = spawn(&mut world, key, Team::Blue, point(500, 2_560));
+        let full = fp_int(30_000);
+        {
+            let mut health = world.ecs.get::<&mut Health>(target_entity).unwrap();
+            health.max = full;
+            health.current = full;
+        }
+        world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target }]);
+        let (mut hits, mut legs, mut peak) = (0, 0, 0);
+        let mut was_breaking_off = false;
+        for _ in 0..1_600 {
+            world.ecs.get::<&mut Health>(target_entity).unwrap().current = full;
+            world.advance_tick(&[]);
+            if world.unit_health(target).unwrap() < full {
+                hits += 1;
+            }
+            let breaking_off = flight(&world, bomber).breaking_off;
+            if breaking_off || was_breaking_off {
+                peak = peak.max(distance(&world, bomber, center));
+            }
+            if was_breaking_off && !breaking_off {
+                legs += 1;
+            }
+            was_breaking_off = breaking_off;
+        }
+        assert!(hits >= 3, "{key} must hit on repeated runs, got {hits}");
+        assert!(legs >= 3, "{key} must finish repeated outbound legs, got {legs}");
+        assert!(peak <= max_outbound, "{key} outbound distance {peak} exceeds {max_outbound}");
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Attack);
+    }
+}
+
+#[test]
+fn bomber_weapon_reload_times_match_the_requested_cadence() {
+    let db = sim_engine::sim::blueprints::BlueprintDb::standard();
+    for (key, ticks) in [("t1_bomber", 50), ("t2_fighter_bomber", 100), ("t2_torpedo_bomber", 100), ("t3_strategic_bomber", 80)] {
+        assert_eq!(db.get(db.id(key)).weapon.expect("bomber has a weapon").reload_ticks, ticks, "{key}");
+    }
+}
+
+/// Four targets in a straight line, spaced one flight tick beyond the weapon's reload
+/// distance. Time from the first release to the last (three reload intervals), excluding
+/// the approach to the first target and the last projectile's flight. Queue the real
+/// attack orders rather than retargeting from the test after a shot.
+#[test]
+fn bombers_clear_a_line_of_targets_at_reload_cadence() {
+    use sim_engine::sim::components::Health;
+    use sim_engine::sim::config::TERRAIN_CELL_UNITS;
+    use sim_engine::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
+
+    const TARGETS: usize = 4;
+    const MAP: i32 = 15_360;
+    for key in ["t1_bomber", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_strategic_bomber"] {
+        let torpedo = key == "t2_torpedo_bomber";
+        let config = SimConfig { map_units: MAP, terrain: TerrainStyle::Flat, fog_of_war: false, ..SimConfig::default() };
+        let mut world = if torpedo {
+            let cells = (MAP / TERRAIN_CELL_UNITS) as usize;
+            let heights = vec![(50 << HEIGHT_FRAC_BITS) as i16; (cells + 1) * (cells + 1)];
+            let terrain = Terrain::from_heights(MAP, heights, &vec![true; cells * cells], fp_int(100));
+            SimWorld::with_terrain(config, 1, terrain)
+        } else {
+            SimWorld::new(config, 1)
+        };
+        world.prepare_map();
+        let blueprint = world.blueprints.get(world.blueprints.id(key));
+        let speed = blueprint.speed.to_num::<i32>();
+        let weapon = blueprint.weapon.expect("bomber has a weapon");
+        let reload = weapon.reload_ticks;
+        let shots_per_target = if torpedo { 5 } else { 1 };
+        // Round up to whole terrain cells so structure centers stay evenly spaced.
+        let spacing = (speed * (reload as i32 + 1) + TERRAIN_CELL_UNITS - 1) / TERRAIN_CELL_UNITS * TERRAIN_CELL_UNITS;
+        assert!(spacing > speed * reload as i32);
+        // A single torpedo salvo (all five shots), or a single bomb, destroys its target.
+        let target_health = if torpedo { weapon.damage * 4 + Fp::ONE } else { Fp::ONE };
+        let mut targets = Vec::new();
+        for i in 0..TARGETS {
+            let x = 4_000 + i as i32 * spacing;
+            let target = if torpedo {
+                let ship = spawn(&mut world, "t1_frigate", Team::Red, point(x, 2_560));
+                let entity = world.unit_entity(ship).unwrap();
+                world.ecs.get::<&mut Combat>(entity).unwrap().range = Fp::ZERO;
+                world.ecs.get::<&mut sim_engine::sim::components::ExtraWeapons>(entity).unwrap().0.clear();
+                ship
+            } else {
+                world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, u32::try_from(x / TERRAIN_CELL_UNITS).expect("positive target cell"), 128).unwrap()
+            };
+            {
+                let mut health = world.ecs.get::<&mut Health>(world.unit_entity(target).unwrap()).unwrap();
+                health.max = target_health;
+                health.current = target_health;
+            }
+            targets.push(target);
+        }
+        let y = world.unit_position(targets[0]).unwrap().y;
+        let bomber = spawn(&mut world, key, Team::Blue, Vec2Fp::new(fp_int(500), y));
+        let entity = world.unit_entity(bomber).unwrap();
+        world.ecs.get::<&mut Turning>(entity).unwrap().facing = Vec2Fp::new(Fp::ONE, Fp::ZERO);
+        let mut orders = vec![SimCommand::Attack { units: vec![bomber], target: targets[0] }];
+        orders.extend(targets[1..].iter().map(|&target| SimCommand::QueueAttack { units: vec![bomber], target }));
+        let mut seen = Vec::new();
+        let mut release_ticks = Vec::new();
+        let mut shot_count = 0;
+        let mut last_shot = None;
+        // A bounded run also catches a bomber that circles or never acquires a target.
+        for tick in 0..(400 + TARGETS as u32 * reload) {
+            world.advance_tick(if tick == 0 { &orders } else { &[] });
+            let fresh = new_shots(&world, bomber, &mut seen);
+            if fresh > 0 {
+                if last_shot.is_none_or(|last| tick - last > 10) {
+                    release_ticks.push(tick);
+                }
+                last_shot = Some(tick);
+                shot_count += fresh;
+            }
+            if targets.iter().all(|&id| world.unit_health(id).is_none()) {
+                break;
+            }
+        }
+        assert!(targets.iter().all(|&id| world.unit_health(id).is_none()), "{key} must destroy every queued target: releases {release_ticks:?}");
+        assert_eq!(shot_count, TARGETS * shots_per_target, "{key} must use exactly one bomb or full salvo per target");
+        assert_eq!(release_ticks.len(), TARGETS, "{key} must make one release per target: {release_ticks:?}");
+        let elapsed = release_ticks[TARGETS - 1] - release_ticks[0];
+        let ideal = (TARGETS as u32 - 1) * reload;
+        let budget = (ideal * 105).div_ceil(100);
+        assert!(elapsed >= ideal && elapsed <= budget, "{key}: {elapsed} ticks, expected {ideal}..={budget}; releases {release_ticks:?}");
+    }
+}

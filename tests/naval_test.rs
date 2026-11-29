@@ -324,10 +324,22 @@ fn a_torpedo_bomber_makes_runs_and_drops_along_its_heading() {
     world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target: destroyer }]);
     let ship = world.unit_position(destroyer).unwrap().xy();
     let (mut seen, mut drops, mut farthest) = (Vec::<SimId>::new(), Vec::new(), Vec::new());
+    let mut peak_outbound = 0;
+    let mut was_breaking_off = false;
+    let mut completed_legs = 0;
     for tick in 0..1_200 {
         world.advance_tick(&[]);
         let Some(at) = world.unit_position(bomber) else { break };
-        let facing = world.ecs.get::<&Turning>(world.unit_entity(bomber).unwrap()).unwrap().facing;
+        let bomber_entity = world.unit_entity(bomber).unwrap();
+        let facing = world.ecs.get::<&Turning>(bomber_entity).unwrap().facing;
+        let breaking_off = world.ecs.get::<&sim_engine::sim::components::Flight>(bomber_entity).unwrap().breaking_off;
+        if breaking_off || was_breaking_off {
+            peak_outbound = peak_outbound.max(distance(&world, bomber, ship));
+        }
+        if was_breaking_off && !breaking_off {
+            completed_legs += 1;
+        }
+        was_breaking_off = breaking_off;
         let fresh: Vec<SimId> = world.projectiles.iter().filter(|&&(id, e)| !seen.contains(&id) && world.ecs.get::<&Projectile>(e).is_ok_and(|shot| shot.source == bomber)).map(|&(id, _)| id).collect();
         if !fresh.is_empty() {
             let to = (ship - at.xy()).normalized();
@@ -356,6 +368,13 @@ fn a_torpedo_bomber_makes_runs_and_drops_along_its_heading() {
     assert!(runs.len() >= 5, "it made {} runs in two minutes: {drops:?}", runs.len());
     assert!(runs[..runs.len() - 1].iter().all(|&count| count == 5), "not five torpedoes a run: {runs:?}");
     assert!(farthest.iter().rev().skip(1).all(|&out| out > 400.0), "it did not fly on past the ship between runs: {farthest:.0?}");
+    assert!(completed_legs >= 3, "it must finish repeated outbound legs");
+    // The same scenario peaked at 1,222 units with the original outbound logic.
+    const ORIGINAL_PEAK_OUTBOUND: i64 = 1_222;
+    assert!(
+        peak_outbound * 10 <= ORIGINAL_PEAK_OUTBOUND * 7,
+        "torpedo bomber outbound distance {peak_outbound} should be at least 30% shorter than {ORIGINAL_PEAK_OUTBOUND}"
+    );
 }
 
 #[test]

@@ -658,9 +658,10 @@ tier = 1
 # Cost by the ability price list (2026-11-27): its radar past its vision, over the T1 air base, as
 # every sensor is priced: 78 to 62.
 # Its health by hit count (2026-11-28, [kills] t1_mobile_aa): a Mobile Anti-Air brings it down in 2, 35 to 31.
-mass = 30
-energy = 435
-build_time = 150
+# Repriced at the T1 air base derived for compact bomber passes.
+mass = 37
+energy = 537
+build_time = 185
 health = 31
 speed = "33.8"
 radius = 8
@@ -688,9 +689,10 @@ tier = 1
 # Interceptor 159, once aircraft stopped keeping apart in flight (2026-11-27).
 # 149.5 to 148 with the Bomber's 231 to 229 (2026-11-28), then 141 flying at 26, and 149 with
 # the Bomber's 241 (2026-11-28).
-mass = 31
-energy = 1331
-build_time = 333
+# Repriced at the T1 air base derived for compact bomber passes.
+mass = 38
+energy = 1637
+build_time = 410
 health = 445
 speed = 26
 radius = 10
@@ -717,9 +719,10 @@ id = "t1_bomber"
 name = "Attack Bomber"
 class = "air"
 tier = 1
-mass = 86
-energy = 1977
-build_time = 483
+# Re-derived from the escorted-army matchup with compact passes.
+mass = 120
+energy = 2745
+build_time = 671
 health = 489
 speed = 20
 radius = 10
@@ -858,9 +861,10 @@ tier = 3
 # At the T3 air base from the battle line ([battle_line] t3_air, 2026-11-27): 879 to 790.
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 803 to 840.
-mass = 440
-energy = 50140
-build_time = 4205
+# Repriced at the T3 air base derived for compact bomber passes.
+mass = 513
+energy = 58417
+build_time = 4899
 # T3 aircraft are tough and fast enough that T1 anti-air barely scratches them and flak mostly
 # misses them; it takes T3 anti-air, cruisers, or massed flak.
 health = 3520
@@ -890,9 +894,10 @@ tier = 3
 # At the T3 air base from the battle line ([battle_line] t3_air, 2026-11-27): 1,254 to 1,138.
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 1,157 to 1,209.
-mass = 669
-energy = 68714
-build_time = 4581
+# Repriced at the T3 air base derived for compact bomber passes.
+mass = 879
+energy = 90297
+build_time = 6020
 # A little over four Gunships': four volleys of the cruiser's anti-air, and eight SAM missiles,
 # about 11 seconds of one SAM ([volleys], [kill_times], 2026-11-25).
 health = 6400
@@ -902,10 +907,9 @@ vision = 640
 radar = 1280
 # Eases off only slightly for a turn (the design owner, 2026-11-26): to nine tenths.
 flight = { elevation = 352, turn_rate = 70, break_off = 1000, fuel = 1500, min_speed = 36 }
-# Its reload is its pass, not a borrowed number (the design owner, 2026-11-26): it lets go about
-# 1,080 short and must fly as far past to turn and line up again, a bomb every 13.5 seconds
-# however short its break-off; 12 seconds is the longest reload that does not lengthen that pass.
-weapon = { kind = "bomb", range = 1800, reload_ticks = 120, projectile_speed = 40, damage = 5200, splash_radius = 83 }
+# The bomb is released about 1,080 short of its target. Compact passes reduce outbound flight
+# but keep the ballistic alignment floor. The reload is 8 seconds.
+weapon = { kind = "bomb", range = 1800, reload_ticks = 80, projectile_speed = 40, damage = 5200, splash_radius = 83 }
 
 # With an anti-air gun.
 # Cost, build time, health, and damage set against the Medium Tank as the inspiration has its
@@ -921,9 +925,10 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 690 to 721.
 # Its gun at the middle of [kill_times] heavy_gunship_commander_on_land (2026-11-28): 126 shots, 144 to 143.4; 720.6 to 719.3.
-mass = 564
-energy = 24418
-build_time = 2720
+# Repriced at the T3 air base derived for compact bomber passes.
+mass = 656
+energy = 28419
+build_time = 3166
 health = 9600
 speed = 20
 radius = 16
@@ -988,16 +993,18 @@ name = "Mobile Flak"
 class = "tank"
 tier = 2
 # Its health by hit count (2026-11-28, [kills] t2_heavy_tank): a Heavy Tank destroys it in 10, 1,000 to 978; 160 to 158 by its health per mass.
-mass = 154
-energy = 771
-build_time = 771
+# The compact-pass escort derivation set damage to 37. A small buff brings it to 38,
+# with cost following the ground anti-air pricing rule.
+mass = 141
+energy = 708
+build_time = 708
 health = 978
 speed = "6.2"
 turn_rate = 90
 turn_radius = 20
 radius = 10
 vision = 480
-weapon = { kind = "flak", range = 800, reload_ticks = 5, projectile_speed = 40, damage = 45, splash_radius = 80, targets = "air", turn_rate = 180, spread = 60 }
+weapon = { kind = "flak", range = 800, reload_ticks = 5, projectile_speed = 40, damage = 38, splash_radius = 80, targets = "air", turn_rate = 180, spread = 60 }
 
 # Support factories (GAME_SPECIFICATION.md §15), as in the inspiration: T2 and T3 builders
 # build them for less than an upgrade costs, but only while the team has a headquarters, a factory
@@ -1689,9 +1696,10 @@ tier = 2
 # Its size by hit counts (2026-11-28): a destroyer's anti-air brings it down in 81 ([secondary_kills]), health 1,252 to 1,248; its torpedoes sink a destroyer in 57 ([kills]), 189 to 187.6; 131.2 to 139.6 by its duel over the battle line's fleet sizes.
 # Re-solved once ground units and ships turned on their tier's line unit's circle (2026-11-28): 145.4 to 142.8.
 # Re-solved once T2 units ranked by the veterancy rule (2026-11-29, Pass 9), 1.5 to 1.581 times their own mass: 142.8 to 145.1.
-mass = 119
-energy = 3338
-build_time = 747
+# Re-derived against the T2 and T3 fleet lines with compact torpedo runs.
+mass = 116
+energy = 3244
+build_time = 726
 health = 1248
 speed = 30
 radius = 12
@@ -1915,9 +1923,9 @@ units = ["command_rig"]
 slot = "fabrication"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: build power 332.8, health 531.5; 962 to 801, then 864 (2026-11-28).
-mass = 719
-energy = 18871
-build_time = 899
+mass = 858
+energy = 22511
+build_time = 1072
 build_power = 42
 build_tier = 2
 health = 2000
@@ -1932,9 +1940,9 @@ requires = "t2_fabrication"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: build power 603.2, health 249.4; 2,762 to 853. Its build power is the T3 Land
 # Factory's (2026-11-29, [inherited]), 100 to 90: build power 499.2, health 283.2; 853 to 782.
-mass = 680
-energy = 14162
-build_time = 2379
+mass = 757
+energy = 15769
+build_time = 2649
 build_power = 90
 build_tier = 3
 health = 3000
@@ -1947,9 +1955,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: health 491.0; 990 to 451, then 491 (2026-11-28).
-mass = 397
-energy = 11897
-build_time = 397
+mass = 543
+energy = 16277
+build_time = 543
 health = 1500
 regen = 40
 
@@ -1960,9 +1968,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: shields 4629.0; 3,262 to 4,248, then 4,629 (2026-11-28).
-mass = 3264
-energy = 159631
-build_time = 2980
+mass = 4469
+energy = 218575
+build_time = 4080
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 140 until then).
 shield = { radius = 30, health = 19000, regen = 30, recharge_seconds = 20, upkeep = 250 }
 
@@ -1973,9 +1981,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: shields 1392.0; 1,714 to 1,278, then 1,392 (2026-11-28).
-mass = 1137
-energy = 32489
-build_time = 1137
+mass = 1557
+energy = 44477
+build_time = 1557
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 45 until then).
 shield = { radius = 200, health = 5000, regen = 60, recharge_seconds = 20, upkeep = 200 }
 
@@ -1986,9 +1994,9 @@ units = ["command_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T2 prices: health 437.5, stealth 394.3; 752 to 832.
-mass = 719
-energy = 15477
-build_time = 884
+mass = 905
+energy = 19473
+build_time = 1112
 health = 2000
 stealth_upkeep = 50
 
@@ -2068,9 +2076,9 @@ units = ["field_rig"]
 slot = "systems"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: shields 6414.4; 2,859 to 5,887, then 6,414 (2026-11-28).
-mass = 4487
-energy = 224807
-build_time = 16154
+mass = 6144
+energy = 307807
+build_time = 22118
 # Back 20 seconds after it falls, as every shield (the design owner's rule, 2026-11-25, for every
 # shield from 2026-11-27; 170 until then).
 shield = { radius = 30, health = 26000, regen = 50, recharge_seconds = 20, upkeep = 500 }
@@ -2083,9 +2091,9 @@ slot = "systems"
 requires = "support_shield"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: shields 6631.3; 6,770 to 6,086, then 6,631 (2026-11-28).
-mass = 3429
-energy = 353411
-build_time = 10578
+mass = 4695
+energy = 483873
+build_time = 14483
 # Back 20 seconds after it falls, as every shield (2026-11-27; 215 until then).
 shield = { radius = 200, health = 52000, regen = 150, recharge_seconds = 20, upkeep = 1000 }
 
@@ -2170,9 +2178,9 @@ name = "Mobile Shield Generator"
 class = "tank"
 tier = 2
 # Its hull by hit count (2026-11-28, [kills] t2_heavy_tank): a Heavy Tank destroys it through its dome in 31, 150 to 138; 218.1 to 219.0 with the army it covers repriced.
-mass = 219
-energy = 891
-build_time = 654
+mass = 212
+energy = 863
+build_time = 633
 health = 138
 speed = "6.2"
 turn_rate = 90
@@ -2397,9 +2405,10 @@ tier = 3
 # to 1,993.
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 2,002 to 2,027.
-mass = 1594
-energy = 59778
-build_time = 5977
+# Repriced at the T3 air base derived for compact bomber passes.
+mass = 1675
+energy = 62820
+build_time = 6281
 # The T2 Flak Cannon destroys it in about 55 seconds, through its shield and the shield's
 # regeneration ([kill_times], the design owner's number, 2026-11-27): 4,500 to 9,800.
 health = 9800
