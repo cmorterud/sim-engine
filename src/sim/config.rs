@@ -72,8 +72,9 @@ pub const ROCK_MASS_PER_RADIUS: i64 = 5;
 /// level and for sinking (GAME_SPECIFICATION.md §6.1): the inspiration's Wreckage.MassMult. These
 /// wreck rules are the design owner's, written down in `[constants.wreckage]` (2026-11-27).
 pub const WRECK_MASS_PERMILLE: i64 = 900;
-/// The inspiration's further share of a wreck's mass by tech level, in thousandths: T1, T2, T3, and
-/// experimental. Commanders and field rigs keep T1's.
+/// The further share of a wreck's mass by tech level, in thousandths: T1, T2, T3, and experimental.
+/// A rule (2026-11-29, Pass 9): T1's 90%, less 10 points each tier up (`[constants.wreckage]`).
+/// Commanders and field rigs keep T1's.
 pub const WRECK_TECH_PERMILLE: [i64; 4] = [900, 800, 700, 600];
 /// A wreck that sinks, from a unit that died over water, keeps this share again, in thousandths.
 pub const WRECK_SUNK_PERMILLE: i64 = 600;

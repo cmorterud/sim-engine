@@ -732,6 +732,21 @@ out close and why: evidence about the process, not a target.
   Artillery Installation's 1,000 energy a shot is the anchor, and the T3 one's 16,000 is 16 times
   it. The Stealth Field Generator, the only one, is its own anchor. 256 unit families are not
   derived yet.
+- Pass 9, the inherited rules (2026-11-29, the design owner's pick, "take it, nuke rings too";
+  `[inherited]`, tests/inherited_rules_test.rs). A rule where a fight or a tier sets one, and the
+  design owner's own number, written down, where nothing does. A strategic missile's inner ring
+  destroys every unit and structure short of an experimental, the battleship's 90,314 (from
+  70,000; the battleship no longer lives through it), and its outer ring every T1 land unit, the
+  Discharge's floor, the Mobile Anti-Air's 615 (from 500); blasts pass through shields, and the
+  rings' sizes, 600 and 800, are the design owner's. A unit ranks by destroying T1's twice its own
+  mass, one multiple less each tier up through T3's 1.25 (T2 1.5 to 1.581). A wreck keeps T1's 90%
+  less 10 points a tier, as it did. A fabrication pack, or the Rapid Fabricator, gives its tier's
+  Land Factory's build power: the T2 pack 42, the T3 pack 90 (from 100), the Rapid Fabricator 90
+  (from 98), each repriced by the list (853 to 782, 437 to 354). The Heavy Cannon doubles the
+  Command Rig's gun. Anti-torpedo charges follow the Destroyer's one every 10 seconds, the Torpedo
+  Boat's three times as often. Stock limits, transport room, the Discharge's numbers, veterancy's
+  health, healing and regeneration, and the wrecks' other shares are the design owner's. 250 unit
+  families are not derived yet.
 
 ## Order of work
 

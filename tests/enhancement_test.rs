@@ -108,10 +108,10 @@ fn an_enhancement_that_builds_on_another_needs_it_first() {
     install(&mut world, rig, "t2_fabrication");
     enhance(&mut world, rig, "t3_fabrication");
     assert_eq!(slots(&world, rig)[1].as_deref(), Some("t2_fabrication"));
-    // 8,400 build time at 42 build power is 200 seconds.
+    // 2,379 build time at 42 build power is under a minute.
     run(&mut world, 2_005);
     assert_eq!(slots(&world, rig)[1].as_deref(), Some("t3_fabrication"));
-    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(100));
+    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(90));
     let base = world.blueprints.get(world.blueprints.id("command_rig")).health;
     assert_eq!(world.unit_health(rig), Some(base + fp_int(3_000)), "3,000 over its own, not on top of the T2 suite's");
 

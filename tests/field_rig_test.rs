@@ -146,9 +146,9 @@ fn field_rig_enhancements_change_its_gun_building_and_sensors() {
     assert_eq!((combat.range, combat.projectile_splash, combat.reload_ticks), (fp_int(500), Fp::ZERO, 5));
 
     install(&mut world, support, "rapid_fabricator");
-    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(98));
+    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(90));
     install(&mut world, support, "sensor_mast");
-    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(98), "the sensor mast goes in the systems bay, beside the fabricator");
+    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(90), "the sensor mast goes in the systems bay, beside the fabricator");
     assert_eq!(world.ecs.get::<&UnitStats>(entity).unwrap().vision, fp_int(900));
     run(&mut world, 2);
     let sensors = world.snapshot_for(Some(Team::Blue)).sensor_ranges;
