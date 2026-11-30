@@ -1702,12 +1702,18 @@ impl SimWorld {
         };
         let armed = self.armed_against(units, target);
         self.clear_unit_plans(&armed);
-        for &id in &armed {
-            let (_, entity) = self.find_unit(id).expect("just checked");
-            let mut combat = self.ecs.get::<&mut Combat>(entity).expect("just checked");
-            (combat.forced_target, combat.chasing) = (Some(target), false);
+        self.assign_targeted_attack(&armed, target, position.xy(), false);
+    }
+
+    /// Fire control and the follow route must name the same enemy. An automatic
+    /// pursuit may give up a lost target; an explicit attack keeps its target.
+    fn assign_targeted_attack(&mut self, armed: &[SimId], target: SimId, position: Vec2Fp, chasing: bool) {
+        for &id in armed {
+            let (_, entity) = self.find_unit(id).expect("attackers are live units");
+            let mut combat = self.ecs.get::<&mut Combat>(entity).expect("attackers have weapons");
+            (combat.forced_target, combat.chasing) = (Some(target), chasing);
         }
-        self.assign_route(&armed, OrderKind::Attack, position.xy(), Some(target));
+        self.assign_route(armed, OrderKind::Attack, position, Some(target));
     }
 
     /// Armed units fire at a spot until told otherwise, and those that can walk go into range.
@@ -2526,16 +2532,9 @@ impl SimWorld {
         scrambles.sort_unstable();
         for group in scrambles.chunk_by(|first, second| first.0 == second.0) {
             let target = group[0].0;
-            if self.unit_position(target).is_none() {
-                continue;
-            }
-            let units: Vec<SimId> = group.iter().map(|&(_, unit)| unit).collect();
-            let position = self.unit_position(target).expect("just found").xy();
-            self.assign_route(&units, OrderKind::Attack, position, Some(target));
-            for &id in &units {
-                let (_, entity) = self.find_unit(id).expect("it just spotted its target");
-                let mut combat = self.ecs.get::<&mut Combat>(entity).expect("it has a weapon");
-                (combat.forced_target, combat.chasing) = (Some(target), true);
+            if let Some(position) = self.unit_position(target) {
+                let units: Vec<SimId> = group.iter().map(|&(_, unit)| unit).collect();
+                self.assign_targeted_attack(&units, target, position.xy(), true);
             }
         }
     }
