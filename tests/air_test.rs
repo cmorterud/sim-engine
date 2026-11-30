@@ -1289,6 +1289,41 @@ fn a_move_cancels_an_automatic_bomber_attack_past_arrival() {
     }
 }
 
+/// Shift-move lets the current automatic attack finish; plain move replaces both the
+/// attack and its queued destination. Exercise both paths through player commands.
+#[test]
+fn a_bomber_obeys_the_queue_when_an_automatic_attack_ends_or_is_replaced() {
+    for replace in [false, true] {
+        let mut world = world();
+        let bomber = spawn(&mut world, "t1_bomber", Team::Blue, point(1_000, 1_000));
+        let target = spawn(&mut world, "t1_medium_tank", Team::Red, point(1_250, 1_000));
+        let enemy = world.unit_entity(target).unwrap();
+        world.ecs.get::<&mut Combat>(enemy).unwrap().range = Fp::ZERO;
+        world.ecs.get::<&mut sim_engine::sim::components::Health>(enemy).unwrap().current = Fp::ONE;
+        assert!((0..100).any(|_| {
+            world.advance_tick(&[]);
+            world.unit_order(bomber).unwrap().kind == OrderKind::Attack
+        }));
+        let queued = point(4_000, 1_000);
+        world.advance_tick(&[SimCommand::QueueMove { units: vec![bomber], goal: queued, attack: false }]);
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Attack);
+        let destination = if replace {
+            let goal = point(1_000, 4_000);
+            world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+            assert!(world.order_queues.is_empty());
+            goal
+        } else {
+            queued
+        };
+        run(&mut world, 1_500);
+        assert_eq!(world.unit_position(bomber).unwrap().xy(), destination);
+        assert!(!flight(&world, bomber).airborne());
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Idle);
+        assert!(world.order_queues.is_empty());
+        assert_eq!(world.unit_health(target).is_some(), replace);
+    }
+}
+
 /// The three bomb-dropping aircraft turn back on a compact leg and still land repeated hits.
 /// Use a durable, stationary target well away from map edges so neither a kill nor the outer
 /// flight limit can make a long pass appear short.
@@ -1425,5 +1460,69 @@ fn bombers_clear_a_line_of_targets_at_reload_cadence() {
         let ideal = (TARGETS as u32 - 1) * reload;
         let budget = (ideal * 105).div_ceil(100);
         assert!(elapsed >= ideal && elapsed <= budget, "{key}: {elapsed} ticks, expected {ideal}..={budget}; releases {release_ticks:?}");
+    }
+}
+
+/// Run with `cargo test --test air_test report_strategic_bomber_passes -- --ignored --nocapture`.
+/// Fixed geometry and player attack orders; re-run this probe on both revisions for a balance review.
+#[test]
+#[ignore = "prints comparative playtest measurements"]
+fn report_strategic_bomber_passes() {
+    use sim_engine::sim::components::Health;
+    const BOMBER: &str = "t3_strategic_bomber";
+    const FLAK: &str = "t2_mobile_flak";
+    const MINUTE: u32 = 600;
+
+    let mut world = world();
+    world.prepare_map();
+    let generator = world.blueprints.id("power_generator");
+    let target = world.spawn_finished_structure(generator, Team::Red, 128, 128).unwrap();
+    let entity = world.unit_entity(target).unwrap();
+    let full = fp_int(30_000);
+    world.ecs.get::<&mut Health>(entity).unwrap().max = full;
+    let bomber = spawn(&mut world, BOMBER, Team::Blue, point(500, 2_560));
+    let mut release_ticks = Vec::new();
+    let mut seen = Vec::new();
+    let mut dropped = false;
+    let mut dry = 0;
+    let mut passes = 0;
+    for tick in 0..MINUTE {
+        world.ecs.get::<&mut Health>(entity).unwrap().current = full;
+        let outbound = flight(&world, bomber).breaking_off;
+        let orders = [SimCommand::Attack { units: vec![bomber], target }];
+        world.advance_tick(if tick == 0 { &orders } else { &[] });
+        if new_shots(&world, bomber, &mut seen) > 0 {
+            release_ticks.push(tick);
+            dropped = true;
+        }
+        if !outbound && flight(&world, bomber).breaking_off {
+            passes += 1;
+            dry += u32::from(!dropped);
+            dropped = false;
+        }
+    }
+    let intervals: Vec<_> = release_ticks.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    println!("durable target: release ticks {release_ticks:?}, intervals {intervals:?}, dry passes {dry}/{passes}");
+
+    for guarded in [false, true] {
+        let mut arena = self::world();
+        arena.prepare_map();
+        let bomber_mass = arena.blueprints.get(arena.blueprints.id(BOMBER)).mass.to_num::<i32>();
+        let flak_mass = arena.blueprints.get(arena.blueprints.id(FLAK)).mass.to_num::<i32>();
+        let guards = if guarded { (bomber_mass + flak_mass / 2) / flak_mass } else { 0 };
+        for i in 0..guards {
+            spawn(&mut arena, FLAK, Team::Red, point(2_000 + i * 50, 2_700));
+        }
+        let plane = spawn(&mut arena, BOMBER, Team::Blue, point(500, 2_560));
+        let targets: Vec<_> = (0..8).map(|i| {
+            arena.spawn_finished_structure(generator, Team::Red, 75 + i * 19, 128).unwrap()
+        }).collect();
+        let mut orders = vec![SimCommand::Attack { units: vec![plane], target: targets[0] }];
+        orders.extend(targets[1..].iter().map(|&target| SimCommand::QueueAttack { units: vec![plane], target }));
+        arena.advance_tick(&orders);
+        run(&mut arena, MINUTE - 1);
+        let destroyed = targets.iter().filter(|&&id| arena.unit_health(id).is_none()).count();
+        println!("flak {guards} ({} mass vs {bomber_mass}), generators destroyed {destroyed}/8, bomber lost {}",
+            guards * flak_mass, arena.unit_health(plane).is_none());
     }
 }
