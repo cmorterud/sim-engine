@@ -11,7 +11,7 @@ const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
-const NOT_DERIVED_YET: usize = 201;
+const NOT_DERIVED_YET: usize = 188;
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -464,4 +464,14 @@ fn the_missiles_reach_and_hit_by_their_rules() {
     }
     let damage = unit(&db, "tactical_missile_launcher").weapon.expect("a missile").damage.to_num::<f64>();
     assert!((damage - (low + high) / 2.0).abs() <= 0.5, "the Tactical Missile Launcher hits for {damage}, the middle of {low:.1} to {high:.1}");
+}
+
+/// The T2 Artillery Installation's reach from the battleship's (2026-12-02, the plan for the last
+/// stats); its damage and the T3 one's by [kills], which kills_test checks.
+#[test]
+fn the_t2_artillery_reaches_by_the_battleship() {
+    let db = BlueprintDb::standard();
+    let table = targets();
+    let band = table["domains"]["cells"]["battleship_over_t2_artillery_reach"].as_array().expect("a band").iter().map(number).collect::<Vec<_>>();
+    assert_near("The T2 Artillery Installation's reach", range(&db, "t2_artillery"), range(&db, "t3_battleship") / ((band[0] + band[1]) / 2.0), 0.002);
 }

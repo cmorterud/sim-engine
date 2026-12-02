@@ -409,6 +409,11 @@ wide = ["t2_artillery", "t3_artillery", "t3_mobile_artillery", "t3_strategic_bom
 t1_bomber = { t1_medium_tank = 2, t1_mobile_aa = 2 }
 t3_strategic_bomber = { t3_heavy_walker = 1, t3_siege_walker = 3, t3_mobile_artillery = 1, t2_artillery = 2, command_rig = 4 }
 tactical_missile_launcher = { field_rig = 2, command_rig = 2 }
+# The T2 Artillery Installation breaks a point defense of either of the first two tiers in two
+# shells, hitting for the middle of what does (2026-12-02, the plan for the last stats: today's
+# counts, 2,000 to 2,077). The T3 one destroys every T3 land unit in one, at the least that does
+# (t3_artillery_kills_every_t3_land_unit; 11,500 to 11,010, the Siege Walker).
+t2_artillery = { t1_point_defense = 2, t2_point_defense = 2 }
 # The T3 SAM: two missiles bring down a Gunship, and eight a Strategic Bomber (2026-11-25), which
 # [kill_times] times.
 t3_sam = { t2_gunship = 2, t3_strategic_bomber = 8, t3_spy_plane = 3 }
@@ -1319,6 +1324,16 @@ torpedo_speed = 30
 # submarine's; a vehicle's, quick, from close in. Every strategic missile at one speed.
 tactical_missile_speed = { structure = 28, ship = 32, vehicle = 40 }
 strategic_missile_speed = 25
+# The design owner's (2026-12-02, "Own them at today's values"): how high each missile cruises,
+# by what launches it, a ship's high over its own fleet, a submarine's and a structure's low, a
+# vehicle's lowest; every strategic missile at one height. Every tactical missile defense mount,
+# on a structure or a ship, reaches and reloads the same; the cruiser and the battleship carry two,
+# the battlecruiser one. Every strategic missile defense reaches the same.
+tactical_cruise_height = { structure = 60, ship = 400, submarine = 60, vehicle = 40 }
+strategic_cruise_height = 2000
+tactical_defense_mount = { range = 620, reload_ticks = 18 }
+tactical_defense_mounts = { tactical_missile_defense = 1, t2_cruiser = 2, t3_battleship = 2, t3_battlecruiser = 1 }
+strategic_defense_range = 1800
 # A fighter's gun: the T1 Interceptor's, the T3 fighter's, and the Fighter-Bomber's anti-air.
 fighter_gun_speed = 180
 # The T1 Bomber and the Fighter-Bomber turn on one radius, in units, each at its own speed. The

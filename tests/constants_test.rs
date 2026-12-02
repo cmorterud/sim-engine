@@ -71,6 +71,50 @@ fn missiles_fly_at_their_familys_speed() {
     }
 }
 
+/// Every missile cruises at its launcher's family's height, and every strategic missile at one;
+/// every tactical defense mount reaches and reloads the same, and every strategic defense reaches
+/// the same (2026-12-02, the design owner's).
+#[test]
+fn missiles_cruise_and_defenses_reach_as_their_family() {
+    use sim_engine::sim::components::MoveClass;
+    let (constants, db) = (constants(), BlueprintDb::standard());
+    let tactical = &constants["tactical_cruise_height"];
+    let strategic = number(&constants["strategic_cruise_height"]);
+    let mount = &constants["tactical_defense_mount"];
+    let mounts = constants["tactical_defense_mounts"].as_table().expect("the mounts");
+    let mut defenses = 0;
+    for unit in db.iter() {
+        for weapon in weapons(unit) {
+            let family = if unit.is_structure() {
+                "structure"
+            } else if unit.movement == MoveClass::Submarine {
+                "submarine"
+            } else if domain_of(unit) == Domain::Navy {
+                "ship"
+            } else {
+                "vehicle"
+            };
+            let height = weapon.cruise_height.to_num::<f64>();
+            match weapon.kind {
+                WeaponKind::TacticalMissile => assert_eq!(height, number(&tactical[family]), "{}'s missile, a {family}'s", unit.key),
+                WeaponKind::StrategicMissile => assert_eq!(height, strategic, "{}'s strategic missile", unit.key),
+                _ => {}
+            }
+        }
+        if let Some(defense) = unit.missile_defense {
+            if defense.strategic {
+                assert_eq!(defense.range.to_num::<f64>(), number(&constants["strategic_defense_range"]), "{}'s reach", unit.key);
+            } else {
+                assert_eq!(defense.range.to_num::<f64>(), number(&mount["range"]), "{}'s mount's reach", unit.key);
+                assert_eq!(f64::from(defense.reload_ticks), number(&mount["reload_ticks"]), "{}'s mount's reload", unit.key);
+                assert_eq!(Some(i64::from(defense.mounts)), mounts.get(&unit.key).and_then(toml::Value::as_integer), "{}'s mounts", unit.key);
+                defenses += 1;
+            }
+        }
+    }
+    assert_eq!(defenses, mounts.len(), "every tactical defense is listed");
+}
+
 /// The fighters' guns fly at one speed, and the T1 Bomber and the Fighter-Bomber turn on one
 /// radius, each at its own speed. The Interceptor, slower since 2026-11-28, keeps the turn rate
 /// that out-turns the bomber ([air] fighter_turn_over_t1_bomber), so it turns tighter.

@@ -1212,7 +1212,7 @@ build_time = 1600
 health = 7049
 footprint = 1
 vision = 480
-weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2000, splash_radius = 70, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
+weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2077, splash_radius = 70, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
 
 [[unit]]
 id = "t3_artillery"
@@ -1226,7 +1226,7 @@ health = 15024
 footprint = 4
 adjacency_size = 16
 vision = 580
-weapon = { range = 16500, reload_ticks = 133, projectile_speed = 150, damage = 11500, splash_radius = 83, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
+weapon = { range = 16500, reload_ticks = 133, projectile_speed = 150, damage = 11010, splash_radius = 83, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
 
 # Artillery: it reaches three times the Heavy Walker's range and outranges the T3 heavy point
 # defense by a fifth ([ranges] defense window, 2026-11-26), so that it shells defenses
