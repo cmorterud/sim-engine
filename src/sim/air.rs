@@ -3,12 +3,12 @@
 //! it never stops, so it turns in arcs and makes passes over its target. With nothing to do it
 //! lands. It burns fuel as it flies, and refuels and is repaired on an airfield.
 
-use super::components::{rotate_toward, Combat, Flight, MoveLanding, Order, OrderKind, Position, SimId, Turning, UnitStats, Velocity};
+use super::components::{rotate_toward, MOST_DEGREES_A_SECOND, Combat, Flight, MoveLanding, Order, OrderKind, Position, SimId, Turning, UnitStats, Velocity};
 use super::config::GRAVITY_RAW;
 use super::spatial::GridEntry;
 use super::terrain::Terrain;
 use super::world::SimWorld;
-use crate::math::fp::{FP_FRAC_BITS, fp_int, mul_toward_zero, sqrt_wide, wide_mul, Fp, FpWide, Vec2Fp, Vec3Fp};
+use crate::math::fp::{radians_from_tenths_of_degree, FP_FRAC_BITS, fp_int, mul_toward_zero, sqrt_wide, wide_mul, Fp, FpWide, Vec2Fp, Vec3Fp};
 
 /// Bombs fall at the inspiration's gravity, 4.9 map units a second squared, which is ten times
 /// what shells use here.
@@ -122,6 +122,123 @@ fn turn_radius(speed: Fp, max_turn: Fp) -> Fp {
         return Fp::MAX;
     }
     speed.saturating_div(max_turn)
+}
+
+/// How an aircraft in flight can turn: it has momentum, so what bends its path is a sideways
+/// pull of fixed strength, the one that holds it on its circle at top speed (`max_turn` there,
+/// as its blueprint has it). Slower, the same pull turns it faster and on a tighter circle:
+/// at half its top speed twice as fast on a quarter the circle. It turns no faster than it does
+/// at its slowest (`floor`, its `min_speed`), nor than anything turns
+/// (`MOST_DEGREES_A_SECOND`). A gunship hovers and turns on the spot at its one rate.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct AirTurn {
+    /// Its sideways pull, speed times turn a tick at top speed, as raw `FpWide` bits.
+    pull: i64,
+    /// Its turn a tick at its slowest, or at its one rate if it hovers.
+    most: Fp,
+}
+
+impl AirTurn {
+    pub(crate) fn new(top: Fp, floor: Fp, max_turn: Fp, hovers: bool) -> Self {
+        let pull = wide_mul(top.max(Fp::DELTA), max_turn).to_bits();
+        let cap = Fp::from_bits((radians_from_tenths_of_degree(MOST_DEGREES_A_SECOND).to_bits() >> FP_FRAC_BITS) as i32);
+        let most = if hovers || floor >= top || floor <= Fp::ZERO { max_turn } else { Fp::from_bits((pull / i64::from(floor.to_bits())).min(i64::from(i32::MAX)) as i32).min(cap.max(max_turn)) };
+        Self { pull, most }
+    }
+
+    /// The most it can turn in a tick flying at `speed`.
+    pub(crate) fn rate(&self, speed: Fp) -> Fp {
+        if speed <= Fp::ZERO {
+            return self.most;
+        }
+        Fp::from_bits((self.pull / i64::from(speed.to_bits())).min(i64::from(i32::MAX)) as i32).min(self.most)
+    }
+
+    /// The tightest circle it can fly at `speed`.
+    pub(crate) fn radius(&self, speed: Fp) -> Fp {
+        turn_radius(speed, self.rate(speed))
+    }
+}
+
+/// Speed candidates a plane weighs when it must turn onto a new heading: top speed, its slowest,
+/// and evenly between.
+const TURN_SPEED_STEPS: i32 = 4;
+/// Ticks the weighing looks ahead for a plane to come round onto its goal; a way that takes
+/// longer counts as no way.
+const TURN_LOOKAHEAD_TICKS: i32 = 150;
+
+/// What a plane needs to weigh how to turn onto a goal.
+#[derive(Copy, Clone, Debug)]
+struct TurnPlan {
+    turn: AirTurn,
+    top: Fp,
+    floor: Fp,
+    /// How much its speed changes a tick, braking or speeding up.
+    rate: Fp,
+}
+
+impl TurnPlan {
+    /// The speed it flies a turn at to reach `goal` soonest, from `here`, facing `facing` at
+    /// `speed`, or None if it already faces it. It weighs each candidate speed by flying it out:
+    /// braking (or speeding up) towards it at its usual rate and turning as tight as the speed it
+    /// has reached allows, flying on while the goal is inside its circle, until it faces the goal;
+    /// then speeding back up to its top in a straight line to the goal. Time counts in ticks
+    /// with the last stretch worked out exactly, and the soonest wins, the faster of two as soon.
+    fn fastest_speed(&self, here: Vec2Fp, facing: Vec2Fp, speed: Fp, goal: Vec2Fp, arrive: Fp) -> Option<Fp> {
+        let offset = goal - here;
+        // Within a tick's turn of it at the speed it has, it faces it already.
+        if offset == Vec2Fp::ZERO || offset.length_squared() <= wide_mul(arrive, arrive) || rotate_toward(facing, offset.normalized(), self.turn.rate(speed)) == offset.normalized() {
+            return None;
+        }
+        let mut best: Option<(i64, Fp)> = None;
+        for step in (0..=TURN_SPEED_STEPS).rev() {
+            let candidate = self.floor + Fp::from_bits(((i64::from((self.top - self.floor).to_bits()) * i64::from(step)) / i64::from(TURN_SPEED_STEPS)) as i32);
+            let Some(time) = self.time_to(here, facing, speed, goal, candidate, arrive) else { continue };
+            if best.is_none_or(|(soonest, _)| time < soonest) {
+                best = Some((time, candidate));
+            }
+        }
+        best.map(|(_, speed)| speed)
+    }
+
+    /// Ticks, as raw `Fp` bits, to reach `goal` turning at `turn_speed` (see `fastest_speed`).
+    fn time_to(&self, mut here: Vec2Fp, mut facing: Vec2Fp, mut speed: Fp, goal: Vec2Fp, turn_speed: Fp, arrive: Fp) -> Option<i64> {
+        for tick in 0..TURN_LOOKAHEAD_TICKS {
+            let offset = goal - here;
+            if offset.length_squared() <= wide_mul(arrive, arrive) {
+                return Some(i64::from(tick) << FP_FRAC_BITS);
+            }
+            let toward = offset.normalized();
+            // Once a tick's turn brings it round onto the goal, the rest is a straight line.
+            if rotate_toward(facing, toward, self.turn.rate(speed)) == toward {
+                return Some((i64::from(tick) << FP_FRAC_BITS) + self.straight_time(sqrt_wide(offset.length_squared()) - arrive, speed));
+            }
+            speed = if speed > turn_speed { (speed - self.rate).max(turn_speed) } else { (speed + self.rate).min(turn_speed) };
+            if !inside_turn(facing, offset, self.turn.radius(speed)) {
+                facing = rotate_toward(facing, toward, self.turn.rate(speed));
+            }
+            here = here + facing.scaled(speed);
+        }
+        None
+    }
+
+    /// Ticks, as raw `Fp` bits, to fly `distance` straight on from `speed`, speeding up to top.
+    fn straight_time(&self, distance: Fp, speed: Fp) -> i64 {
+        let (distance, speed, top, rate) = (i64::from(distance.to_bits().max(0)), i64::from(speed.to_bits().max(1)), i64::from(self.top.to_bits().max(1)), i64::from(self.rate.to_bits().max(1)));
+        let one = 1_i64 << FP_FRAC_BITS;
+        if speed >= top {
+            return distance * one / top;
+        }
+        // Speeding up for (top - speed) / rate ticks covers their mean speed times as many.
+        let ticks = (top - speed) * one / rate;
+        let covered = ticks * (speed + top) / 2 / one;
+        if distance >= covered {
+            return ticks + (distance - covered) * one / top;
+        }
+        // Short of top: speed·t + rate·t²/2 = distance, so t = (√(speed² + 2·rate·distance) - speed) / rate.
+        let root = ((speed * speed + 2 * rate * distance) as u64).isqrt() as i64;
+        (root - speed) * one / rate
+    }
 }
 
 /// Reduce the requested outbound distance, including reload-based extensions, without
@@ -307,7 +424,8 @@ impl SimWorld {
         for &(id, entity) in &self.aircraft {
             let (position, velocity, stats, order, combat, turning, flight, health, patrol, bomb_bay, queue, torpedo) = view.get_mut(entity).expect("aircraft are live units");
             let here = position.0.xy();
-            let radius = turn_radius(stats.max_speed, turning.max_turn);
+            let air_turn = AirTurn::new(stats.max_speed, flight.min_speed.min(stats.max_speed), turning.max_turn, flight.hovers);
+            let radius = air_turn.radius(stats.max_speed);
             let patrolling = patrol.is_some();
 
             // On patrol and low on fuel, it goes to the nearest airfield of its team.
@@ -503,22 +621,16 @@ impl SimWorld {
                     away.clamp(flight.min_speed.min(top_speed), top_speed)
                 })
             });
-            // A point inside its turn at full speed it reaches by easing off just enough to turn
-            // onto it, rather than fly on and loop round, as long as that is no slower than its
-            // slowest (`min_speed`): tighter still, it flies on at full speed. A turn it can make at
-            // full speed it makes at full speed. In a dogfight too (the design owner, 2026-11-26).
-            // Not while a bomber breaks off, which flies on on purpose.
+            // Turning onto where it is going, it flies the turn at whatever speed gets it there
+            // soonest: on at full speed in a wide arc, or braking for a tighter, quicker turn and
+            // speeding up again once it faces its goal (`TurnPlan::fastest_speed`), never slower
+            // than its slowest (`min_speed`). In a dogfight too (the design owner, 2026-11-26 and
+            // 2026-12-01). Not while a bomber breaks off, which flies on on purpose.
             let floor = flight.min_speed.min(top_speed);
-            let turning_in = heading_for.filter(|_| floor < top_speed && !flight.hovers && !flight.breaking_off && !hold && !landing && !repositioning).and_then(|point| {
-                let offset = point - here;
-                let facing = turning.facing;
-                (offset != Vec2Fp::ZERO && inside_turn(facing, offset, turn_radius(top_speed, turning.max_turn))).then_some(())?;
-                let across = (facing.x * offset.y - facing.y * offset.x).abs();
-                // The circle through it that leaves along its heading, d² / 2·across.
-                let fits = Fp::from_bits(i32::try_from((wide_mul(offset.x, offset.x) + wide_mul(offset.y, offset.y)).to_bits() / (2 * i64::from(across.to_bits().max(1)))).unwrap_or(i32::MAX));
-                let speed = fits.saturating_mul(turning.max_turn);
-                (speed >= floor).then_some(speed.min(top_speed))
-            });
+            let plan = TurnPlan { turn: air_turn, top: top_speed, floor, rate: stats.max_speed / LANDING_TICKS };
+            let turning_in = heading_for
+                .filter(|_| floor < top_speed && !flight.hovers && !flight.breaking_off && !hold && !landing && !repositioning)
+                .and_then(|point| plan.fastest_speed(here, turning.facing, flight.speed, point, close));
             let down = |value: Fp, full: Fp, floor: Fp| (value - full / LANDING_TICKS).max(floor);
             let up = |value: Fp, full: Fp, ceiling: Fp| if value > ceiling { down(value, full, ceiling) } else { (value + full / LANDING_TICKS).min(ceiling) };
             let coming_down = final_speed.is_some_and(|(speed, _)| speed < top_speed);
@@ -611,11 +723,11 @@ impl SimWorld {
                     }
                     // A gunship can turn on the spot, so nothing is out of its reach. Easing off
                     // to turn in, it turns as tight as its speed allows.
-                    let unreachable = !flight.hovers && inside_turn(facing, offset, if turning_in.is_some() || final_speed.is_some() { turn_radius(speed, turning.max_turn) } else { radius });
+                    let unreachable = !flight.hovers && inside_turn(facing, offset, air_turn.radius(speed));
                     if flight.breaking_off || offset == Vec2Fp::ZERO || unreachable {
                         facing
                     } else {
-                        rotate_toward(facing, offset.normalized(), turning.max_turn)
+                        rotate_toward(facing, offset.normalized(), air_turn.rate(speed))
                     }
                 }
                 // On its spot, it stays facing the way it came in.
@@ -628,7 +740,7 @@ impl SimWorld {
                 (None, None) => {
                     flight.breaking_off = false;
                     let toward = if near_edge { (center - here).normalized() } else { Vec2Fp::new(-facing.y, facing.x) };
-                    rotate_toward(facing, toward, turning.max_turn)
+                    rotate_toward(facing, toward, air_turn.rate(speed))
                 }
             };
 
