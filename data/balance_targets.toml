@@ -359,6 +359,12 @@ t2_minutes = { t2_artillery = 0.673, tactical_missile = 0.0946 }
 # A missile defense costs a share of the missile it stops, today's: an interceptor about a quarter
 # of a strategic missile; a Tactical Missile Defense about one tactical missile.
 defense_over_missile = { strategic_interceptor = 0.267, tactical_missile_defense = 1.09 }
+# Each missile builder's build power is its missile's build time over the seconds the design owner
+# wants one to take (2026-12-02, D1 of the plan for the last stats): how often a commander snipe
+# and a nuke can come are pacing choices. A strategic interceptor takes this share of a strategic
+# missile's seconds, so that one defense keeps pace with one launcher.
+build_seconds = { tactical_missile = 30, strategic_missile = 300 }
+interceptor_over_strategic = 0.8
 
 [splash]
 # Formations keep units 2.5 radii apart, center to center (FORMATION_SPACING_RADII). A blast's
@@ -708,6 +714,9 @@ fighters = ["t1_interceptor", "t2_fighter_bomber", "t3_air_superiority"]
 # against the T3 army that its price rose 21%, out of its [domains] strength_band.
 strike_speed_thirds = [2, 3, 4]
 gunship_roles = { t2_gunship = "line" }
+# The Heavy Gunship flies at the design owner's 20 (the pick of 2026-11-28, kept at D1 on 2026-12-02):
+# at the T3 heavy role's share of strike_speed_thirds it left its [domains] strength_band.
+heavy_gunship_speed = 20
 # A transport's weapons are weak (2026-11-27, the design owner's rule): together they do this share
 # of their tier's gunship's damage a second (tests/price_list_test.rs).
 transport_weapons_over_gunship = 0.25
@@ -1312,9 +1321,20 @@ fighter_turn_radius = 64
 # take the same room to come about. The six line units' turn rates are the anchors. The builders,
 # whose speed is held, keep their own.
 hull_turning = { holds = ["command_rig", "field_rig", "t1_engineer", "t2_engineer", "t3_engineer"] }
+# The design owner's anchors (2026-12-02, D1 of the plan for the last stats: "I am fine with just
+# owning these"). The Command Rig and every engineer move at this share of the Medium Tank's
+# speed, as slow beside the army as the design owner wants builders; the Command Rig turns at the
+# Medium Tank's rate, the design owner's, so that a microed rig still dodges a battleship's shells
+# (the hull rule would halve it). Every hull on the ground or at sea that has a tightest arc turns
+# on as many of its own radii as this unit's does, the design owner's anchor: the Medium Tank's 30
+# on its 9, a third more than the 3 radii first proposed, since its arc at 27 broke [domains]'s
+# hold of three T1 point defenses against Medium Tanks (2026-12-02).
+builder_speed_over_anchor = 0.5
+command_rig_turn_rate = 90
+hull_arc_anchor = "t1_medium_tank"
 #
 # Identity knobs, the design owner's, kept in data/units.toml: each line unit's turn rate and each
-# builder's; each hull's turn radius; each unit's speed, under [air]'s ratio rules; each aircraft's turn rate outside the
+# engineer's; each unit's speed, under [air]'s ratio rules; each aircraft's turn rate outside the
 # radius family (the T3 fighter's, the gunships', the Strategic Bomber's, the scouts' and the
 # transports'); each anti-air gun's shell speed outside the fighters'; each weapon's spread; each
 # reload that no [kills], [volleys] or broadside rule sets; and the split of a ship's or an
