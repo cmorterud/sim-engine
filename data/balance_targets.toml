@@ -1324,6 +1324,16 @@ torpedo_speed = 30
 # submarine's; a vehicle's, quick, from close in. Every strategic missile at one speed.
 tactical_missile_speed = { structure = 28, ship = 32, vehicle = 40 }
 strategic_missile_speed = 25
+# The design owner's (2026-12-02, "Own them at today's values"): how high each missile cruises,
+# by what launches it, a ship's high over its own fleet, a submarine's and a structure's low, a
+# vehicle's lowest; every strategic missile at one height. Every tactical missile defense mount,
+# on a structure or a ship, reaches and reloads the same; the cruiser and the battleship carry two,
+# the battlecruiser one. Every strategic missile defense reaches the same.
+tactical_cruise_height = { structure = 60, ship = 400, submarine = 60, vehicle = 40 }
+strategic_cruise_height = 2000
+tactical_defense_mount = { range = 620, reload_ticks = 18 }
+tactical_defense_mounts = { tactical_missile_defense = 1, t2_cruiser = 2, t3_battleship = 2, t3_battlecruiser = 1 }
+strategic_defense_range = 1800
 # A fighter's gun: the T1 Interceptor's, the T3 fighter's, and the Fighter-Bomber's anti-air.
 fighter_gun_speed = 180
 # The T1 Bomber and the Fighter-Bomber turn on one radius, in units, each at its own speed. The
