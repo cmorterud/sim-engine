@@ -119,8 +119,8 @@ special = "not derived yet: held, its dome's size and upkeep; its health and reg
 [units.tactical_missile_launcher]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_launcher"
 body = "not derived yet: held, its footprint"
-damage = "not derived yet: the inspiration's missile, inside [kills] tactical_missile_launcher, two to a commander or a field rig"
-range = "not derived yet: the inspiration's"
+damage = "rule: the middle of what meets [kills] tactical_missile_launcher, two to a commander or a field rig"
+range = "rule: [missiles] tactical_reach_over_smallest_map of the smallest bundled map's side"
 timing = "not derived yet: held, its cruise height; its reload the design owner's ([inherited] reloads), its missile at [constants] tactical_missile_speed"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its missile's build time over the design owner's seconds, [missiles] build_seconds"
@@ -136,7 +136,7 @@ special = "not derived yet: held, a mount's reach and reload, the same wherever 
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_launcher"
 body = "not derived yet: held, its footprint"
 damage = "rule: its inner ring destroys every unit and structure short of an experimental ([inherited] nuke_inner_kills_all_but_experimentals), its outer every T1 land unit ([inherited] nuke_outer_kills_every_t1_land_unit), at the design owner's sizes ([inherited] nuke_ring_radii)"
-range = "not derived yet: the inspiration's"
+range = "rule: [missiles] strategic_reach_over_largest_map of the largest bundled map's side"
 timing = "not derived yet: the inspiration's flight; its missile at [constants] strategic_missile_speed"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its missile's build time over the design owner's seconds, [missiles] build_seconds"
@@ -631,14 +631,14 @@ special = "not derived yet: held, its dome's size, health and regeneration; its 
 [units.t3_missile_sub]
 health = "rule: the middle of what a destroyer's torpedoes sink in [secondary_kills] t2_destroyer.naval"
 body = "not derived yet: held, today's radius"
-damage = "not derived yet: the inspiration's"
-range = "not derived yet: the inspiration's"
+damage = "rule: its tactical missiles do the Cruiser's damage a second, [missiles] submarine_tactical_at_cruiser; its strategic missile's rings are the launcher's ([inherited] nuke_inner_kills_all_but_experimentals, [inherited] nuke_outer_kills_every_t1_land_unit, [inherited] nuke_ring_radii)"
+range = "rule: its tactical missiles reach [missiles] tactical_reach_over_smallest_map of the smallest bundled map's side, its strategic missile [missiles] submarine_strategic_reach_over_smallest_map"
 speed = "rule: [model] speed_navy at the artillery role's share (balance::t2_land_roles, as T3 has none)"
 turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "not derived yet: the inspiration's cruise heights; its reloads the design owner's ([inherited] reloads)"
 sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
 economy = "not derived yet: the inspiration's"
-special = "not derived yet: the inspiration's"
+special = "anchor: its stock is the design owner's ([inherited] max_stock)"
 
 [units.t2_mobile_missile_launcher]
 health = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"

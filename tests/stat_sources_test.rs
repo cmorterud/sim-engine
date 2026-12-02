@@ -11,7 +11,7 @@ const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
-const NOT_DERIVED_YET: usize = 207;
+const NOT_DERIVED_YET: usize = 201;
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -427,4 +427,41 @@ fn the_design_owners_anchors_hold() {
     assert_near("The Strategic Missile Launcher's build power", power("strategic_missile_launcher"), build_time("strategic_missile") / seconds("strategic_missile"), 0.005);
     let interceptor = number(&missiles["interceptor_over_strategic"]) * seconds("strategic_missile");
     assert_near("The Strategic Missile Defense's build power", power("strategic_missile_defense"), build_time("strategic_interceptor") / interceptor, 0.005);
+}
+
+/// The missiles' reaches by the bundled maps, the Tactical Missile Launcher's damage in the middle
+/// of what meets its [kills] counts, and the Missile Sub's tactical missiles at the Cruiser's
+/// damage a second (2026-12-02, the plan for the last stats).
+#[test]
+fn the_missiles_reach_and_hit_by_their_rules() {
+    use sim_engine::sim::maps::{bundled, BUNDLED};
+    let db = BlueprintDb::standard();
+    let table = targets();
+    let missiles = &table["missiles"];
+    let sides: Vec<f64> = BUNDLED.iter().map(|name| f64::from(bundled(name).expect("a bundled map").map_units)).collect();
+    let smallest = sides.iter().copied().fold(f64::MAX, f64::min);
+    let largest = sides.iter().copied().fold(0.0, f64::max);
+    let reach = |weapon: &WeaponDef| weapon.range.to_num::<f64>();
+    let tactical = number(&missiles["tactical_reach_over_smallest_map"]) * smallest;
+    assert_near("The Tactical Missile Launcher's reach", range(&db, "tactical_missile_launcher"), tactical, 0.001);
+    assert_near("The Strategic Missile Launcher's reach", range(&db, "strategic_missile_launcher"), number(&missiles["strategic_reach_over_largest_map"]) * largest, 0.001);
+    let sub = unit(&db, "t3_missile_sub");
+    let strategic = sub.weapon.expect("a strategic missile");
+    let sub_tactical = weapons(sub).find(|weapon| weapon.kind == WeaponKind::TacticalMissile).expect("tactical missiles");
+    assert_near("The Missile Sub's strategic reach", reach(&strategic), number(&missiles["submarine_strategic_reach_over_smallest_map"]) * smallest, 0.001);
+    assert_near("The Missile Sub's tactical reach", reach(sub_tactical), tactical, 0.001);
+
+    let cruiser = weapons(unit(&db, "t2_cruiser")).find(|weapon| weapon.kind == WeaponKind::TacticalMissile).expect("cruise missiles");
+    assert_near("The Missile Sub's tactical damage a second", damage_per_second(sub_tactical), number(&missiles["submarine_tactical_at_cruiser"]) * damage_per_second(cruiser), 0.005);
+
+    // Exactly n hits destroy a target of health h at a damage from h / n up to h / (n - 1).
+    let counts = table["kills"]["tactical_missile_launcher"].as_table().expect("[kills] tactical_missile_launcher");
+    let (mut low, mut high) = (0.0_f64, f64::MAX);
+    for (target, hits) in counts {
+        let (health, hits) = (unit(&db, target).health.to_num::<f64>(), number(hits));
+        low = low.max(health / hits);
+        high = high.min(health / (hits - 1.0));
+    }
+    let damage = unit(&db, "tactical_missile_launcher").weapon.expect("a missile").damage.to_num::<f64>();
+    assert!((damage - (low + high) / 2.0).abs() <= 0.5, "the Tactical Missile Launcher hits for {damage}, the middle of {low:.1} to {high:.1}");
 }
