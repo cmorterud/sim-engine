@@ -67,8 +67,13 @@ struct Milestones {
 
 /// Blue playing `strategy` against Balanced for 15 minutes.
 fn milestones(map: &MapSource, strategy: &'static Strategy) -> Milestones {
+    milestones_on(map, strategy, 1)
+}
+
+/// The same, on the match seed given.
+fn milestones_on(map: &MapSource, strategy: &'static Strategy, seed: u64) -> Milestones {
     let mut seen = Milestones::default();
-    play_match_with(map, 1, 9_001, [strategy, Strategy::balanced()], |world: &SimWorld| {
+    play_match_with(map, seed, 9_001, [strategy, Strategy::balanced()], |world: &SimWorld| {
         if !world.current_tick.is_multiple_of(50) {
             return;
         }
@@ -131,8 +136,12 @@ fn each_strategy_plays_as_it_says() {
     assert!(first(&rush, "set out") < first(&base, "set out"), "Rush sets out at {}, Balanced at {}", first(&rush, "set out"), first(&base, "set out"));
     assert!(at_15(&rush, "land unit") > at_15(&base, "land unit"), "Rush has {} land units, Balanced {}", at_15(&rush, "land unit"), at_15(&base, "land unit"));
 
-    let tech = milestones(&land, named("tech"));
-    assert!(first(&tech, "upgraded land factory") < first(&base, "upgraded land factory"), "Tech upgrades at {}, Balanced at {}", first(&tech, "upgraded land factory"), first(&base, "upgraded land factory"));
+    // The first upgrade turns on how quickly engineers take deposits, so one seed can put either
+    // first (on seed 3 Tech was later before 2026-12-02, and on seed 1 after the builders' speed
+    // anchor): Tech upgrades sooner on average over three seeds.
+    let upgraded = |strategy: &'static Strategy| -> u64 { (1..=3).map(|seed| u64::from(first(&milestones_on(&land, strategy, seed), "upgraded land factory"))).sum::<u64>() / 3 };
+    let (tech_upgrade, base_upgrade) = (upgraded(named("tech")), upgraded(Strategy::balanced()));
+    assert!(tech_upgrade < base_upgrade, "Tech upgrades at {tech_upgrade} on average, Balanced at {base_upgrade}");
 
     let air = milestones(&land, named("air"));
     assert!(first(&air, "air factory") < first(&base, "air factory"), "Air builds air at {}, Balanced at {}", first(&air, "air factory"), first(&base, "air factory"));
