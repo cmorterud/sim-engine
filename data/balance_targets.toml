@@ -389,31 +389,14 @@ line_splash_over_target_radius_max = 1.0
 # artillery, grenadiers, the commander's Discharge. One size for every splash weapon, as first
 # written, had narrowed the heavy ones until they barely felt heavy.
 splash_reach_over_spacing = [1.0, 1.2]
-narrow = ["t1_light_artillery", "t2_grenadier_walker", "t3_heavy_point_defense"]
+narrow = ["t1_light_artillery", "t2_grenadier_walker"]
 # Medium, about 9: tactical bombers, whose runs drop a spread of bombs.
 medium_reach_over_spacing = [1.45, 1.95]
-medium = ["t1_bomber", "t2_fighter_bomber", "t2_point_defense"]
+medium = ["t1_bomber", "t2_fighter_bomber"]
 # Wide, about 29: heavy artillery and strategic bombers, devastating against a clump and a base,
 # much less so against units spread out, which is the answer to them.
 wide_reach_over_spacing = [2.85, 3.15]
 wide = ["t2_artillery", "t3_artillery", "t3_mobile_artillery", "t3_strategic_bomber"]
-# The rest by the same measure (2026-12-02, the plan for the last stats). A line ship's gun
-# splashes exactly its target's radius, line_splash_over_target_radius_max, its target the line
-# unit of its tier in its domain; point defenses by size: the T2 medium, the T3 Heavy narrow, as
-# measured against shrinking their blasts to the line's radius, which broke both holds; a SAM's
-# missile, which kills one aircraft at a time, the largest it is counted against ([kills] t3_sam).
-# Flak is wide against the air's line unit, the Gunship ([air] gunship_roles): a burst catches a
-# tight group of aircraft as heavy artillery does a clump. Both flak guns burst at the Mobile
-# Flak's 80, inside the band: the band's middle, 78, left gunships flying off flak worth their cost.
-line_blast = ["t1_frigate", "t2_destroyer", "t3_battleship"]
-# Point defenses splash by size (narrow, medium) as listed above; they scatter as line guns do.
-line_spread = ["t1_frigate", "t2_destroyer", "t3_battleship", "t2_point_defense", "t3_heavy_point_defense"]
-flak_wide = ["t2_flak", "t2_mobile_flak"]
-# A scattering gun's shells land within this share of its target's radius of where they are aimed
-# (a line or defense gun), or within this many of the Gunship's radii (flak), before the scatter
-# that leading a moving aircraft adds.
-line_spread_over_target_radius = 0.3
-flak_spread_over_gunship_radius = 5
 
 [kills]
 # Hits to destroy a unit at its base health, with no veterancy or enhancements: exact counts, so

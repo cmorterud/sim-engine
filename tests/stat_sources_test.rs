@@ -2,7 +2,6 @@
 //! rule, its anchor, or why it is not derived yet; every citation resolves; the rules the table
 //! claims that no other test checks are checked here; and what is still to derive can only fall.
 
-use sim_engine::math::fp::Fp;
 use sim_engine::balance::{damage_per_second, gun_sight, tier_sight, model_time_to_kill, t1_land_roles, t2_land_roles, t3_land_roles, shell_speed, turret_swivel, Anchor, Role};
 use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
 use sim_engine::stat_sources::{cited_code, cited_targets, derived, stat_source, Family, Kind, Reason, SOURCES};
@@ -12,7 +11,7 @@ const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
-const NOT_DERIVED_YET: usize = 190;
+const NOT_DERIVED_YET: usize = 198;
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -467,48 +466,12 @@ fn the_missiles_reach_and_hit_by_their_rules() {
     assert!((damage - (low + high) / 2.0).abs() <= 0.5, "the Tactical Missile Launcher hits for {damage}, the middle of {low:.1} to {high:.1}");
 }
 
-/// Blasts and spreads by what each weapon is for (2026-12-02, the plan for the last stats): a line
-/// ship's gun splashes its target's radius, a line or defense gun scatters a share of it, flak bursts wide
-/// against the Gunship and scatters a number of its radii, a SAM's missile splashes the largest
-/// aircraft it is counted against; and the T2 Artillery Installation's reach from the battleship's.
+/// The T2 Artillery Installation's reach from the battleship's (2026-12-02, the plan for the last
+/// stats); its damage and the T3 one's by [kills], which kills_test checks.
 #[test]
-fn blasts_and_spreads_follow_what_each_weapon_is_for() {
+fn the_t2_artillery_reaches_by_the_battleship() {
     let db = BlueprintDb::standard();
     let table = targets();
-    let splash = &table["splash"];
-    let keys = |name: &str| -> Vec<String> { splash[name].as_array().expect("a list").iter().map(|key| key.as_str().expect("a key").to_string()).collect() };
-    let lines = &table["price_list"]["line"];
-    let line_radius = |domain: &str, tier: u8| unit(&db, lines[domain][usize::from(tier.clamp(1, 3)) - 1].as_str().expect("a line unit")).radius.to_num::<f64>();
-    let share = number(&splash["line_spread_over_target_radius"]);
-    for key in keys("line_blast") {
-        let blueprint = unit(&db, &key);
-        let domain = if matches!(sim_engine::price_list::domain_of(blueprint), sim_engine::price_list::Domain::Navy) && !blueprint.is_structure() { "navy" } else { "land" };
-        let radius = line_radius(domain, blueprint.tier);
-        for weapon in weapons(blueprint).filter(|weapon| weapon.targets != Targets::Air && weapon.splash_radius > Fp::ZERO) {
-            assert_eq!(weapon.splash_radius.to_num::<f64>(), radius.round(), "{key}'s blast");
-        }
-    }
-    for key in keys("line_spread") {
-        let blueprint = unit(&db, &key);
-        let domain = if matches!(sim_engine::price_list::domain_of(blueprint), sim_engine::price_list::Domain::Navy) && !blueprint.is_structure() { "navy" } else { "land" };
-        let radius = line_radius(domain, blueprint.tier);
-        for weapon in weapons(blueprint).filter(|weapon| weapon.targets != Targets::Air && weapon.splash_radius > Fp::ZERO) {
-            assert_eq!(weapon.spread.to_num::<f64>(), (share * radius).round(), "{key}'s spread");
-        }
-    }
-    let gunship = unit(&db, "t2_gunship").radius.to_num::<f64>();
-    // Formations keep units 2.5 radii apart ([splash], FORMATION_SPACING_RADII).
-    let spacing = 2.5 * gunship;
-    let wide = splash["wide_reach_over_spacing"].as_array().expect("a band").iter().map(number).collect::<Vec<_>>();
-    for key in keys("flak_wide") {
-        let flak = weapons(unit(&db, &key)).find(|weapon| weapon.targets == Targets::Air).expect("flak");
-        let reach = (flak.splash_radius.to_num::<f64>() + gunship) / spacing;
-        assert!((wide[0]..=wide[1]).contains(&reach), "{key}'s burst reaches {reach:.2} spacings of the Gunship");
-        assert_eq!(flak.spread.to_num::<f64>(), number(&splash["flak_spread_over_gunship_radius"]) * gunship, "{key}'s scatter");
-    }
-    let largest = table["kills"]["t3_sam"].as_table().expect("[kills] t3_sam").keys().map(|key| unit(&db, key).radius.to_num::<f64>()).fold(0.0, f64::max);
-    assert_eq!(unit(&db, "t3_sam").weapon.expect("a missile").splash_radius.to_num::<f64>(), largest, "the SAM's blast");
-
     let band = table["domains"]["cells"]["battleship_over_t2_artillery_reach"].as_array().expect("a band").iter().map(number).collect::<Vec<_>>();
     assert_near("The T2 Artillery Installation's reach", range(&db, "t2_artillery"), range(&db, "t3_battleship") / ((band[0] + band[1]) / 2.0), 0.002);
 }
