@@ -916,15 +916,16 @@ fn an_armed_builder_on_patrol_chases_an_intruder_then_goes_on() {
     let mut world = SimWorld::new(SimConfig { map_units: 5_120, terrain: TerrainStyle::Flat, fog_of_war: true, ..SimConfig::default() }, 1);
     let commander = world.spawn_mobile(world.blueprints.id("command_rig"), Team::Blue, point(1_000, 2_500));
     let engineer = world.spawn_mobile(world.blueprints.id("t1_engineer"), Team::Red, point(1_300, 2_500));
-    // Enough health to walk out of range, and slower than the commander, so that it cannot walk
-    // out of the commander's sight.
+    // Enough health to walk out of range, and a third of the commander's speed, so that it cannot
+    // walk out of the commander's sight while the commander turns and gets going (at half, with
+    // the builders' speed of 2026-12-02, it slipped out just as the commander started after it).
     {
         let mut health = world.ecs.get::<&mut Health>(world.unit_entity(engineer).unwrap()).unwrap();
-        health.max = fp_int(4_000);
+        health.max = fp_int(8_000);
         health.current = health.max;
     }
     let commander_speed = world.ecs.get::<&sim_engine::sim::components::UnitStats>(world.unit_entity(commander).unwrap()).unwrap().max_speed;
-    world.ecs.get::<&mut sim_engine::sim::components::UnitStats>(world.unit_entity(engineer).unwrap()).unwrap().max_speed = commander_speed / 2;
+    world.ecs.get::<&mut sim_engine::sim::components::UnitStats>(world.unit_entity(engineer).unwrap()).unwrap().max_speed = commander_speed / 3;
     let points = vec![point(1_000, 2_500), point(3_000, 2_500)];
     world.advance_tick(&[SimCommand::Patrol { units: vec![commander], points, queued: false }, SimCommand::Move { units: vec![engineer], goal: point(1_300, 5_000) }]);
     let entity = world.unit_entity(commander).unwrap();

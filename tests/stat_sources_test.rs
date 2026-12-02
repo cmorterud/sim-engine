@@ -11,7 +11,7 @@ const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
-const NOT_DERIVED_YET: usize = 236;
+const NOT_DERIVED_YET: usize = 207;
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -389,4 +389,42 @@ fn every_other_unit_sees_as_its_tiers_line() {
         }
     }
     assert!(seen >= 60, "{seen} units by the rule");
+}
+
+/// The design owner's anchors (2026-12-02, D1 of the plan for the last stats) and what follows
+/// from them: builders at a share of the anchor's speed, the Command Rig's turn, the Heavy
+/// Gunship's speed, every hull's tightest arc in its own radii as the Medium Tank's, and each missile builder's build
+/// power from the seconds its missile takes. The sensor warning time waits for the sensors pass.
+#[test]
+fn the_design_owners_anchors_hold() {
+    let db = BlueprintDb::standard();
+    let table = targets();
+    let constants = &table["constants"];
+    let speed = |key: &str| unit(&db, key).speed.to_num::<f64>();
+    let anchor = table["anchor"]["unit"].as_str().expect("an anchor unit");
+    let builder = number(&constants["builder_speed_over_anchor"]) * speed(anchor);
+    for key in ["command_rig", "t1_engineer", "t2_engineer", "t3_engineer"] {
+        assert_near(&format!("{key}'s speed"), speed(key), builder, 0.001);
+    }
+    assert_eq!(unit(&db, "command_rig").turn_rate.map(f64::from), Some(number(&constants["command_rig_turn_rate"])), "the Command Rig's turn");
+    assert_near("The Heavy Gunship's speed", speed("t3_heavy_gunship"), number(&table["air"]["heavy_gunship_speed"]), 0.001);
+
+    let arc_anchor = unit(&db, constants["hull_arc_anchor"].as_str().expect("a unit"));
+    let radii = f64::from(arc_anchor.turn_radius) / arc_anchor.radius.to_num::<f64>();
+    let mut arcs = 0;
+    for blueprint in db.iter().filter(|blueprint| stat_source(&blueprint.key, Family::Turning).is_some_and(|source| source.contains("hull_arc_anchor"))) {
+        let wanted = (radii * blueprint.radius.to_num::<f64>()).round();
+        assert_eq!(f64::from(blueprint.turn_radius), wanted, "{}'s tightest arc", blueprint.key);
+        arcs += 1;
+    }
+    assert!(arcs >= 20, "{arcs} hulls turn on their radii");
+
+    let missiles = &table["missiles"];
+    let seconds = |missile: &str| number(&missiles["build_seconds"][missile]);
+    let build_time = |key: &str| unit(&db, key).build_time.to_num::<f64>();
+    let power = |key: &str| unit(&db, key).build_power.to_num::<f64>();
+    assert_near("The Tactical Missile Launcher's build power", power("tactical_missile_launcher"), build_time("tactical_missile") / seconds("tactical_missile"), 0.005);
+    assert_near("The Strategic Missile Launcher's build power", power("strategic_missile_launcher"), build_time("strategic_missile") / seconds("strategic_missile"), 0.005);
+    let interceptor = number(&missiles["interceptor_over_strategic"]) * seconds("strategic_missile");
+    assert_near("The Strategic Missile Defense's build power", power("strategic_missile_defense"), build_time("strategic_interceptor") / interceptor, 0.005);
 }
