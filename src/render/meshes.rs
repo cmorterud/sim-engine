@@ -99,7 +99,7 @@ pub enum Shape {
     EscortCorvette,
     /// The land factory at tier 2: a side hall with two stacks.
     FactoryT2,
-    /// The land factory at tier 3: a stepped roof under a gantry, with three stacks.
+    /// The land factory at tier 3: twin side gantries around an open assembly lane.
     FactoryT3,
     /// An arched hangar with a runway and a control tower.
     AirFactory,
@@ -3079,36 +3079,47 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.frustum([x, 0.42], [0.05, 0.48], [0.055, 0.045], 6);
             }
         }
-        // The T3 bay: sloped armored walls, a heavy double gantry with a cab, a tower, and stacks.
+        // The headquarters yard builds in the open. Either ramp can be the exit.
         Shape::FactoryT3 => {
             mesh.factory_floor();
-
             mesh.bay_walls_t3();
-            // A heavy double gantry with an operator's cab, spanning the bay.
+
+            // A darker assembly bed leaves a pale concrete apron at each end. A broken
+            // center stripe and two worn wheel paths read in both rollout directions.
+            mesh.paint(Material::Panel);
+            mesh.block([-0.35, -0.29, -0.44], [0.35, 0.29, -0.436]);
             mesh.paint(Material::Metal);
-            for x in [-0.12_f32, 0.12] {
-                for y in [-0.47_f32, 0.38] {
-                    mesh.block([x - 0.04, y, 0.1], [x + 0.04, y + 0.09, 0.4]);
-                }
-                mesh.block([x - 0.05, -0.47, 0.36], [x + 0.05, 0.47, 0.44]);
+            for y in [-0.17_f32, 0.17] {
+                mesh.block([-0.41, y - 0.035, -0.44], [0.41, y + 0.035, -0.432]);
             }
-            mesh.paint(Material::Trim);
-            mesh.bevel([-0.17, -0.12, 0.26], [0.17, 0.12, 0.36], 0.02);
-            mesh.paint(Material::Glow);
-            mesh.block([-0.14, -0.125, 0.3], [0.14, -0.115, 0.34]);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
-                for x in [-0.08_f32, 0.08] {
-                    mesh.block([x - 0.02, -0.02, 0.2], [x + 0.02, 0.02, 0.26]);
-                }
-            });
-            // A control tower at the north-east corner, and three stacks.
             mesh.paint(Material::Hull);
-            mesh.frustum([0.42, 0.42], [0.1, 0.4], [0.06, 0.05], 6);
-            mesh.paint(Material::Glow);
-            mesh.frustum([0.42, 0.42], [0.4, 0.47], [0.075, 0.07], 6);
-            mesh.paint(Material::Metal);
-            for x in [-0.4_f32, -0.26, -0.12] {
-                mesh.frustum([x, 0.42], [0.1, 0.5], [0.045, 0.035], 6);
+            for x in [-0.27_f32, -0.13, 0.02, 0.19] {
+                mesh.block([x, -0.016, -0.436], [x + 0.09, 0.016, -0.43]);
+            }
+
+            // Longitudinal crane rails sit on the walls. The two hoists face inward,
+            // leaving the center visible from above even with a vehicle on the bed.
+            for side in [-1.0_f32, 1.0] {
+                let y = side * 0.38;
+                mesh.paint(Material::Metal);
+                for x in [-0.29_f32, 0.29] {
+                    mesh.bevel([x - 0.052, y - 0.042, 0.1], [x + 0.052, y + 0.042, 0.37], 0.015);
+                }
+                mesh.beam([-0.29, y, 0.12], [0.0, y, 0.35], 0.021, 0.022);
+                mesh.beam([0.0, y, 0.35], [0.29, y, 0.12], 0.021, 0.022);
+                mesh.paint(Material::Trim);
+                mesh.bevel([-0.38, y - 0.063, 0.34], [0.38, y + 0.063, 0.49], 0.032);
+
+                let x = side * 0.13;
+                let tip = side * 0.225;
+                mesh.paint(Material::Hull);
+                mesh.bevel([x - 0.074, tip.min(y) - 0.035, 0.35], [x + 0.074, tip.max(y) + 0.035, 0.45], 0.024);
+                mesh.paint(Material::Metal);
+                mesh.block([x - 0.036, tip - 0.027, 0.15], [x + 0.036, tip + 0.027, 0.35]);
+                mesh.paint(Material::Glow);
+                mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
+                    mesh.block([x - 0.036, tip - 0.027, 0.12], [x + 0.036, tip + 0.027, 0.15]);
+                });
             }
         }
         // An open deck with a lit round pad, where aircraft are built and lift off, a hangar
