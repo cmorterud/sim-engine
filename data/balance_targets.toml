@@ -365,6 +365,16 @@ defense_over_missile = { strategic_interceptor = 0.267, tactical_missile_defense
 # missile's seconds, so that one defense keeps pace with one launcher.
 build_seconds = { tactical_missile = 30, strategic_missile = 300 }
 interceptor_over_strategic = 0.8
+# Reaches by the maps (2026-12-02, the plan for the last stats): a tactical missile that snipes,
+# from a launcher or a submarine, reaches this share of the side of the smallest bundled map (the
+# standard 10 km); a strategic missile from a launcher reaches the side of the largest bundled map,
+# and from a submarine, which sails in close, the side of the smallest (tests/stat_sources_test.rs).
+tactical_reach_over_smallest_map = 0.5
+strategic_reach_over_largest_map = 1.0
+submarine_strategic_reach_over_smallest_map = 1.0
+# The Missile Sub's tactical missiles do the Cruiser's missiles' damage a second, at the reload the
+# design owner wrote down ([inherited.reloads]).
+submarine_tactical_at_cruiser = 1.0
 
 [splash]
 # Formations keep units 2.5 radii apart, center to center (FORMATION_SPACING_RADII). A blast's

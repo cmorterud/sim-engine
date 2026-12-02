@@ -276,7 +276,7 @@ vision = 480
 build_power = 80
 builds = ["tactical_missile"]
 max_stock = 6
-weapon = { range = 5120, reload_ticks = 150, projectile_speed = 28, damage = 10000, splash_radius = 40, kind = "tactical_missile", cruise_height = 60 }
+weapon = { range = 5120, reload_ticks = 150, projectile_speed = 28, damage = 12507, splash_radius = 40, kind = "tactical_missile", cruise_height = 60 }
 
 # 30 seconds at the launcher's own build power.
 [[unit]]
@@ -327,7 +327,7 @@ max_stock = 5
 # Its missile leaves once the silo's doors are open, rises slowly out, climbs straight up to 2,000
 # over the higher of the silo and the target, flies level, and comes straight down, at one speed,
 # with nothing but an interceptor to stop it (2026-11-25).
-weapon = { range = 20000, reload_ticks = 100, projectile_speed = 25, damage = 615, splash_radius = 800, inner_damage = 90314, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
+weapon = { range = 20480, reload_ticks = 100, projectile_speed = 25, damage = 615, splash_radius = 800, inner_damage = 90314, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
 
 [[unit]]
 id = "strategic_missile"
@@ -1877,8 +1877,8 @@ movement = "submarine"
 build_power = 1080
 builds = ["strategic_missile"]
 max_stock = 3
-weapon = { range = 8200, reload_ticks = 100, projectile_speed = 25, damage = 615, splash_radius = 800, inner_damage = 90314, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
-extra_weapons = [{ kind = "tactical_missile", automatic = true, range = 5120, reload_ticks = 100, projectile_speed = 32, damage = 2000, splash_radius = 60, cruise_height = 60 }]
+weapon = { range = 10240, reload_ticks = 100, projectile_speed = 25, damage = 615, splash_radius = 800, inner_damage = 90314, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
+extra_weapons = [{ kind = "tactical_missile", automatic = true, range = 5120, reload_ticks = 100, projectile_speed = 32, damage = 1800, splash_radius = 60, cruise_height = 60 }]
 
 # Siege: it fires cruise missiles on its own at what is in range, structures first, then what has
 # stopped, from far beyond every gun, and cannot hit what is closer than a fifth of its range. The
