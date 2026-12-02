@@ -690,9 +690,11 @@ tier = 1
 # 149.5 to 148 with the Bomber's 231 to 229 (2026-11-28), then 141 flying at 26, and 149 with
 # the Bomber's 241 (2026-11-28).
 # Repriced at the T1 air base derived for compact bomber passes.
-mass = 38
-energy = 1637
-build_time = 410
+# 184 to 194 once aircraft had momentum (2026-12-01): braking for tight turns, it lands 1.01 of its
+# gun on a bomber flying its runs, not 0.91 ([price_list.landed_share]).
+mass = 40
+energy = 1743
+build_time = 437
 health = 445
 speed = 26
 radius = 10
