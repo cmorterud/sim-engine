@@ -963,7 +963,7 @@ footprint = 1
 vision = 480
 # Flak: slow shells that burst where an aircraft would be if it kept its course, so that it
 # catches slow aircraft and gunships, and fast T3 aircraft mostly outfly it.
-weapon = { kind = "flak", range = 1000, reload_ticks = 8, projectile_speed = 40, damage = 145, splash_radius = 70, targets = "air", turn_rate = 180, spread = 40 }
+weapon = { kind = "flak", range = 1000, reload_ticks = 8, projectile_speed = 40, damage = 145, splash_radius = 80, targets = "air", turn_rate = 180, spread = 60 }
 
 # One missile of 850 every 1.4 seconds, set by [kill_times] and [kills] (2026-11-25). It costs what
 # puts it at 1.5 times the Mobile Flak's strength per cost at T3 prices, as static anti-air is over
@@ -982,7 +982,7 @@ vision = 580
 # The deterrent to T3 aircraft. Its missiles steer themselves to their aircraft, as only anti-air missiles do. It destroys a
 # Strategic Bomber in about 11 seconds, eight missiles, and a Gunship in about 2, two
 # ([kill_times], 2026-11-25).
-weapon = { range = 1200, reload_ticks = 14, projectile_speed = 90, damage = 850, splash_radius = 30, targets = "air", turn_rate = 180, homing = true }
+weapon = { range = 1200, reload_ticks = 14, projectile_speed = 90, damage = 850, splash_radius = 16, targets = "air", turn_rate = 180, homing = true }
 
 # Two shells a volley in the inspiration, one here, slow, as the Flak Cannon's. Its damage is set by the
 # escort rule at T2 ([air] escort_forces, balance::derive_t2_flak): the standard T2 land army, about
@@ -1163,7 +1163,7 @@ build_time = 775
 health = 2212
 footprint = 1
 vision = 480
-weapon = { range = 1095, reload_ticks = 17, projectile_speed = 200, damage = 210, splash_radius = 40, turn_rate = 516, spread = 2 }
+weapon = { range = 1095, reload_ticks = 17, projectile_speed = 200, damage = 210, splash_radius = 40, turn_rate = 516, spread = 3 }
 
 # Aircraft land on its four pads to refuel at 50 times the rate on the ground, and are repaired
 # for energy. A T2 aircraft takes two pads, and a T3 one all four.
@@ -1212,7 +1212,7 @@ build_time = 1600
 health = 7049
 footprint = 1
 vision = 480
-weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2000, splash_radius = 70, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
+weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2077, splash_radius = 70, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
 
 [[unit]]
 id = "t3_artillery"
@@ -1226,7 +1226,7 @@ health = 15024
 footprint = 4
 adjacency_size = 16
 vision = 580
-weapon = { range = 16500, reload_ticks = 133, projectile_speed = 150, damage = 11500, splash_radius = 83, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
+weapon = { range = 16500, reload_ticks = 133, projectile_speed = 150, damage = 11010, splash_radius = 83, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
 
 # Artillery: it reaches three times the Heavy Walker's range and outranges the T3 heavy point
 # defense by a fifth ([ranges] defense window, 2026-11-26), so that it shells defenses
@@ -1346,7 +1346,7 @@ vision = 640
 radar = 1600
 sonar = 320
 movement = "naval"
-weapon = { range = 607, reload_ticks = 17, projectile_speed = 60, damage = "122.5", splash_radius = 20, turn_rate = 760, spread = 4 }
+weapon = { range = 607, reload_ticks = 17, projectile_speed = 60, damage = "122.5", splash_radius = 14, turn_rate = 760, spread = 4 }
 # Its anti-air reaches 1.2 times its tier's static anti-air, the turret's 800 ([model]
 # ship_anti_air_over_static).
 extra_weapons = [{ range = 960, reload_ticks = 10, projectile_speed = 90, damage = "23.8", targets = "air", turn_rate = 180 }]
@@ -1463,9 +1463,9 @@ sonar = 720
 # 10 seconds (once a second from 2026-11-24 to 2026-11-25, when destroyers were to beat submarines).
 torpedo_defense = { range = 600, reload_ticks = 100 }
 movement = "naval"
-weapon = { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 20, turn_rate = 547, spread = 7 }
+weapon = { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 20, turn_rate = 547, spread = 6 }
 extra_weapons = [
-    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 20, turn_rate = 547, spread = 7 },
+    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 20, turn_rate = 547, spread = 6 },
     # Its anti-air reaches 1.2 times its tier's static anti-air, the Flak Cannon's 1,000
     # ([model] ship_anti_air_over_static).
     { range = 1200, reload_ticks = 14, projectile_speed = 90, damage = "15.5", targets = "air", turn_rate = 180 },
@@ -1578,10 +1578,10 @@ movement = "naval"
 # the design owner's ask): from the edge of its reach they fly about 2.7 seconds, which a
 # commander that turns back as the broadside goes up only just walks out of; any closer, they hit.
 # They flew flat at 600 a second until then, slow enough to walk out of from half its reach.
-weapon = { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 40, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 28] }
+weapon = { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 46, turn_rate = 238, spread = 14, lobbed = true, mount = [0, 28] }
 extra_weapons = [
-    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 40, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 10], broadside = true },
-    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 40, turn_rate = 238, spread = 6, lobbed = true, mount = [0, -31], aft = true, broadside = true },
+    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 46, turn_rate = 238, spread = 14, lobbed = true, mount = [0, 10], broadside = true },
+    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 46, turn_rate = 238, spread = 14, lobbed = true, mount = [0, -31], aft = true, broadside = true },
     # Its anti-air reaches 1.2 times its tier's static anti-air, the SAM's 1,200, as the frigate's
     # and the destroyer's do theirs ([model] ship_anti_air_over_static): 1,440 (1,200 until 2026-11-27).
     { range = 1440, reload_ticks = 17, projectile_speed = 90, damage = "96.5", targets = "air", turn_rate = 180 },
