@@ -658,6 +658,51 @@ pub enum Target {
 }
 
 /// A number in data/balance_targets.toml.
+/// A unit's blast against the ground by [splash] (the design owner, 2026-12-02): by a power
+/// generator's footprint, a tank's size, a little under a formation spacing, a third of its
+/// target's radius, kept, or none. Its tactical missiles are `tactical_missile_splash`'s and its
+/// anti-air `anti_air_splash`'s.
+pub fn splash_size(key: &str) -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let splash = &table["splash"];
+    let db = BlueprintDb::standard();
+    let number = |value: &toml::Value| value.as_float().or_else(|| value.as_integer().map(|value| value as f64)).expect("a number");
+    let slightly = number(&splash["slightly"]);
+    if let Some(size) = splash["by_power_generator"].get(key) {
+        let size = size.as_array().expect("[tier, steps]");
+        let generator = ["power_generator", "power_generator_t2", "power_generator_t3"][number(&size[0]) as usize - 1];
+        let half_width = f64::from(db.get(db.id(generator)).footprint) * f64::from(crate::sim::config::TERRAIN_CELL_UNITS) / 2.0;
+        return (half_width * (1.0 + slightly * number(&size[1]))).round();
+    }
+    if splash["tank_sized"].as_array().expect("a list").iter().any(|unit| unit.as_str() == Some(key)) {
+        return tactical_missile_splash();
+    }
+    if key == "t2_grenadier_walker" {
+        let grenadier = &splash["grenadier"];
+        let line = 11.0;
+        return ((number(&grenadier["reach_over_spacing"]) * 2.5 * line - line) * (1.0 + slightly * number(&grenadier["slightly"]))).round();
+    }
+    if let Some(target) = splash["very_small"].get(key) {
+        let radius = db.get(db.id(target.as_str().expect("a unit"))).radius.to_num::<f64>();
+        return (number(&splash["very_small_over_target_radius"]) * radius).round();
+    }
+    splash["kept_ground"].get(key).map_or(0.0, number)
+}
+
+/// Every tactical missile's blast: the radius of [splash] tank_size.
+pub fn tactical_missile_splash() -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let db = BlueprintDb::standard();
+    db.get(db.id(table["splash"]["tank_size"].as_str().expect("a unit"))).radius.to_num::<f64>()
+}
+
+/// A unit's anti-air burst: [splash] kept_anti_air, or none.
+pub fn anti_air_splash(key: &str) -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let value = table["splash"]["kept_anti_air"].get(key);
+    value.map_or(0.0, |value| value.as_float().or_else(|| value.as_integer().map(|value| value as f64)).expect("a number"))
+}
+
 pub fn target_number(section: &str, key: &str) -> f64 {
     let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
     let value = &table[section][key];
@@ -708,7 +753,7 @@ pub fn t1_land_roles() -> Vec<Role> {
             sight_over_range: 0.65,
             flight_seconds: 2.1,
             reload_seconds: 5.0,
-            splash: 16.0,
+            splash: splash_size("t1_light_artillery"),
             min_range: Some(0.5),
             spread: 20.0,
             target: Target::Score("t1_medium_tank", 0.5),
@@ -745,9 +790,6 @@ pub fn t2_land_roles() -> Vec<Role> {
         target: Target::Efficiency("t1_medium_tank", 1.07),
         strength: 1.07,
     };
-    // Splash weapons reach about one formation spacing ([splash]): splash plus a T2 target's
-    // radius, 11, is 1.1 times 2.5 radii.
-    let splash = 1.75 * 11.0;
     vec![
         line.clone(),
         // A skirmisher with grenades: outranges the line unit by a quarter, keeps up with it, and
@@ -763,7 +805,7 @@ pub fn t2_land_roles() -> Vec<Role> {
             sight_over_range: 1.05,
             flight_seconds: 1.2,
             reload_seconds: 2.0,
-            splash,
+            splash: splash_size("t2_grenadier_walker"),
             radius: 10.0,
             spread: 10.0,
             target: Target::Score("t2_heavy_tank", 0.45),
@@ -781,7 +823,7 @@ pub fn t2_land_roles() -> Vec<Role> {
             speed: 1.0,
             sight_over_range: 0.95,
             reload_seconds: 1.6,
-            splash: 10.0,
+            splash: splash_size("t2_assault_hovercraft"),
             radius: 13.0,
             spread: 4.0,
             target: Target::Efficiency("t2_heavy_tank", 0.79),
@@ -801,7 +843,7 @@ pub fn t2_land_roles() -> Vec<Role> {
             sight_over_range: 0.5,
             flight_seconds: 3.2,
             reload_seconds: 5.0,
-            splash: 10.0,
+            splash: tactical_missile_splash(),
             radius: 11.0,
             min_range: Some(0.2),
             spread: 0.0,
@@ -852,7 +894,7 @@ pub fn t3_land_roles() -> Vec<Role> {
             sight_over_range: 0.9,
             flight_seconds: 0.6,
             reload_seconds: 4.0,
-            splash: 12.0,
+            splash: splash_size("t3_siege_walker"),
             radius: 15.0,
             target: Target::Score("t3_heavy_walker", 0.0),
             ..line.clone()

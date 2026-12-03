@@ -92,13 +92,13 @@ tier = 1
 mass = 48
 energy = 240
 build_time = 288
-health = 451
+health = 601
 speed = "5.8"
 turn_rate = 73
 turn_radius = 30
 radius = 9
 vision = 385
-weapon = { range = 595, reload_ticks = 50, projectile_speed = 28, damage = 140, splash_radius = 16, turn_rate = 39, artillery = true, min_range = 298, spread = 20 }
+weapon = { range = 595, reload_ticks = 50, projectile_speed = 28, damage = "186.5", splash_radius = 11, turn_rate = 39, artillery = true, min_range = 298, spread = 20 }
 
 # The T2 line unit: three anchors' cost, a quarter more range, and fights a little longer, about
 # as strong per materiel as the anchor. Derived from the balance targets
@@ -276,7 +276,7 @@ vision = 480
 build_power = 80
 builds = ["tactical_missile"]
 max_stock = 6
-weapon = { range = 5120, reload_ticks = 150, projectile_speed = 28, damage = 12507, splash_radius = 40, kind = "tactical_missile", cruise_height = 60 }
+weapon = { range = 5120, reload_ticks = 150, projectile_speed = 28, damage = 12507, splash_radius = 11, kind = "tactical_missile", cruise_height = 60 }
 
 # 30 seconds at the launcher's own build power.
 [[unit]]
@@ -692,9 +692,9 @@ tier = 1
 # Repriced at the T1 air base derived for compact bomber passes.
 # 184 to 194 once aircraft had momentum (2026-12-01): braking for tight turns, it lands 1.01 of its
 # gun on a bomber flying its runs, not 0.91 ([price_list.landed_share]).
-mass = 40
-energy = 1743
-build_time = 437
+mass = 37
+energy = 1616
+build_time = 405
 health = 445
 speed = 26
 radius = 10
@@ -722,9 +722,9 @@ name = "Attack Bomber"
 class = "air"
 tier = 1
 # Re-derived from the escorted-army matchup with compact passes.
-mass = 120
-energy = 2745
-build_time = 671
+mass = 112
+energy = 2569
+build_time = 628
 health = 489
 speed = 20
 radius = 10
@@ -732,7 +732,7 @@ vision = 640
 radar = 880
 # Never eases off for a turn (the design owner, 2026-11-26).
 flight = { elevation = 264, turn_rate = 180, break_off = 640, fuel = 400, min_speed = 20 }
-weapon = { kind = "bomb", range = 800, reload_ticks = 50, projectile_speed = 20, damage = 410, splash_radius = 29 }
+weapon = { kind = "bomb", range = 800, reload_ticks = 50, projectile_speed = 20, damage = 410, splash_radius = 27 }
 
 # Two shots a volley in the inspiration, one shot of twice the damage here.
 # Static anti-air is worth more for its cost than mobile ([premiums], 2026-11-25): half again as
@@ -911,7 +911,7 @@ radar = 1280
 flight = { elevation = 352, turn_rate = 70, break_off = 1000, fuel = 1500, min_speed = 36 }
 # The bomb is released about 1,080 short of its target. Compact passes reduce outbound flight
 # but keep the ballistic alignment floor. The reload is 8 seconds.
-weapon = { kind = "bomb", range = 1800, reload_ticks = 80, projectile_speed = 40, damage = 5200, splash_radius = 83 }
+weapon = { kind = "bomb", range = 1800, reload_ticks = 80, projectile_speed = 40, damage = 5200, splash_radius = 40 }
 
 # With an anti-air gun.
 # Cost, build time, health, and damage set against the Medium Tank as the inspiration has its
@@ -982,7 +982,7 @@ vision = 580
 # The deterrent to T3 aircraft. Its missiles steer themselves to their aircraft, as only anti-air missiles do. It destroys a
 # Strategic Bomber in about 11 seconds, eight missiles, and a Gunship in about 2, two
 # ([kill_times], 2026-11-25).
-weapon = { range = 1200, reload_ticks = 14, projectile_speed = 90, damage = 850, splash_radius = 30, targets = "air", turn_rate = 180, homing = true }
+weapon = { range = 1200, reload_ticks = 14, projectile_speed = 90, damage = 850, targets = "air", turn_rate = 180, homing = true }
 
 # Two shells a volley in the inspiration, one here, slow, as the Flak Cannon's. Its damage is set by the
 # escort rule at T2 ([air] escort_forces, balance::derive_t2_flak): the standard T2 land army, about
@@ -1212,7 +1212,7 @@ build_time = 1600
 health = 7049
 footprint = 1
 vision = 480
-weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2077, splash_radius = 70, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
+weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2077, splash_radius = 30, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
 
 [[unit]]
 id = "t3_artillery"
@@ -1226,7 +1226,7 @@ health = 15024
 footprint = 4
 adjacency_size = 16
 vision = 580
-weapon = { range = 16500, reload_ticks = 133, projectile_speed = 150, damage = 11010, splash_radius = 83, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
+weapon = { range = 16500, reload_ticks = 133, projectile_speed = 150, damage = 11191, splash_radius = 44, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
 
 # Artillery: it reaches three times the Heavy Walker's range and outranges the T3 heavy point
 # defense by a fifth ([ranges] defense window, 2026-11-26), so that it shells defenses
@@ -1262,7 +1262,7 @@ vision = 580
 # for five to seven of it (720 to 514 each), so six: 600, as it was (2026-11-27).
 # It no longer wins a walk-in fight against bunched Medium Tanks of its cost, and is not meant
 # to: it is a siege piece, dearer than the line walker, that loses to what reaches it.
-weapon = { range = 1575, reload_ticks = 142, projectile_speed = 56, damage = "882.2", splash_radius = 83, turn_rate = 30, artillery = true, min_range = 394, spread = 60, setup_ticks = 10 }
+weapon = { range = 1575, reload_ticks = 142, projectile_speed = 56, damage = "882.2", splash_radius = 30, turn_rate = 30, artillery = true, min_range = 394, spread = 60, setup_ticks = 10 }
 
 # The inspiration's fighter-bomber: a carpet of napalm bombs, burning included, as one bomb, and two railguns at
 # aircraft, as one. Cost, build time, health, and damage set against the Medium Tank as the
@@ -1285,7 +1285,7 @@ radius = 12
 vision = 640
 radar = 1280
 flight = { elevation = 352, turn_rate = 270, break_off = 400, fuel = 500 }
-weapon = { kind = "bomb", range = 1200, reload_ticks = 100, projectile_speed = 30, damage = "1242.9", splash_radius = 36 }
+weapon = { kind = "bomb", range = 1200, reload_ticks = 100, projectile_speed = 30, damage = "1242.9", splash_radius = 30 }
 # Its anti-air destroys an interceptor in about 2 seconds, so 174 a second (two and a half shots: the first lands at once) (2026-11-26, the design
 # owner's rule, [kill_times]).
 # Its railguns are fixed to its nose, as every fighter's guns are, so it must turn to aim them
@@ -1346,7 +1346,7 @@ vision = 640
 radar = 1600
 sonar = 320
 movement = "naval"
-weapon = { range = 607, reload_ticks = 17, projectile_speed = 60, damage = "122.5", splash_radius = 20, turn_rate = 760, spread = 4 }
+weapon = { range = 607, reload_ticks = 17, projectile_speed = 60, damage = "122.5", turn_rate = 760, spread = 4 }
 # Its anti-air reaches 1.2 times its tier's static anti-air, the turret's 800 ([model]
 # ship_anti_air_over_static).
 extra_weapons = [{ range = 960, reload_ticks = 10, projectile_speed = 90, damage = "23.8", targets = "air", turn_rate = 180 }]
@@ -1512,7 +1512,7 @@ movement = "naval"
 # Four a volley, a second apart, then six seconds' reload: forty, ten volleys, destroy a
 # commander with no enhancements in about 100 seconds, as one every 2.5 seconds did, at the
 # same damage a second (2026-11-25, reports/plans/2026-11-25-weapons-nukes-shields.md).
-weapon = { kind = "tactical_missile", automatic = true, artillery = true, min_range = 448, range = 2986, reload_ticks = 100, projectile_speed = 32, damage = 450, splash_radius = 40, cruise_height = 400, salvo = { shots = 4, ticks = 40 } }
+weapon = { kind = "tactical_missile", automatic = true, artillery = true, min_range = 448, range = 2986, reload_ticks = 100, projectile_speed = 32, damage = 450, splash_radius = 11, cruise_height = 400, salvo = { shots = 4, ticks = 40 } }
 extra_weapons = [
     # Its gun reaches its tier's navy line, the destroyer's 1,255 ([model] support_gun_at_line;
     # 1,200 until 2026-11-27).
@@ -1578,10 +1578,10 @@ movement = "naval"
 # the design owner's ask): from the edge of its reach they fly about 2.7 seconds, which a
 # commander that turns back as the broadside goes up only just walks out of; any closer, they hit.
 # They flew flat at 600 a second until then, slow enough to walk out of from half its reach.
-weapon = { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 40, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 28] }
+weapon = { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 28] }
 extra_weapons = [
-    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 40, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 10], broadside = true },
-    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 40, turn_rate = 238, spread = 6, lobbed = true, mount = [0, -31], aft = true, broadside = true },
+    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 10], broadside = true },
+    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, -31], aft = true, broadside = true },
     # Its anti-air reaches 1.2 times its tier's static anti-air, the SAM's 1,200, as the frigate's
     # and the destroyer's do theirs ([model] ship_anti_air_over_static): 1,440 (1,200 until 2026-11-27).
     { range = 1440, reload_ticks = 17, projectile_speed = 90, damage = "96.5", targets = "air", turn_rate = 180 },
@@ -1808,14 +1808,14 @@ tier = 2
 mass = 240
 energy = 1200
 build_time = 1440
-health = 2534
+health = 2666
 speed = "7.2"
 turn_rate = 105
 turn_radius = 43
 radius = 13
 vision = 415
 movement = "hover"
-weapon = { range = 438, reload_ticks = 16, projectile_speed = 80, damage = 145, splash_radius = 10, turn_rate = 652, spread = 4 }
+weapon = { range = 438, reload_ticks = 16, projectile_speed = 80, damage = "152.3", turn_rate = 652, spread = 4 }
 
 # A fleet escort: a small dome that moves with it, over the ships around it. Its anti-torpedo
 # charge was taken off (the design owner, 2026-11-27): the destroyers' and battlecruisers' charges
@@ -1878,7 +1878,7 @@ build_power = 1080
 builds = ["strategic_missile"]
 max_stock = 3
 weapon = { range = 10240, reload_ticks = 100, projectile_speed = 25, damage = 615, splash_radius = 800, inner_damage = 90314, inner_radius = 600, kind = "strategic_missile", cruise_height = 2000 }
-extra_weapons = [{ kind = "tactical_missile", automatic = true, range = 5120, reload_ticks = 100, projectile_speed = 32, damage = 1800, splash_radius = 60, cruise_height = 60 }]
+extra_weapons = [{ kind = "tactical_missile", automatic = true, range = 5120, reload_ticks = 100, projectile_speed = 32, damage = 1800, splash_radius = 11, cruise_height = 60 }]
 
 # Siege: it fires cruise missiles on its own at what is in range, structures first, then what has
 # stopped, from far beyond every gun, and cannot hit what is closer than a fifth of its range. The
@@ -1898,7 +1898,7 @@ turn_rate = 84
 turn_radius = 37
 radius = 11
 vision = 650
-weapon = { kind = "tactical_missile", automatic = true, artillery = true, min_range = 263, range = 1314, reload_ticks = 50, projectile_speed = 40, damage = "420.1", splash_radius = 10, cruise_height = 40 }
+weapon = { kind = "tactical_missile", automatic = true, artillery = true, min_range = 263, range = 1314, reload_ticks = 50, projectile_speed = 40, damage = "420.1", splash_radius = 11, cruise_height = 40 }
 
 # Field enhancements (GAME_SPECIFICATION.md §2.1), with the inspiration's numbers for its
 # commander. A commander has three bays, and one enhancement in each: a new one replaces what is
@@ -2166,7 +2166,7 @@ tier = 2
 mass = 144
 energy = 720
 build_time = 864
-health = 1131
+health = 1181
 speed = "6.2"
 turn_rate = 90
 radius = 10
@@ -2174,7 +2174,7 @@ vision = 555
 # A skirmisher: one grenade launcher lobbing a grenade every 2 seconds a fifth farther than the
 # Heavy Tank's gun, bursting over about one formation spacing. Derived from the balance targets
 # (reports/balance/2026-11-20-t2-land.md).
-weapon = { range = 529, reload_ticks = 20, projectile_speed = 44, damage = "161.6", splash_radius = "19.25", turn_rate = 738, spread = 10 }
+weapon = { range = 529, reload_ticks = 20, projectile_speed = 44, damage = "168.8", splash_radius = 17, turn_rate = 738, spread = 10 }
 
 [[unit]]
 id = "t2_mobile_shield"
@@ -2251,12 +2251,12 @@ tier = 3
 mass = 720
 energy = 3600
 build_time = 4320
-health = 11010
+health = 11191
 speed = "4.3"
 turn_rate = 85
 radius = 15
 vision = 520
-weapon = { range = 578, reload_ticks = 40, projectile_speed = 96, damage = "1429.9", turn_rate = 511, splash_radius = 12 }
+weapon = { range = 578, reload_ticks = 40, projectile_speed = 96, damage = "1453.3", turn_rate = 511, splash_radius = 11 }
 
 [[unit]]
 id = "t2_torpedo_boat"

@@ -287,7 +287,9 @@ fn heavy_artillery_reaches_across_the_map() {
     let gun = structure(&mut world, "t3_artillery", Team::Blue, 100, 500);
     let target = structure(&mut world, "power_generator", Team::Red, 600, 500);
     assert!(first_shot(&mut world, gun, 200).is_some(), "10,000 away is well within its 16,500");
-    let hit = (0..400).any(|_| {
+    // Its shells scatter by [kills] t3_artillery_spread, far wider than its blast since the blasts
+    // were sized by the power generators (2026-12-02), so it may take a dozen shells.
+    let hit = (0..1_600).any(|_| {
         world.advance_tick(&[]);
         world.unit_health(target).is_none()
     });

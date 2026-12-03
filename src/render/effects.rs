@@ -1786,8 +1786,8 @@ mod tests {
         assert!(battleship.len() < artillery.len(), "{} puffs from a battleship, {} from T2 artillery", battleship.len(), artillery.len());
         assert!(siege.len() > artillery.len(), "{} puffs from T3 artillery, {} from T2", siege.len(), artillery.len());
         let (battleship_width, artillery_width) = (widest_fireball(&mut battleship), widest_fireball(&mut artillery));
-        assert!((battleship_width - 80.0).abs() < 80.0 * 0.3, "a battleship's blast reaches 40: {battleship_width} across");
-        assert!(artillery_width > battleship_width, "T2 artillery's blast reaches 70: {artillery_width} across");
+        assert!((battleship_width - 30.0).abs() < 30.0 * 0.3, "a battleship's blast reaches 15: {battleship_width} across");
+        assert!(artillery_width > battleship_width, "T2 artillery's blast reaches 30: {artillery_width} across");
         assert_eq!(count(&mut battleship, 0.15, Shape::Wake), 0, "no ring");
         assert_eq!(count(&mut land("t3_artillery", None), 0.15, Shape::Wake), 1, "T3 artillery's ring of dust");
     }
