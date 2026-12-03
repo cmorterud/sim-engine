@@ -2395,6 +2395,17 @@ pub fn torpedo_launchers_against_line(db: &Arc<BlueprintDb>, tier: u8, times: f6
     siege_on(db, Field::new(Ground::Shore, tier), &attackers, launchers)
 }
 
+/// Two squadrons of the T2 fleet, kiting (`Tactics::Kite`), against an equal cost of hovercraft
+/// on water (the design owner, 2026-12-03: its ships are faster and outrange them): the fleet's
+/// score, its materiel, and the hovercraft's over it.
+pub fn fleet_kiting_hovercraft(db: &Arc<BlueprintDb>) -> (DuelResult, f64, f64) {
+    let fleet: Vec<Side> = squadrons(db, &domain_force(db, "t2_fleet"), 0.0, 2, Tactics::Kite).into_iter().map(|side| Side { count: side.count * 2, ..side }).collect();
+    let materiel = force_materiel(db, &fleet, 2);
+    let hover = squadrons(db, &domain_force(db, "t2_hovercraft"), materiel, 2, Tactics::AttackMove);
+    let result = mirrored_on(db, Field::new(Ground::Water, 2), &fleet, &hover, 1.0);
+    (result, materiel, force_materiel(db, &hover, 2) / materiel)
+}
+
 /// The materiel a position costs at a tier's prices.
 pub fn position_materiel_at(db: &BlueprintDb, position: Position, tier: u8) -> f64 {
     position.iter().map(|&(key, _, _)| cost_at(db.get(db.id(key)), tier)).sum()
@@ -2492,15 +2503,12 @@ pub fn derive_domains_report() {
     // The fleet kites the hovercraft (the design owner, 2026-12-03): its ships are faster and
     // outrange it, so a player backs off firing rather than letting it close.
     {
-        let fleet: Vec<Side> = force("t2_fleet", squadron_cost("t2_fleet", 2) * 2.0, 2).into_iter().map(|side| Side { tactics: Tactics::Kite, ..side }).collect();
-        let materiel = force_materiel(&db, &fleet, 2);
-        let hover = force("t2_hovercraft", materiel, 2);
-        let result = mirrored_on(&db, water(2), &fleet, &hover, 1.0);
+        let (result, materiel, ratio) = fleet_kiting_hovercraft(&db);
         let low = -number("hovercraft_loses_to_fleet");
         cells.push(Cell {
             name: "T2 fleet, kiting, against an equal cost of hovercraft, on water".to_string(),
             target: format!("at least {low:+.2}"),
-            measured: format!("{:+.2} in {:.0} s{} ({:.0} materiel against {:.2} times it)", result.score, result.seconds, if result.finished { "" } else { ", unfinished" }, materiel, force_materiel(&db, &hover, 2) / materiel),
+            measured: format!("{:+.2} in {:.0} s{} ({:.0} materiel against {:.2} times it)", result.score, result.seconds, if result.finished { "" } else { ", unfinished" }, materiel, ratio),
             met: Some(result.score >= low),
         });
     }

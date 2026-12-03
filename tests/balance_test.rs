@@ -461,8 +461,9 @@ fn a_t2_fleet_rules_the_water() {
     assert!((band[0]..=band[1]).contains(&multiple), "torpedo bombers break the T2 fleet at {multiple:.2} times its cost");
     let hunters = fight(&db, water, "t2_destroyers", 4.0, "t1_submarines");
     assert!(-hunters >= cell("submarines_beat_destroyers"), "submarines score {:+.2} against an equal cost of destroyers", -hunters);
-    let hovercraft = fight(&db, water, "t2_fleet", 2.0, "t2_hovercraft");
-    assert!(-hovercraft <= cell("hovercraft_loses_to_fleet"), "hovercraft score {:+.2} against the T2 fleet", -hovercraft);
+    // The fleet kites them (the design owner, 2026-12-03).
+    let hovercraft = sim_engine::balance::fleet_kiting_hovercraft(&db).0.score;
+    assert!(-hovercraft <= cell("hovercraft_loses_to_fleet"), "hovercraft score {:+.2} against the T2 fleet kiting", -hovercraft);
 }
 
 /// `[air] escort_forces`: at T2, the strike aircraft break even with an equal cost of the standard

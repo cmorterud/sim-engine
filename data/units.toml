@@ -1701,9 +1701,9 @@ tier = 2
 # Re-derived against the T2 and T3 fleet lines with compact torpedo runs.
 # Re-solved once aircraft had momentum and braked for tight turns when that got them there sooner
 # (2026-12-01): its turns back onto a fleet are quicker, 141.4 to 127.9.
-mass = 100
-energy = 2774
-build_time = 621
+mass = 112
+energy = 3081
+build_time = 689
 health = 1248
 speed = 30
 radius = 12
