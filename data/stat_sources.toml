@@ -105,7 +105,7 @@ economy = "anchor: its storage ([economy] mass_storage_t1); its adjacency its an
 [units.t1_point_defense]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_point_defense"
 body = "not derived yet: held, its footprint"
-damage = "not derived yet: held, three times its earlier ([premiums] point_defense_holds_against_line_units prices it)"
+damage = "rule: the middle of what meets [point_defenses] t1_tank_seconds and commander_seconds, the design owner's (balance::point_defense_damage)"
 range = "rule: [model] point_defense_under_artillery, a fifth inside T1 artillery's"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
@@ -421,11 +421,11 @@ sensors = "not derived yet: held, its sensors' reach"
 economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple, the build power that drives its upgrade [economy] sensor_build_power_tier_multiple"
 
 [units.t2_point_defense]
-health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_point_defense"
+health = "rule: the middle of what a lone Medium Tank destroys in [kills] t1_medium_tank.t2_point_defense, the design owner's"
 body = "not derived yet: held, its footprint"
-damage = "not derived yet: the inspiration's volley as one shot"
-range = "rule: [model] point_defense_under_artillery, a fifth inside T2 artillery's"
-timing = "not derived yet: the inspiration's spread; its blast [splash] kept_ground, the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
+damage = "rule: the middle of what meets [point_defenses] t1_tank_seconds, the design owner's (balance::point_defense_damage)"
+range = "rule: [point_defenses] reach_over_t1, the design owner's (balance::point_defense_reach)"
+timing = "not derived yet: the inspiration's spread; its blast very small ([splash] very_small), the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.airfield]
@@ -732,11 +732,11 @@ sensors = "not derived yet: held, its sonar, by its role; its vision is its tier
 special = "rule: its decoys three times as often as the destroyer's, as its torpedoes do three times its damage a second ([price_list] decoy_share)"
 
 [units.t3_heavy_point_defense]
-health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_heavy_point_defense"
+health = "rule: the middle of what a lone Medium Tank destroys in [kills] t1_medium_tank.t3_heavy_point_defense, the design owner's"
 body = "not derived yet: held, its footprint"
-damage = "not derived yet: held, two and a half times its earlier ([premiums] point_defense_holds_against_line_units prices it)"
-range = "rule: [model] point_defense_under_artillery, a fifth inside the Mobile Heavy Artillery's"
-timing = "not derived yet: the inspiration's spread; its blast [splash] kept_ground, the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
+damage = "rule: the middle of what meets [point_defenses] commander_seconds, the design owner's (balance::point_defense_damage)"
+range = "rule: [point_defenses] reach_over_t1, the design owner's (balance::point_defense_reach)"
+timing = "not derived yet: the inspiration's spread; its blast very small ([splash] very_small), the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.t3_heavy_shield]

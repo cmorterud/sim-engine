@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use sim_engine::balance::{
-    anti_air_strength, break_even, break_even_forces, cost_at, defenses_against_line, derive_structure_closing_share, derive_torpedo_boat, derive_torpedo_bomber, domain_force, torpedo_launchers_against_line, duel, force_materiel,
-    mirrored, mirrored_on, point_defense_cost,
+    anti_air_strength, break_even, break_even_forces, cost_at, derive_structure_closing_share, derive_torpedo_boat, derive_torpedo_bomber, domain_force, torpedo_launchers_against_line, duel, force_materiel,
+    mirrored, mirrored_on, point_defense_cost, point_defense_damage, point_defense_reach, seconds_to_destroy,
     position_materiel_at, purpose_strength, siege_on, squadrons, Field, Ground, Side, Tactics,
     T1_TORPEDO_POSITION, T2_POSITION, T3_POSITION, TORPEDO_POSITION,
 };
@@ -392,21 +392,40 @@ fn counters_cost_what_the_duels_they_win_derive() {
     }
 }
 
-/// `[price_list] structure_closing_share` (2026-11-27): it re-solves to the share at which the list
-/// prices the T3 Heavy Point Defense at the most it can cost and still hold, and each point defense
-/// costs the list's price, or the most it can cost and still hold where that is less.
+/// `[point_defenses]` (the design owner's, 2026-12-03): each point defense costs, reaches and hits
+/// as its targets have it, and `[price_list] structure_closing_share` re-solves to the share at
+/// which the list prices the T2 one at its cost.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release only")]
-fn point_defenses_cost_their_reach_or_their_hold() {
+fn point_defenses_are_the_design_owners() {
     let base = BlueprintDb::standard();
     let targets: toml::Table = include_str!("../data/balance_targets.toml").parse().expect("valid targets");
     let written = number(&targets["price_list"]["structure_closing_share"]);
     let solved = derive_structure_closing_share(&base);
     assert!((solved / written - 1.0).abs() < 0.005, "structure_closing_share is {written}, solved {solved:.4}");
     for (tier, key) in [(1u8, "t1_point_defense"), (2, "t2_point_defense"), (3, "t3_heavy_point_defense")] {
-        let (cost, wanted) = (cost_at(base.get(base.id(key)), tier), point_defense_cost(&base, tier, key));
-        assert!((cost / wanted - 1.0).abs() < 0.005, "{key} costs {cost:.1}, its reach or its hold {wanted:.1}");
+        let unit = base.get(base.id(key));
+        let (cost, wanted) = (cost_at(unit, tier), point_defense_cost(&base, tier, key));
+        assert!((cost / wanted - 1.0).abs() < 0.005, "{key} costs {cost:.1}, its target {wanted:.1}");
+        let weapon = unit.weapon.expect("a gun");
+        assert_eq!(weapon.damage.to_num::<f64>(), point_defense_damage(&base, key), "{key} hits as its targets have it");
+        if tier > 1 {
+            assert_eq!(weapon.range.to_num::<f64>(), point_defense_reach(&base, key), "{key} reaches as its target has it");
+        }
     }
+    // The times themselves, at the commander's and the Medium Tank's health.
+    let seconds = |key: &str, target: &str| {
+        let weapon = base.get(base.id(key)).weapon.expect("a gun");
+        seconds_to_destroy(weapon.damage.to_num::<f64>(), weapon.reload_ticks, base.get(base.id(target)).health.to_num::<f64>())
+    };
+    let t1_tank = seconds("t1_point_defense", "t1_medium_tank");
+    assert!((1.75..2.0).contains(&t1_tank), "the T1 point defense destroys a Medium Tank in {t1_tank} s");
+    let t1_commander = seconds("t1_point_defense", "command_rig");
+    assert!((70.0..=80.0).contains(&t1_commander), "the T1 point defense destroys a commander in {t1_commander} s");
+    let t2_tank = seconds("t2_point_defense", "t1_medium_tank");
+    assert!((3.0..=3.5).contains(&t2_tank), "the T2 point defense destroys a Medium Tank in {t2_tank} s");
+    let heavy_commander = seconds("t3_heavy_point_defense", "command_rig");
+    assert!((44.0..=46.0).contains(&heavy_commander), "the Heavy Point Defense destroys a commander in {heavy_commander} s");
 }
 
 /// `[domains]`, cells met before any naval pass that must stay met: skipping the counter loses (a
@@ -558,19 +577,16 @@ fn static_anti_air_is_worth_more_for_its_cost_than_mobile() {
     }
 }
 
-/// `[premiums]`: three point defenses of each tier hold against half again their cost in the line
-/// unit of their tier attack-moving into them, and three torpedo launchers in the line ship; and
+/// `[premiums]`: three torpedo launchers of each tier hold against half again their cost in the line
+/// ship (the point defenses until 2026-12-03, now set by `[point_defenses]`); and
 /// the hovercraft, which crosses water, is weaker
 /// per materiel than the Heavy Tank on land.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release only")]
 fn point_defenses_are_worth_more_and_hovercraft_less_for_their_cost() {
     let db = db();
+    // The point defenses only measure their hold since 2026-12-03 ([point_defenses]).
     let times = number(&premiums("point_defense_holds_against_line_units"));
-    for tier in 1..=3 {
-        let siege = defenses_against_line(&db, tier, times);
-        assert!(!siege.broken, "three T{tier} point defenses fell to {times} times their cost in the line unit: {siege:?}");
-    }
     // The torpedo launchers, priced by the list at the navy base (2026-11-28), against their
     // tier's line ship.
     for tier in 1..=2 {

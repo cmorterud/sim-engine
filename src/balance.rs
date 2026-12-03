@@ -2221,47 +2221,65 @@ pub fn derive_counters_report() {
     }
 }
 
-/// The most a point defense can cost and still hold (`[premiums]`
-/// point_defense_holds_against_line_units): three of it against that many times their cost in
-/// their tier's line unit attack-moving into them, found within a fifth of `start`.
-pub fn point_defense_at_its_most(base: &BlueprintDb, tier: u8, key: &str, start: f64) -> (BlueprintDb, f64) {
-    let times = as_number(&premium("point_defense_holds_against_line_units"));
-    let from = scaled_to(base, base.id(key), tier, start);
-    let (db, _) = bisect_cost_at(&from, key, tier, true, |db| if defenses_against_line(db, tier, times).broken { 0.0 } else { 1.0 }, |held| held > 0.5);
-    let cost = cost_at(db.get(db.id(key)), tier);
-    (db, cost)
+fn point_defense_target(key: &str) -> toml::Value {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    table["point_defenses"][key].clone()
 }
 
-/// The T3 Heavy Point Defense at its most, from its cost.
-pub fn heavy_point_defense_at_its_most(base: &BlueprintDb) -> (BlueprintDb, f64) {
-    let now = cost_at(base.get(base.id("t3_heavy_point_defense")), 3);
-    point_defense_at_its_most(base, 3, "t3_heavy_point_defense", now)
-}
-
-/// A point defense's cost (2026-11-27): the list's price, or the most it can cost and still hold
-/// where that is less (the T1 one, whose damage the list prices above what the hold allows).
+/// A point defense's cost (`[point_defenses]`, the design owner's, 2026-12-03): so many Medium
+/// Tanks' materiel at its tier, the Heavy's so many times the T2 one's.
 pub fn point_defense_cost(base: &BlueprintDb, tier: u8, key: &str) -> f64 {
-    let times = as_number(&premium("point_defense_holds_against_line_units"));
-    let list = crate::price_list::price(base, key).expect("the list prices point defenses").list;
-    let at_list = Arc::new(scaled_to(base, base.id(key), tier, list));
-    if defenses_against_line(&at_list, tier, times).broken {
-        point_defense_at_its_most(base, tier, key, list).1
-    } else {
-        list
+    let tanks = |key: &str| as_number(&point_defense_target("cost_in_t1_tanks")[key]) * cost_at(base.get(base.id("t1_medium_tank")), tier);
+    match point_defense_target("cost_in_t1_tanks").get(key) {
+        Some(_) => tanks(key),
+        None => as_number(&point_defense_target("heavy_over_t2_cost")) * tanks("t2_point_defense"),
     }
 }
 
-/// `[price_list] structure_closing_share` (2026-11-27): the closing share at which the list
-/// prices the T3 Heavy Point Defense at the most it can cost and still hold.
+/// A point defense's reach (`[point_defenses] reach_over_t1`): the T1 one's times its multiple.
+pub fn point_defense_reach(base: &BlueprintDb, key: &str) -> f64 {
+    let t1 = base.get(base.id("t1_point_defense")).weapon.expect("the T1 point defense has a gun").range.to_num::<f64>();
+    (t1 * as_number(&point_defense_target("reach_over_t1")[key])).round()
+}
+
+/// The seconds a gun of `damage` a shot, at `reload_ticks`, takes to destroy `health`: its shots
+/// come one reload apart.
+pub fn seconds_to_destroy(damage: f64, reload_ticks: u32, health: f64) -> f64 {
+    ((health / damage).ceil() - 1.0).max(0.0) * f64::from(reload_ticks) / TICKS_PER_SECOND as f64
+}
+
+/// A point defense's damage a shot (`[point_defenses]`): the middle of the damage at which its
+/// gun, at its reload, destroys a Medium Tank and a commander with no upgrades in the times the
+/// design owner set for it, to a tenth.
+pub fn point_defense_damage(base: &BlueprintDb, key: &str) -> f64 {
+    let reload = base.get(base.id(key)).weapon.expect("a point defense has a gun").reload_ticks;
+    let health = |key: &str| base.get(base.id(key)).health.to_num::<f64>();
+    let bands: Vec<(f64, f64, f64)> = [("t1_tank_seconds", "t1_medium_tank"), ("commander_seconds", "command_rig")]
+        .iter()
+        .filter_map(|&(table, target)| {
+            point_defense_target(table).get(key).map(|band| {
+                let band: Vec<f64> = band.as_array().expect("a band").iter().map(as_number).collect();
+                (health(target), band[0], band[1])
+            })
+        })
+        .collect();
+    let meets = |damage: f64| bands.iter().all(|&(health, low, high)| (low..=high).contains(&seconds_to_destroy(damage, reload, health)));
+    let met: Vec<f64> = (1..=100_000).map(|tenths| f64::from(tenths) / 10.0).filter(|&damage| meets(damage)).collect();
+    let (low, high) = (met.first().expect("some damage meets the point defense's times"), met.last().expect("some damage"));
+    ((low + high) / 2.0 * 10.0).round() / 10.0
+}
+
+/// `[price_list] structure_closing_share` (since 2026-12-03): the closing share at which the list
+/// prices the T2 Point Defense at the design owner's cost.
 pub fn derive_structure_closing_share(base: &BlueprintDb) -> f64 {
-    let (_, most) = heavy_point_defense_at_its_most(base);
+    let wanted = point_defense_cost(base, 2, "t2_point_defense");
     // Past where its reach is more than the line closes in a time to kill, the list cannot price it.
-    let list = |closing: f64| crate::price_list::price_at_structure_closing(base, "t3_heavy_point_defense", closing).map_or(f64::INFINITY, |pricing| pricing.list);
+    let list = |closing: f64| crate::price_list::price_at_structure_closing(base, "t2_point_defense", closing).map_or(f64::INFINITY, |pricing| pricing.list);
     let (mut low, mut high) = (0.2, 0.95);
-    assert!(list(low) < most && list(high) > most, "the closing share is not between {low} and {high}");
+    assert!(list(low) < wanted && list(high) > wanted, "the closing share is not between {low} and {high}");
     while high - low > 1e-4 {
         let middle = (low + high) / 2.0;
-        if list(middle) < most {
+        if list(middle) < wanted {
             low = middle;
         } else {
             high = middle;
@@ -2274,8 +2292,6 @@ pub fn derive_structure_closing_share(base: &BlueprintDb) -> f64 {
 /// by it, against its cost, and its cost: the list's, or the most it can cost and still hold.
 pub fn derive_structures_report() {
     let base = BlueprintDb::standard();
-    let (_, most) = heavy_point_defense_at_its_most(&base);
-    println!("The T3 Heavy Point Defense at its most, still holding: {most:.1}");
     let closing = derive_structure_closing_share(&base);
     println!("structure_closing_share = {closing:.4} (the targets have {:.4})", as_number(&price_list_value("structure_closing_share")));
     for (tier, key) in [(1u8, "t1_point_defense"), (2, "t2_point_defense"), (3, "t3_heavy_point_defense")] {
@@ -2283,14 +2299,16 @@ pub fn derive_structures_report() {
         let cost = point_defense_cost(&base, tier, key);
         let db = scaled_to(&base, base.id(key), tier, cost);
         let unit = db.get(db.id(key));
+        let reach = if key == "t1_point_defense" { unit.weapon.expect("a gun").range.to_num::<f64>() } else { point_defense_reach(&base, key) };
         println!(
-            "  {key}: list {:.1}, cost {cost:.1}, from {:.1} ({:+.1}%): mass = {}, energy = {}, build_time = {}",
+            "  {key}: list {:.1}, cost {cost:.1}, from {:.1} ({:+.1}%): mass = {}, energy = {}, build_time = {}; damage {:.1}, reach {reach}",
             pricing.list,
             pricing.actual,
             (cost / pricing.actual - 1.0) * 100.0,
             unit.mass,
             unit.energy,
-            unit.build_time
+            unit.build_time,
+            point_defense_damage(&base, key)
         );
     }
 }
@@ -2566,12 +2584,14 @@ pub fn derive_domains_report() {
     {
         let times = as_number(&premium("point_defense_holds_against_line_units"));
         for tier in 1..=3u8 {
+            // Measured only since 2026-12-03, when the design owner's [point_defenses] targets
+            // replaced the hold rule for point defenses.
             let result = defenses_against_line(&db, tier, times);
             cells.push(Cell {
                 name: format!("Three T{tier} point defenses against {times} times their cost in the T{tier} line unit"),
-                target: "hold".to_string(),
+                target: "(measured)".to_string(),
                 measured: format!("{} after {:.0} s, the attackers losing {:.0}%", if result.broken { "broken" } else { "held" }, result.seconds, result.losses * 100.0),
-                met: Some(!result.broken),
+                met: None,
             });
         }
         for tier in 1..=2u8 {

@@ -312,8 +312,11 @@ seconds_max = 60
 # is most of what it has over the line: by that measure alone the T2 one is a third the Heavy
 # Tank's, yet holds against twice its cost of them. Raised by damage at T3, where health would
 # slow the sieges `[siege]` and `[domains]` time, and by both at T1, which no siege measures.
-# The torpedo launchers too (2026-11-28), against their tier's line ship closing on them.
+# The torpedo launchers too (2026-11-28), against their tier's line ship closing on them. The
+# point defenses only until 2026-12-03, when the design owner's [point_defenses] targets replaced
+# the rule for them; their hold is still measured, in the --balance-derive domains report.
 point_defense_holds_against_line_units = 1.5
+
 # Immobile: static anti-air's strength per cost against aircraft, √(anti-air damage a second ×
 # health) / cost, over the mobile anti-air of its tier's (T1 and T2; T3 has no mobile anti-air).
 # Measured by strength, since a mobile group is judged even and a position broken, which do not
@@ -327,6 +330,26 @@ static_anti_air = { t1_aa_turret = "t1_mobile_aa", t2_flak = "t2_mobile_flak", t
 # it pays for crossing water, as the inspiration's does, about three-quarters as strong for its
 # cost by the inspiration's ratios (0.71 against its line's 0.96). It was about even until today.
 hovercraft_over_heavy_tank_on_land = [0.65, 0.85]
+
+[point_defenses]
+# The design owner's targets (2026-12-03), which replace the hold rule above for point defenses:
+# - Cost: the T1 one roughly 5 Medium Tanks, the T2 one roughly 10, the Heavy roughly 4 T2 ones;
+#   each in materiel at its own tier, as balance::cost_at counts it.
+cost_in_t1_tanks = { t1_point_defense = 5, t2_point_defense = 10 }
+heavy_over_t2_cost = 4
+# - Reach: the T2 one roughly double the T1 one's, the Heavy nearly triple (2.92: 1,448).
+reach_over_t1 = { t2_point_defense = 2.0, t3_heavy_point_defense = 2.92 }
+# - Damage, by time to kill at its reload: the T1 one destroys a Medium Tank in just under 2 s
+#   and a commander with no upgrades in about 75 s, which its shots, in steps of its reload,
+#   cannot both meet exactly: just under 2 s read as 1.75 to 2, and 70 to 80 s, gives 68.7 a shot
+#   (1.8 s and 78.6 s). The T2 one destroys a
+#   Medium Tank in 3 to 3.5 s; the Heavy a commander, with no regeneration, in about 45 s. Each
+#   the middle of the damage that meets its count.
+t1_tank_seconds = { t1_point_defense = [1.75, 2.0], t2_point_defense = [3.0, 3.5] }
+commander_seconds = { t1_point_defense = [70, 80], t3_heavy_point_defense = [44, 46] }
+# - Health: a lone Medium Tank destroys a non-firing one in just under a minute (T1), about a
+#   minute and a half (T2) and about four and a half minutes (Heavy): its hit counts are in
+#   [kills] t1_medium_tank.
 
 [missiles]
 # Missile launchers do artillery's job, breaking positions from beyond their guns, but artillery
@@ -393,13 +416,13 @@ tank_sized = ["t3_siege_walker"]
 grenadier = { reach_over_spacing = 1.1, slightly = -1 }
 # Very small: a third of its target's radius, the line unit of its tier and domain, named here.
 very_small_over_target_radius = 0.333
-very_small = { t3_battleship = "t3_battleship", t2_destroyer = "t2_destroyer" }
-# Kept at today's blasts, each holding a target the design owner set (measured 2026-12-02): the T2
-# Point Defense holds at 40, breaks at 30; the Heavy holds at 20, breaks below; the fleet beats air
-# only with the Cruiser's anti-air burst (at none, -0.65, even at twice the damage). Flak keeps its
-# burst. The fleet beats hovercraft by kiting them instead (2026-12-03, +0.81 with no gun blasts),
-# so the Destroyer's is very small and the Cruiser's guns have none.
-kept_ground = { t2_point_defense = 40, t3_heavy_point_defense = 20 }
+very_small = { t3_battleship = "t3_battleship", t2_destroyer = "t2_destroyer", t2_point_defense = "t2_heavy_tank", t3_heavy_point_defense = "t3_heavy_walker" }
+# Kept at today's bursts, each holding a target the design owner set (measured 2026-12-02): the
+# fleet beats air only with the Cruiser's anti-air burst (at none, -0.65, even at twice the
+# damage); Flak keeps its burst. None kept on the ground since 2026-12-03: the fleet beats
+# hovercraft by kiting them (+0.81 with no gun blasts), and the point defenses' [point_defenses]
+# targets replaced the hold their blasts were kept for (the T2 one held at 40, the Heavy at 20).
+kept_ground = {}
 kept_anti_air = { t2_flak = 70, t2_mobile_flak = 80, t2_cruiser = 80 }
 # Everything else does not splash: T1 defenses, the Assault Hovercraft, the Frigate, the SAM and
 # every gun not named here. A strategic missile's rings are [inherited]'s; blasts on death and the
@@ -416,11 +439,11 @@ kept_anti_air = { t2_flak = 70, t2_mobile_flak = 80, t2_cruiser = 80 }
 t1_bomber = { t1_medium_tank = 2, t1_mobile_aa = 2 }
 t3_strategic_bomber = { t3_heavy_walker = 1, t3_siege_walker = 3, t3_mobile_artillery = 1, t2_artillery = 2, command_rig = 4 }
 tactical_missile_launcher = { field_rig = 2, command_rig = 2 }
-# The T2 Artillery Installation breaks a point defense of either of the first two tiers in two
-# shells, hitting for the middle of what does (2026-12-02, the plan for the last stats: today's
-# counts, 2,000 to 2,077). The T3 one destroys every T3 land unit in one, at the least that does
+# The T2 Artillery Installation breaks a T1 point defense in one shell and a T2 one in two,
+# hitting for the middle of what does: 1,755 to 2,715, 2,235 (2026-12-03, when the point defenses'
+# health came from the design owner's targets; until then two shells each, 2,077). The T3 one destroys every T3 land unit in one, at the least that does
 # (t3_artillery_kills_every_t3_land_unit; 11,500 to 11,010, the Siege Walker; 11,191 when the blasts were resized and the Siege Walker re-derived).
-t2_artillery = { t1_point_defense = 2, t2_point_defense = 2 }
+t2_artillery = { t1_point_defense = 1, t2_point_defense = 2 }
 # The T3 SAM: two missiles bring down a Gunship, and eight a Strategic Bomber (2026-11-25), which
 # [kill_times] times.
 t3_sam = { t2_gunship = 2, t3_strategic_bomber = 8, t3_spy_plane = 3 }
@@ -485,7 +508,9 @@ t1_medium_tank.land_factory_t1 = 134
 t1_medium_tank.mass_extractor = 14
 t1_medium_tank.power_generator = 20
 t1_medium_tank.mass_storage = 27
-t1_medium_tank.t1_point_defense = 130
+t1_medium_tank.t1_point_defense = 59
+t1_medium_tank.t2_point_defense = 91
+t1_medium_tank.t3_heavy_point_defense = 271
 t1_medium_tank.radar = 1
 t1_medium_tank.geothermal_plant = 60
 t1_medium_tank.air_factory = 134
@@ -506,7 +531,6 @@ t2_heavy_tank.land_factory_t2_support = 39
 t2_heavy_tank.air_factory_t2_support = 39
 t2_heavy_tank.power_generator_t2 = 25
 t2_heavy_tank.radar_t2 = 1
-t2_heavy_tank.t2_point_defense = 22
 t2_heavy_tank.airfield = 5
 t2_heavy_tank.t2_artillery = 69
 t2_heavy_tank.naval_factory_t2 = 156
@@ -527,7 +551,6 @@ t3_heavy_walker.power_generator_t3 = 128
 t3_heavy_walker.t3_artillery = 213
 t3_heavy_walker.naval_factory_t3 = 368
 t3_heavy_walker.naval_factory_t3_support = 227
-t3_heavy_walker.t3_heavy_point_defense = 92
 t3_heavy_walker.t3_heavy_shield = 517
 t3_artillery_kills_every_t3_land_unit = true
 t3_artillery_spread = [150, 200]
@@ -1194,12 +1217,12 @@ immobile = 1.5
 # A structure's reach (2026-11-27, the design owner's pick): priced as a unit's, past its tier's
 # line, at its own closing share, the same at every tier, since the line must close on it alone
 # under its fire. Solved (balance::derive_structure_closing_share): the share at which the list
-# prices the T3 Heavy Point Defense at the most it can cost and still hold ([premiums]
-# point_defense_holds_against_line_units), where the hold rule is tightest. The list prices the
-# point defenses by it; other armed structures keep their own rules. 0.535 until every gun turned
+# prices the T2 Point Defense at the design owner's cost ([point_defenses], since 2026-12-03; until
+# then the Heavy at the most it could cost and still hold). The list prices the torpedo launchers
+# by it, and checks the point defenses; other armed structures keep their own rules. 0.535 until every gun turned
 # by the turret rule, then 0.5306 until every direct-fire shell flew by the shell rule ([shells],
-# 2026-11-28).
-structure_closing_share = 0.5350
+# 2026-11-28), 0.5350 until the point defenses' targets (2026-12-03).
+structure_closing_share = 0.5403
 
 # Each dome's group (2026-11-27): a force in [domains.forces], less the dome itself, or a position
 # below. The Mobile Shield covers the standard T2 land army; the Escort Corvette the T2 fleet's
@@ -1278,7 +1301,9 @@ t2_mobile_flak = "ground anti-air: the list's price times what the Mobile Anti-A
 t3_mobile_artillery = "the T3 line's micro cell: the middle of the costs where it holds"
 t2_torpedo_bomber = "the duel it wins ([counters]): the least that needs twice the T2 fleet's cost, and the massed T3 fleet's, to break it"
 t2_torpedo_boat = "the duel it wins ([counters]): the most that keeps 0.70 against an equal cost of submarines"
-t1_point_defense = "the hold rule ([premiums]): the most it can cost and still hold, under the list's price"
+t1_point_defense = "the design owner's cost ([point_defenses] cost_in_t1_tanks)"
+t2_point_defense = "the design owner's cost ([point_defenses] cost_in_t1_tanks)"
+t3_heavy_point_defense = "the design owner's cost ([point_defenses] heavy_over_t2_cost); the list prices its reach far higher"
 # The commander is never built: its cost sets only its wreck and what destroying it is worth. Its
 # health is set by the snipe rules ([kills]), its gun by [commander] (2026-11-27).
 command_rig = "the design owner's cost: the commander is never built"

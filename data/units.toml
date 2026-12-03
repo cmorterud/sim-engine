@@ -206,26 +206,24 @@ vision = 385
 mass_storage = 500
 adjacency = "mass_storage"
 
-# It cannot move, so it is worth more for its cost than the tank it stands in for ([premiums],
-# 2026-11-25): health and damage three times their earlier, so that three hold against half again
-# their cost in Medium Tanks. Its reach sits a fifth inside T1 artillery's, which is 1.7 times the
+# The design owner's targets ([point_defenses], 2026-12-03): it costs about 5 Medium Tanks,
+# destroys one in just under 2 s and a commander in about 75 s, and a lone Medium Tank destroys it
+# in just under a minute. Its reach sits a fifth inside T1 artillery's, which is 1.7 times the
 # Medium Tank's ([ranges] defense window, 2026-11-26).
 [[unit]]
 id = "t1_point_defense"
 name = "Point Defense"
 class = "defense"
 tier = 1
-# Cost (2026-11-27): the most it can cost and still hold, three against half again their cost
-# in Medium Tanks ([premiums]), under the price list's 428, which prices its damage above what
-# the hold allows: 325 to 404, 413 once every gun turned by the turret rule, and 404 once every
-# shell flew by the shell rule (2026-11-28).
-mass = 311
-energy = 2485
-build_time = 311
-health = 3885
+# Cost 5 Medium Tanks' materiel, 404 to 200; health 3,885 to 1,755 (2026-12-03). Until then the
+# most it could cost and still hold three against half again their cost in Medium Tanks.
+mass = 154
+energy = 1230
+build_time = 154
+health = 1755
 footprint = 1
 vision = 385
-weapon = { range = 496, reload_ticks = 3, projectile_speed = 91, damage = 150, turn_rate = 516 }
+weapon = { range = 496, reload_ticks = 3, projectile_speed = 91, damage = "68.7", turn_rate = 516 }
 
 # A dome that stops enemy shells from outside, while those under it fire out freely
 # (GAME_SPECIFICATION.md §8.1). Tier 2. Upkeep is energy per second while the dome is up.
@@ -244,9 +242,9 @@ tier = 2
 # structure worth half again its cost ([price_list.shield_groups], 2026-11-27): 629 to 932, and
 # to 1,080 with the point defenses priced by their reach, to 1,044 once every gun turned by the
 # turret rule, and to 1,080 once every shell flew by the shell rule (2026-11-28).
-mass = 1031
-energy = 10313
-build_time = 1977
+mass = 558
+energy = 5579
+build_time = 1069
 health = 203
 footprint = 3
 vision = 480
@@ -1146,24 +1144,22 @@ upkeep = 141
 build_power = 20
 upgrades_to = "deep_scan_array"
 
-# Three shells of 70 a volley in the inspiration, one of 210 here. Its reach sits a fifth inside
-# T2 artillery's, three times the Heavy Tank's ([ranges] defense window, 2026-11-26).
+# The design owner's targets ([point_defenses], 2026-12-03): it costs about 10 Medium Tanks,
+# destroys one in 3 to 3.5 s, reaches about double the T1 one, and a lone Medium Tank destroys it
+# in about a minute and a half. Its blast very small ([splash]).
 [[unit]]
 id = "t2_point_defense"
 name = "Point Defense (T2)"
 class = "defense"
 tier = 2
-# Cost by the price list, its reach priced at a structure's closing share ([price_list]
-# structure_closing_share, 2026-11-27): 550 to 638, 617 (the most it could cost and still hold)
-# once every gun turned by the turret rule, and 638 once every shell flew by the shell rule
-# (2026-11-28).
-mass = 620
-energy = 4340
-build_time = 775
-health = 2212
+# Cost 10 Medium Tanks' materiel, 632 to 400; health 2,212 to 2,715 (2026-12-03).
+mass = 393
+energy = 2748
+build_time = 491
+health = 2715
 footprint = 1
 vision = 480
-weapon = { range = 1095, reload_ticks = 17, projectile_speed = 200, damage = 210, splash_radius = 40, turn_rate = 516, spread = 2 }
+weapon = { range = 992, reload_ticks = 17, projectile_speed = 181, damage = 175, splash_radius = 4, turn_rate = 516, spread = 2 }
 
 # Aircraft land on its four pads to refuel at 50 times the rate on the ground, and are repaired
 # for energy. A T2 aircraft takes two pads, and a T3 one all four.
@@ -1212,7 +1208,7 @@ build_time = 1600
 health = 7049
 footprint = 1
 vision = 480
-weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2077, splash_radius = 30, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
+weapon = { range = 2300, reload_ticks = 200, projectile_speed = "55.6", damage = 2235, splash_radius = 30, turn_rate = 9, artillery = true, min_range = 1000, spread = 50, energy_per_shot = 1000 }
 
 [[unit]]
 id = "t3_artillery"
@@ -2297,27 +2293,23 @@ weapon = { range = 814, reload_ticks = 8, projectile_speed = 30, damage = 126, t
 # destroyer's reach (2026-11-26).
 torpedo_defense = { range = 600, reload_ticks = 33 }
 
-# It cannot move, so it is worth more for its cost ([premiums], 2026-11-25): damage two and a half
-# times its earlier, so that three hold against half again their cost in Heavy Walkers. Health is
-# unchanged, so that artillery and ships, which outrange it, break it as fast as before.
+# The design owner's targets ([point_defenses], 2026-12-03): it costs about 4 T2 point defenses,
+# destroys a commander in about 45 s, reaches nearly triple the T1 one, and a lone Medium Tank
+# destroys it in about four and a half minutes. Its blast very small ([splash]).
 [[unit]]
 id = "t3_heavy_point_defense"
 name = "Heavy Point Defense"
 class = "defense"
 tier = 3
-# Cost by the price list, its reach priced at a structure's closing share, which this one sets:
-# the most it can cost and still hold ([price_list] structure_closing_share, 2026-11-27): 2,072
-# to 2,437, 2,357 once every gun turned by the turret rule, and 2,437 once every shell flew by
-# the shell rule (2026-11-28).
-mass = 2352
-energy = 20694
-build_time = 2352
-health = 6469
+# Cost 4 T2 point defenses, 2,437 to 1,600; health 6,469 to 8,115 (2026-12-03).
+mass = 1544
+energy = 13586
+build_time = 1544
+health = 8115
 footprint = 1
 vision = 580
-# A gatling cannon, about 626 damage a second. Its reach is the T3 defense window's: the Mobile
-# Heavy Artillery's divided by 1.2 (2026-11-26, reports/plans/2026-11-26-derived-stats.md).
-weapon = { range = 1313, reload_ticks = 7, projectile_speed = 240, damage = 438, splash_radius = 20, turn_rate = 516, spread = 4 }
+# A gatling cannon, about 399 damage a second.
+weapon = { range = 1448, reload_ticks = 7, projectile_speed = 265, damage = "279.3", splash_radius = 4, turn_rate = 516, spread = 4 }
 
 # The T3 dome: a little more regeneration a second than the T2 one, and far more health, so it
 # heals more slowly for its size, in about three minutes. One battleship, unassisted, wears it
@@ -2333,9 +2325,9 @@ tier = 3
 # structure worth half again its cost ([price_list.shield_groups], 2026-11-27): 3,667 to 3,104,
 # to 3,650 with the heavy point defenses priced by their reach, to 3,531 once every gun turned
 # by the turret rule, and to 3,650 once every shell flew by the shell rule (2026-11-28).
-mass = 3285
-energy = 54762
-build_time = 4978
+mass = 1808
+energy = 30135
+build_time = 2739
 health = 517
 footprint = 3
 vision = 580
