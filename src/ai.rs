@@ -2479,6 +2479,12 @@ impl AiBrain {
             let on_land = forces.commander.and_then(|id| world.unit_position(id)).is_some_and(|at| world.terrain.height_at(at.xy()) >= world.terrain.water_level());
             if on_land {
                 commands.push(SimCommand::Stop { units: forces.commander.into_iter().collect() });
+            } else if let Some(commander) = forces.commander {
+                // Caught on the lake bed by a wave sent before sudden death, it goes back to land
+                // at home to hold there. Left with its old order, on Twin Passes seed 2
+                // (2026-12-03) both commanders stopped on the lake bed in each other's way, where
+                // neither can fire, and the other never got a new goal there, for 70 minutes.
+                commands.push(SimCommand::Move { units: vec![commander], goal: self.home });
             }
         }
         if sudden_death && !holds && (nothing_left || commander_idle) && !commander_attacking && !commander_enhancing(world, forces) {
@@ -2549,7 +2555,8 @@ impl AiBrain {
             let enemy_commander = self.enemy_commander(world);
             let goal = enemy_commander.and_then(|id| world.unit_position(id)).map_or(self.enemy_home, |at| at.xy());
             let mut everyone = movers.clone();
-            if !commander_enhancing(world, forces) && world.terrain.height_at(goal) >= world.terrain.water_level() {
+            // The holding commander stays put: sending it with the wave undid the hold above.
+            if !holds && !commander_enhancing(world, forces) && world.terrain.height_at(goal) >= world.terrain.water_level() {
                 everyone.extend(forces.commander);
             }
             commands.push(SimCommand::AttackMove { units: everyone, goal });

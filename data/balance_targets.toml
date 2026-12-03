@@ -1154,8 +1154,9 @@ tier_efficiency = [1.0, 1.0, 1.0, 1.0]
 # strike aircraft do less against the T2 army, and the T3 ones are priced to match.
 # Compact passes re-derive the T1 air base from the escort matchup and the T3 air base from
 # the T2 and T3 battle lines.
-# With the design owner's splash sizes and point defenses (2026-12-03), air_t3 0.760 to 0.726.
-domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.288, air_t2 = 0.904, air_t3 = 0.726 }
+# With the design owner's splash sizes and point defenses (2026-12-03), air_t3 0.760 to 0.726;
+# with the Mobile Heavy Artillery's blast 40 and cost 480 (2026-12-03), back to 0.751.
+domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.288, air_t2 = 0.904, air_t3 = 0.751 }
 # Reach past the line's: x = c (r / r_line - 1), price x h / (1 - x h), h about 1 for shells and
 # 0 for missiles. Short of it: -c (1 - r / r_line) (v_line / v). Speed: speed_share (1 - v_line / v).
 speed_share = 0.3

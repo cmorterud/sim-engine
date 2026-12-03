@@ -862,9 +862,9 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 803 to 840.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 537
-energy = 61156
-build_time = 5129
+mass = 519
+energy = 59088
+build_time = 4956
 # T3 aircraft are tough and fast enough that T1 anti-air barely scratches them and flak mostly
 # misses them; it takes T3 anti-air, cruisers, or massed flak.
 health = 3520
@@ -895,9 +895,9 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 1,157 to 1,209.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 920
-energy = 94554
-build_time = 6304
+mass = 890
+energy = 91468
+build_time = 6098
 # A little over four Gunships': four volleys of the cruiser's anti-air, and eight SAM missiles,
 # about 11 seconds of one SAM ([volleys], [kill_times], 2026-11-25).
 health = 6400
@@ -926,9 +926,9 @@ tier = 3
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 690 to 721.
 # Its gun at the middle of [kill_times] heavy_gunship_commander_on_land (2026-11-28): 126 shots, 144 to 143.4; 720.6 to 719.3.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 688
-energy = 29784
-build_time = 3318
+mass = 665
+energy = 28769
+build_time = 3205
 health = 9600
 speed = 20
 radius = 16
@@ -2405,9 +2405,9 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 2,002 to 2,027.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 1702
-energy = 63822
-build_time = 6381
+mass = 1682
+energy = 63078
+build_time = 6307
 # The T2 Flak Cannon destroys it in about 55 seconds, through its shield and the shield's
 # regeneration ([kill_times], the design owner's number, 2026-11-27): 4,500 to 9,800.
 health = 9800
