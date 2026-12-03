@@ -98,7 +98,7 @@ pub enum Shape {
     /// A trimaran: a slim hull between two outriggers, joined by a team-colored cross deck under
     /// a tall emitter mast.
     EscortCorvette,
-    /// The land factory at tier 2: a side hall with two stacks.
+    /// The tier 2 land factory: a rail-mounted bridge crane between twin stacks.
     FactoryT2,
     /// The land factory at tier 3: twin side gantries around an open assembly lane.
     FactoryT3,
@@ -1862,8 +1862,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 [Vec3::new(-0.22, -0.01, 0.06), Vec3::new(0.22, -0.01, 0.06), Vec3::new(0.22, 0.03, 0.06), Vec3::new(-0.22, 0.03, 0.06)],
             );
         }
-        // An open-air assembly bay: a floor open at both ends, east and west, between long walls,
-        // under a gantry crane, so that what it builds can be seen and drives out either end.
+        // A starter workshop with a single jib crane at the side of its open yard.
         Shape::Factory => {
             mesh.factory_floor();
 
@@ -1874,16 +1873,18 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.paint(Material::Trim);
                 mesh.block([-0.44, y, -0.14], [0.44, y + 0.14, -0.1]);
             }
-            // A gantry crane across the bay, with its hoist over the middle.
+            // The counterweight sits over the service wall. Its short jib reaches in from one side.
             mesh.paint(Material::Metal);
-            for y in [-0.47_f32, 0.39] {
-                mesh.block([-0.04, y, -0.1], [0.04, y + 0.08, 0.3]);
-            }
-            mesh.block([-0.05, -0.47, 0.26], [0.05, 0.47, 0.34]);
+            mesh.frustum([0.14, 0.425], [-0.1, 0.18], [0.077, 0.055], 8);
+            mesh.beam([0.14, 0.425, 0.08], [0.02, 0.15, 0.26], 0.023, 0.022);
             mesh.paint(Material::Trim);
-            mesh.block([-0.07, -0.08, 0.14], [0.07, 0.08, 0.26]);
+            mesh.beam([0.16, 0.46, 0.20], [-0.025, 0.055, 0.28], 0.047, 0.045);
+            mesh.paint(Material::Hull);
+            mesh.bevel([0.065, 0.35, 0.12], [0.22, 0.495, 0.28], 0.027);
+            mesh.paint(Material::Metal);
+            mesh.block([-0.049, 0.041, 0.075], [0.005, 0.09, 0.26]);
             mesh.paint(Material::Glow);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([-0.025, -0.025, 0.09], [0.025, 0.025, 0.14]));
+            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([-0.049, 0.041, 0.045], [0.005, 0.09, 0.075]));
             // A smokestack at the west end of the north wall.
             mesh.paint(Material::Metal);
             mesh.frustum([-0.36, 0.43], [-0.1, 0.42], [0.05, 0.04], 6);
@@ -3083,27 +3084,27 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.frustum([0.0, -0.133], [0.28, 0.42], [0.13, 0.13], 12);
             mesh.frustum([0.0, -0.133], [0.42, 0.5], [0.1, 0.04], 12);
         }
-        // The T2 bay: higher buttressed walls with windows, two cranes, and two stacks.
+        // One traveling bridge on two rails, parked toward the west end of the bay.
         Shape::FactoryT2 => {
             mesh.factory_floor();
-
             mesh.bay_walls_t2();
-            // Two gantry cranes, with their hoists.
-            for x in [-0.2_f32, 0.2] {
+            for y in [-0.39_f32, 0.39] {
                 mesh.paint(Material::Metal);
-                for y in [-0.47_f32, 0.39] {
-                    mesh.block([x - 0.035, y, 0.05], [x + 0.035, y + 0.08, 0.34]);
-                }
-                mesh.block([x - 0.045, -0.47, 0.3], [x + 0.045, 0.47, 0.38]);
+                mesh.block([-0.43, y - 0.032, 0.05], [0.43, y + 0.032, 0.10]);
                 mesh.paint(Material::Trim);
-                mesh.block([x - 0.06, -0.07, 0.2], [x + 0.06, 0.07, 0.3]);
+                mesh.bevel([-0.33, y - 0.059, 0.10], [-0.07, y + 0.059, 0.22], 0.032);
+                mesh.paint(Material::Hull);
+                mesh.beam([-0.29, y, 0.20], [-0.22, y, 0.37], 0.038, 0.035);
+                mesh.beam([-0.11, y, 0.20], [-0.18, y, 0.37], 0.038, 0.035);
             }
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.27, -0.46, 0.35], [-0.13, 0.46, 0.47], 0.027);
+            mesh.paint(Material::Metal);
+            mesh.block([-0.23, -0.43, 0.31], [-0.17, 0.43, 0.35]);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.30, 0.065, 0.21], [-0.10, 0.24, 0.34], 0.028);
             mesh.paint(Material::Glow);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
-                for x in [-0.2_f32, 0.2] {
-                    mesh.block([x - 0.02, -0.02, 0.15], [x + 0.02, 0.02, 0.2]);
-                }
-            });
+            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([-0.23, 0.12, 0.16], [-0.17, 0.18, 0.21]));
             // Two smokestacks on the north wall.
             mesh.paint(Material::Metal);
             for x in [-0.38_f32, 0.38] {
