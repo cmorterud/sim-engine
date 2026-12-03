@@ -298,7 +298,9 @@ micro_gain = [0.10, 0.25]
 # weak to hold the field (2026-11-21). Pricing T3 artillery by a field duel alone, before, cut its
 # reach below the T2 point defense's.
 outrange_defense_min = 0.15
-seconds_max = 60
+# By tier, T1 to T3 (T1 has no dome to break): 120 s at T3 since 2026-12-03, the design owner's
+# pick, once the point defenses' targets made the T3 position cheaper and tougher (114 s then).
+seconds_max = [60, 60, 120]
 
 [premiums]
 # A unit pays in strength per cost for what it can do that its counterpart cannot, and is made up

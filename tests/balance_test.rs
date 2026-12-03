@@ -129,7 +129,9 @@ fn t3_artillery_outranges_t3_point_defense_and_breaks_a_shielded_position() {
     assert!(edge >= 1.15, "the artillery reaches only {edge:.2} times as far as the heavy point defense");
     let count = (position_materiel(&db, T3_POSITION) / db.get(db.id("t3_mobile_artillery")).mass.to_num::<f64>()).round() as u32;
     let result = siege(&db, db.id("t3_mobile_artillery"), count, T3_POSITION);
-    assert!(result.broken && result.seconds <= 60.0, "{count} artillery broke the position: {}, in {:.0} s", result.broken, result.seconds);
+    let targets: toml::Table = include_str!("../data/balance_targets.toml").parse().expect("valid targets");
+    let most = number(&targets["siege"]["seconds_max"][2]);
+    assert!(result.broken && result.seconds <= most, "{count} artillery broke the position: {}, in {:.0} s, over {most} s", result.broken, result.seconds);
     assert!(result.losses < 0.01, "and lost {:.0}%", result.losses * 100.0);
 }
 
