@@ -1875,7 +1875,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             }
             // The counterweight sits over the service wall. Its short jib reaches in from one side.
             mesh.paint(Material::Metal);
-            mesh.frustum([0.14, 0.425], [-0.1, 0.18], [0.077, 0.055], 8);
+            mesh.frustum([0.14, 0.415], [-0.1, 0.18], [0.077, 0.055], 8);
             mesh.beam([0.14, 0.425, 0.08], [0.02, 0.15, 0.26], 0.023, 0.022);
             mesh.paint(Material::Trim);
             mesh.beam([0.16, 0.46, 0.20], [-0.025, 0.055, 0.28], 0.047, 0.045);
