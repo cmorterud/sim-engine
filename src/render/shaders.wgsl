@@ -548,7 +548,7 @@ struct ScarOutput {
     @builtin(position) clip: vec4<f32>,
     // Across the scar, from -1 to 1 either way.
     @location(0) across: vec2<f32>,
-    // A crater (1) or a scorch mark (0), how strongly it shows, and a number that varies its shape.
+    // Mark kind (factory yard -1, scorch 0, crater 1, tracks 2, wake 3, slick 4), strength and variation.
     @location(1) @interpolate(flat) look: vec3<f32>,
     @location(2) fog_coordinates: vec2<f32>,
     // Where it is on the map.
@@ -587,6 +587,21 @@ fn vs_scar(
 @fragment
 fn fs_scar(input: ScarOutput) -> @location(0) vec4<f32> {
     let sight = 0.18 + 0.82 * textureSample(fog_texture, fog_sampler, input.fog_coordinates).r;
+    if (input.look.x < -0.5) {
+        // In half-slab widths, the concrete edge is at 1. The two open ramps face east and west.
+        let p = abs(input.across) * vec2<f32>(2.0, 1.4);
+        let grain = value_noise(input.world * 0.22);
+        let rough = (value_noise(input.world * 0.085) - 0.5) * 0.13;
+        let contact = 1.0 - smoothstep(1.0, 1.18, max(p.x, p.y) + rough);
+        let shoulder = 1.0 - smoothstep(1.05, 1.34, max(p.x, p.y) + rough);
+        let lane = (1.0 - smoothstep(0.44, 0.68, p.y + rough))
+                 * (1.0 - smoothstep(1.29, 1.91, p.x + rough));
+        let wheel = (1.0 - smoothstep(0.045, 0.12, abs(p.y - 0.28) + rough * 0.3)) * lane;
+        let soil = mix(climate.dirt.rgb, climate.dirt_damp.rgb, 0.3 + 0.5 * wheel);
+        let weight = max(shoulder * 0.66, lane * 0.78) * input.look.y;
+        let dry = 1.0 - smoothstep(-4.0, 0.0, shore_distance(input.world));
+        return vec4<f32>(soil * (0.86 + 0.18 * grain - 0.37 * contact - 0.30 * wheel) * sight, weight * dry);
+    }
     // Wakes and slicks, the fourth and fifth kinds, are drawn over the water instead, by fs_wake.
     if (input.look.x > 2.5) {
         discard;

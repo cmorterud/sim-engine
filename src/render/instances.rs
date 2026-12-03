@@ -1664,6 +1664,13 @@ pub fn build_unit_instances(
                             )
                         },
                     );
+                    // The soil around a land factory follows the map, outside its level slab.
+                    // Portraits have no map ground. Both exits use the factory's fixed east-west axis.
+                    if slab.is_some() && matches!(shape, Shape::Factory | Shape::FactoryT2 | Shape::FactoryT3 | Shape::FactoryT2Support | Shape::FactoryT3Support) {
+                        let width = footprint * APRON_WIDTH;
+                        let yard = [-1.0, 0.3 + 0.7 * built, 0.0];
+                        out.push(Shape::Scar, instance([center[0], center[1], ground], [2.0 * width, 1.4 * width, 1.0], NORTH, yard, NO_ICON, eye));
+                    }
                     let thick = (top - bottom) as f32;
                     out.push(
                         Shape::Apron,
@@ -3042,6 +3049,32 @@ mod tests {
         let bottom = generator.model_matrix[3][2] - generator.model_matrix[2][2] * 0.5;
         // The middle it is given is half its footprint above the ground, as before it shrank.
         assert!((bottom + footprint * 0.5).abs() < 1e-3, "and stands on the ground: {bottom}");
+    }
+
+    #[test]
+    fn rollout_lanes_belong_to_land_factories_on_the_map() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let mut motion = Motion::new();
+        let mut out = InstanceBatches::default();
+        let mut factory = UnitView { blueprint: db.id("land_factory_t3").0, is_structure: true, ..unit(1, 0) };
+        let air = UnitView { id: SimId(2), blueprint: db.id("air_factory_t2").0, ..factory };
+        let draw = |factory, motion: &mut Motion, out: &mut InstanceBatches| {
+            out.clear();
+            build_unit_instances(&[], &[factory, air], 1.0, [0.0; 3], &[], &looks, &[], &Palette::default(), motion, out);
+        };
+        draw(factory, &mut motion, &mut out);
+        assert!(out.shape(Shape::Scar).is_empty(), "the portrait has no surrounding map terrain");
+        motion.set_ground(crate::render::camera::HeightField::new(5, vec![0; 25], 20.0, 1.0));
+        factory.built_permille = 0;
+        draw(factory, &mut motion, &mut out);
+        let [site] = out.shape(Shape::Scar) else { panic!("only the land factory has rollout lanes") };
+        let initial = site.color[1];
+        factory.built_permille = 1000;
+        draw(factory, &mut motion, &mut out);
+        let [yard] = out.shape(Shape::Scar) else { panic!("one factory yard") };
+        assert!(yard.model_matrix[0][0] > yard.model_matrix[1][1], "exits are on the east-west axis");
+        assert!(yard.color[1] > initial, "traffic wear strengthens as the yard is completed");
     }
 
     /// On a slope a structure stands level at the highest ground under it, on a foundation that
