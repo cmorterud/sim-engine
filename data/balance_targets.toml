@@ -442,13 +442,13 @@ t1_medium_tank.t1_engineer = 5
 # transports' health is. From the Medium Tank: a frigate's gun breaks one in 4 shots, and a
 # surfaced attack submarine in 11. From the commander ([kill_times]
 # destroyer_guns_commander_on_land): a destroyer's guns sink a cruiser in 11 shots and an escort
-# corvette, through its dome, in 13. The torpedo launchers and the line ships they answer: a T1 launcher's volley
+# corvette, through its dome, in 24 (13 before its dome grew to 8,738 for the Torpedo Bombers, 2026-12-03). The torpedo launchers and the line ships they answer: a T1 launcher's volley
 # sinks a frigate in 7, a T2 launcher's torpedo a destroyer in 49; a frigate's gun breaks a T1
 # launcher in 26 shells, a destroyer's a T2 launcher in 27 (their counts since 2026-11-24).
 t1_torpedo_launcher = { t1_frigate = 7 }
 t2_torpedo_launcher = { t2_destroyer = 49 }
 t1_frigate = { t1_torpedo_launcher = 26, t1_medium_tank = 4, t1_attack_sub = 11 }
-t2_destroyer = { t2_torpedo_launcher = 27, t2_cruiser = 11, t2_escort_corvette = 13 }
+t2_destroyer = { t2_torpedo_launcher = 27, t2_cruiser = 11, t2_escort_corvette = 24 }
 # The air's sizes and the land's (2026-11-28, the design owner's targets, Pass 4), the same way.
 # Aircraft from the anti-air already set: a Mobile Anti-Air brings an Air Scout down in 2 shots,
 # an Interceptor a Fighter-Bomber in 35 (which downs an Interceptor in about 2 seconds), and a SAM

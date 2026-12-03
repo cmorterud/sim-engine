@@ -1835,9 +1835,9 @@ tier = 2
 # Its group at the navy base with every sensor over it (2026-11-27): 882 to 880.
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # Its hull by hit count (2026-11-28, [kills] t2_destroyer): a destroyer sinks it through its dome in 13, 1,500 to 1,488; 931 to 946 with the fleet it covers repriced.
-mass = 913
-energy = 9131
-build_time = 3915
+mass = 1334
+energy = 13343
+build_time = 5721
 health = 1488
 speed = "10.4"
 turn_rate = 55
