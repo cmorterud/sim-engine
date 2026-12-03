@@ -1093,7 +1093,7 @@ pub fn unit_look(key: &str) -> UnitLook {
             ..look(Shape::Engineer, Some([0.95, 0.32, 0.22]), 1.0)
         },
         "t3_heavy_walker" => UnitLook {
-            base: Some(Shape::BotLegs),
+            base: Some(Shape::HeavyWalkerLegs),
             ..look(Shape::HeavyWalker, Some([0.58, 0.46, 0.36]), 1.0)
         },
         "t3_siege_walker" => UnitLook {
