@@ -393,12 +393,13 @@ tank_sized = ["t3_siege_walker"]
 grenadier = { reach_over_spacing = 1.1, slightly = -1 }
 # Very small: a third of its target's radius, the line unit of its tier and domain, named here.
 very_small_over_target_radius = 0.333
-very_small = { t3_battleship = "t3_battleship" }
+very_small = { t3_battleship = "t3_battleship", t2_destroyer = "t2_destroyer" }
 # Kept at today's blasts, each holding a target the design owner set (measured 2026-12-02): the T2
-# Point Defense holds at 40, breaks at 30; the Heavy holds at 20, breaks below; the T2 fleet beats
-# hovercraft only with the Destroyer's 20 and the Cruiser's guns' 40, and air only with the
-# Cruiser's anti-air burst (at none, -0.65, even at twice the damage). Flak keeps its burst.
-kept_ground = { t2_point_defense = 40, t3_heavy_point_defense = 20, t2_destroyer = 20, t2_cruiser = 40 }
+# Point Defense holds at 40, breaks at 30; the Heavy holds at 20, breaks below; the fleet beats air
+# only with the Cruiser's anti-air burst (at none, -0.65, even at twice the damage). Flak keeps its
+# burst. The fleet beats hovercraft by kiting them instead (2026-12-03, +0.81 with no gun blasts),
+# so the Destroyer's is very small and the Cruiser's guns have none.
+kept_ground = { t2_point_defense = 40, t3_heavy_point_defense = 20 }
 kept_anti_air = { t2_flak = 70, t2_mobile_flak = 80, t2_cruiser = 80 }
 # Everything else does not splash: T1 defenses, the Assault Hovercraft, the Frigate, the SAM and
 # every gun not named here. A strategic missile's rings are [inherited]'s; blasts on death and the

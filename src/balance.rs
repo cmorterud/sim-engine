@@ -80,7 +80,13 @@ pub enum Tactics {
     Micro,
     /// No orders: it stays where it is and fights what comes, as a commander caught in its base.
     Hold,
+    /// What a player does with faster units that outrange the enemy: attack-move, and back
+    /// away from any enemy inside `KITE_SHARE` of its reach, firing on the way.
+    Kite,
 }
+
+/// How close a kiting unit (`Tactics::Kite`) lets the nearest enemy come, as a share of its reach.
+const KITE_SHARE: f64 = 0.8;
 
 /// How far off the straight line a micro unit weaves as it closes, as the tangent of the angle.
 /// None: weaving every second at 14 to 35 degrees slowed the approach more than it dodged
@@ -151,6 +157,9 @@ fn duel_in(db: &Arc<BlueprintDb>, field: Field, blue: &[Side], red: &[Side], hea
                     if side.tactics == Tactics::Micro {
                         micro(&world, ids, enemies, home, &mut orders);
                     }
+                    if side.tactics == Tactics::Kite {
+                        kite(&world, side, ids, enemies, &mut orders);
+                    }
                     reengage_aircraft(&world, ids, enemies, &mut orders);
                 }
             }
@@ -195,6 +204,50 @@ fn reengage_aircraft(world: &SimWorld, ids: &[SimId], enemies: &[SimId], orders:
     let x = positions.iter().map(|at| at.x.to_num::<i32>()).sum::<i32>() / count;
     let y = positions.iter().map(|at| at.y.to_num::<i32>()).sum::<i32>() / count;
     orders.push(SimCommand::AttackMove { units: idle, goal: Vec2Fp::new(fp_int(x), fp_int(y)) });
+}
+
+/// This second's orders for a kiting side (`Tactics::Kite`): each unit with an enemy inside
+/// `KITE_SHARE` of its reach steps back from the nearest, along the map's edge when it is there,
+/// and the rest attack-move on the enemy's middle.
+fn kite(world: &SimWorld, side: &Side, ids: &[SimId], enemies: &[SimId], orders: &mut Vec<SimCommand>) {
+    let positions: Vec<(f64, f64)> = enemies.iter().filter_map(|&id| world.unit_position(id)).map(|at| (at.x.to_num::<f64>(), at.y.to_num::<f64>())).collect();
+    if positions.is_empty() {
+        return;
+    }
+    let unit = world.blueprints.get(side.unit);
+    let reach = unit.weapon.iter().chain(unit.extra_weapons.iter()).filter(|weapon| matches!(weapon.targets, crate::sim::blueprints::Targets::Ground | crate::sim::blueprints::Targets::Both)).map(|weapon| weapon.range.to_num::<f64>()).fold(0.0, f64::max);
+    let keep = reach * KITE_SHARE;
+    let count = positions.len() as f64;
+    let middle = (positions.iter().map(|at| at.0).sum::<f64>() / count, positions.iter().map(|at| at.1).sum::<f64>() / count);
+    let (low, high) = (200.0, f64::from(MAP_UNITS) - 200.0);
+    let inside = |x: f64, y: f64| (low..=high).contains(&x) && (low..=high).contains(&y);
+    let mut advancing = Vec::new();
+    for &id in ids {
+        let Some(at) = world.unit_position(id).map(|at| (at.x.to_num::<f64>(), at.y.to_num::<f64>())) else { continue };
+        let nearest = positions.iter().copied().min_by(|a, b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1))).expect("an enemy");
+        let distance = (nearest.0 - at.0).hypot(nearest.1 - at.1).max(1.0);
+        if distance >= keep {
+            advancing.push(id);
+            continue;
+        }
+        let away = ((at.0 - nearest.0) / distance, (at.1 - nearest.1) / distance);
+        let step = 400.0;
+        let choices = [away, (-away.1, away.0), (away.1, -away.0)];
+        let goal = choices
+            .iter()
+            .map(|dir| (at.0 + dir.0 * step, at.1 + dir.1 * step))
+            .filter(|&(x, y)| inside(x, y))
+            .max_by(|a, b| (a.0 - nearest.0).hypot(a.1 - nearest.1).total_cmp(&(b.0 - nearest.0).hypot(b.1 - nearest.1)))
+            .unwrap_or((at.0.clamp(low, high), at.1.clamp(low, high)));
+        orders.push(SimCommand::Move { units: vec![id], goal: Vec2Fp::new(Fp::from_num(goal.0), Fp::from_num(goal.1)) });
+    }
+    let idle: Vec<SimId> = advancing
+        .into_iter()
+        .filter(|&id| world.unit_entity(id).is_some_and(|entity| world.ecs.get::<&crate::sim::components::Order>(entity).is_ok_and(|order| order.kind != crate::sim::components::OrderKind::AttackMove)))
+        .collect();
+    if !idle.is_empty() {
+        orders.push(SimCommand::AttackMove { units: idle, goal: Vec2Fp::new(Fp::from_num(middle.0), Fp::from_num(middle.1)) });
+    }
 }
 
 /// This second's orders for a micro side (`Tactics::Micro`).
@@ -2436,7 +2489,21 @@ pub fn derive_domains_report() {
     score_cell(&mut cells, "Submarines against a T2 fleet with no anti-submarine weapon", water(2), "t1_submarines", 24.0, "t2_fleet_without_anti_submarine", Some(number("submarines_beat_fleet_without_anti_submarine")), None);
     score_cell(&mut cells, "Destroyers alone against an equal cost of submarines", water(2), "t2_destroyers", 4.0, "t1_submarines", None, Some(-number("submarines_beat_destroyers")));
     score_cell(&mut cells, "Torpedo Boats against an equal cost of submarines", water(2), "t2_torpedo_boats", 4.0, "t1_submarines", Some(number("torpedo_boats_beat_submarines")), None);
-    score_cell(&mut cells, "T2 fleet against an equal cost of hovercraft, on water", water(2), "t2_fleet", 2.0, "t2_hovercraft", Some(-number("hovercraft_loses_to_fleet")), None);
+    // The fleet kites the hovercraft (the design owner, 2026-12-03): its ships are faster and
+    // outrange it, so a player backs off firing rather than letting it close.
+    {
+        let fleet: Vec<Side> = force("t2_fleet", squadron_cost("t2_fleet", 2) * 2.0, 2).into_iter().map(|side| Side { tactics: Tactics::Kite, ..side }).collect();
+        let materiel = force_materiel(&db, &fleet, 2);
+        let hover = force("t2_hovercraft", materiel, 2);
+        let result = mirrored_on(&db, water(2), &fleet, &hover, 1.0);
+        let low = -number("hovercraft_loses_to_fleet");
+        cells.push(Cell {
+            name: "T2 fleet, kiting, against an equal cost of hovercraft, on water".to_string(),
+            target: format!("at least {low:+.2}"),
+            measured: format!("{:+.2} in {:.0} s{} ({:.0} materiel against {:.2} times it)", result.score, result.seconds, if result.finished { "" } else { ", unfinished" }, materiel, force_materiel(&db, &hover, 2) / materiel),
+            met: Some(result.score >= low),
+        });
+    }
     score_cell(&mut cells, "T1 fleet against an equal cost of the T1 air force, over water", water(1), "t1_fleet", 4.0, "t1_air_force", None, None);
     score_cell(&mut cells, "Frigates against an equal cost of T1 bombers, over water", water(1), "t1_frigates", 12.0, "t1_bombers", None, None);
     // Air against the standard T2 army, even by the escort rule ([air] escort_forces).

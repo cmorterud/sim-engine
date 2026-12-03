@@ -1463,9 +1463,9 @@ sonar = 720
 # 10 seconds (once a second from 2026-11-24 to 2026-11-25, when destroyers were to beat submarines).
 torpedo_defense = { range = 600, reload_ticks = 100 }
 movement = "naval"
-weapon = { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 20, turn_rate = 547, spread = 7 }
+weapon = { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 7, turn_rate = 547, spread = 7 }
 extra_weapons = [
-    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 20, turn_rate = 547, spread = 7 },
+    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 7, turn_rate = 547, spread = 7 },
     # Its anti-air reaches 1.2 times its tier's static anti-air, the Flak Cannon's 1,000
     # ([model] ship_anti_air_over_static).
     { range = 1200, reload_ticks = 14, projectile_speed = 90, damage = "15.5", targets = "air", turn_rate = 180 },
@@ -1516,7 +1516,7 @@ weapon = { kind = "tactical_missile", automatic = true, artillery = true, min_ra
 extra_weapons = [
     # Its gun reaches its tier's navy line, the destroyer's 1,255 ([model] support_gun_at_line;
     # 1,200 until 2026-11-27).
-    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = "213.7", splash_radius = 40, turn_rate = 529, spread = 10 },
+    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = "213.7", turn_rate = 529, spread = 10 },
     # The fleet's anti-air missiles, which steer themselves: eight a volley over its first
     # second, a volley every two, set by how many volleys each aircraft takes ([volleys] in
     # data/balance_targets.toml, 2026-11-25): one for every T1 aircraft, the Torpedo Bomber and
