@@ -2039,6 +2039,8 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 let x = side * 0.36;
                 mesh.paint(Material::Hull);
                 mesh.bevel([x - 0.095, -0.36, -0.47], [x + 0.095, 0.36, -0.25], 0.058);
+                mesh.paint(Material::Trim);
+                mesh.bevel([x - 0.065, -0.27, -0.26], [x + 0.065, -0.05, -0.23], 0.018);
             }
             mesh.paint(Material::Metal);
             mesh.frustum([0.0, 0.0], [-0.44, -0.18], [0.27, 0.17], 8);
