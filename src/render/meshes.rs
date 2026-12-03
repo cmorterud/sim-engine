@@ -214,11 +214,9 @@ pub enum Shape {
     Cable,
     /// Where adjacency wiring meets a structure: a small box with a light on top.
     JunctionBox,
-    /// A support factory's bay: the T2 bay's walls, with two booms slanting across its floor in
-    /// place of the headquarters' gantries and stacks.
+    /// One service bench carries both arms along the north edge of the T2 support yard.
     FactoryT2Support,
-    /// The T3 bay's sloped walls, with four booms meeting over it in a diamond, and no gantry,
-    /// tower, or stacks.
+    /// Four independent tool stations leave an open cross aisle in the T3 support yard.
     FactoryT3Support,
     /// An air factory's deck and pad, with a low service block along its north edge and two
     /// booms slanting over the pad, in place of a hangar and towers.
@@ -3352,22 +3350,41 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Glow);
             mesh.frustum([0.0, 0.44], [0.44, 0.5], [0.06, 0.055], 6);
         }
-        // A support factory: its headquarters' floor, walls, deck, or piers, with booms slanting
-        // over it in place of straight gantries, cranes, towers, and stacks: two at T2, the same
-        // way, and four at T3, meeting in a diamond.
+        // A single service bench along the north side leaves the work visible from the south.
         Shape::FactoryT2Support => {
             mesh.factory_floor();
-            mesh.bay_walls_t2();
-            // Two booms slanting the same way across the bay, from opposite walls.
-            mesh.service_arm([-0.3, -0.39, 0.05], [0.26, 0.3]);
-            mesh.service_arm([0.3, 0.39, 0.05], [-0.26, -0.3]);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.45, 0.25, -0.44], [0.45, 0.49, -0.02], 0.045);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.44, 0.24, -0.025], [0.44, 0.485, 0.05], 0.025);
+            // An inset tool chest faces the workpiece between the two arm pivots.
+            mesh.paint(Material::Panel);
+            mesh.block([-0.14, 0.24, -0.34], [0.14, 0.257, -0.10]);
+            for side in [-1.0_f32, 1.0] {
+                mesh.service_arm([side * 0.26, 0.36, 0.05], [-side * 0.13, -0.41]);
+            }
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.40, -0.47, -0.44], [0.40, -0.36, -0.35], 0.024);
+            mesh.paint(Material::Trim);
+            for x in [-0.27_f32, 0.27] {
+                mesh.bevel([x - 0.105, -0.48, -0.40], [x + 0.105, -0.35, -0.32], 0.018);
+            }
         }
+        // Four tool stations work in opposing pairs. Gaps between them break up the outer
+        // silhouette and keep both the central workpiece and the two rollout ramps visible.
         Shape::FactoryT3Support => {
             mesh.factory_floor();
-            mesh.bay_walls_t3();
-            // Four booms from the corners, meeting over the middle in a diamond.
-            for (x, y) in [(-0.32_f32, -0.375_f32), (0.32, -0.375), (-0.32, 0.375), (0.32, 0.375)] {
-                mesh.service_arm([x, y, 0.1], [-x * 0.7, -y * 0.75]);
+            for x in [-0.28_f32, 0.28] {
+                for side in [-1.0_f32, 1.0] {
+                    let y = side * 0.35;
+                    mesh.paint(Material::Panel);
+                    mesh.bevel([x - 0.17, y - 0.145, -0.44], [x + 0.17, y + 0.145, -0.30], 0.04);
+                    mesh.paint(Material::Hull);
+                    mesh.bevel([x - 0.15, y - 0.13, -0.30], [x + 0.15, y + 0.13, 0.04], 0.05);
+                    mesh.paint(Material::Trim);
+                    mesh.bevel([x - 0.145, y - 0.125, 0.035], [x + 0.145, y + 0.125, 0.12], 0.027);
+                    mesh.service_arm([x, y, 0.12], [-x * 0.44, -side * 0.275]);
+                }
             }
         }
         // A service wall down the west side, where a headquarters has its hangar to the north.
