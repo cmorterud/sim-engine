@@ -1695,7 +1695,7 @@ tier = 2
 # by its cells, 229 to 132, the least that keeps both the T2 fleet and the massed T3 fleet
 # needing twice their cost of it (the design owner's OK to that shift); the price list's check says 131.
 # Re-solved with the navy's sizes set by hit counts (2026-11-28): 132.5 to 131.
-# Its size by hit counts (2026-11-28): a destroyer's anti-air brings it down in 81 ([secondary_kills]), health 1,252 to 1,248; its torpedoes sink a destroyer in 57 ([kills]), 189 to 187.6; 131.2 to 139.6 by its duel over the battle line's fleet sizes.
+# Its size by hit counts (2026-11-28): a destroyer's anti-air brings it down in 81 ([secondary_kills]), health 1,252 to 1,248; its torpedoes sink a destroyer in 57 ([kills]), 189 to 187.6, then 233 so that 4 sink a Cruiser and 10 a Destroyer in a pass (2026-12-03); 131.2 to 139.6 by its duel over the battle line's fleet sizes.
 # Re-solved once ground units and ships turned on their tier's line unit's circle (2026-11-28): 145.4 to 142.8.
 # Re-solved once T2 units ranked by the veterancy rule (2026-11-29, Pass 9), 1.5 to 1.581 times their own mass: 142.8 to 145.1.
 # Re-derived against the T2 and T3 fleet lines with compact torpedo runs.
@@ -1710,7 +1710,7 @@ radius = 12
 vision = 640
 sonar = 880
 flight = { elevation = 240, turn_rate = 90, break_off = 400, fuel = 600 }
-weapon = { range = 840, reload_ticks = 100, projectile_speed = 30, damage = "187.6", targets = "naval", arc = 10, salvo = { shots = 5, ticks = 5 } }
+weapon = { range = 840, reload_ticks = 100, projectile_speed = 30, damage = 233, targets = "naval", arc = 10, salvo = { shots = 5, ticks = 5 } }
 
 [[unit]]
 id = "t1_sonar"

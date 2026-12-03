@@ -463,7 +463,10 @@ t1_mobile_aa = { t1_air_scout = 2 }
 t1_interceptor = { t2_fighter_bomber = 35 }
 t2_gunship = { t2_heavy_tank = 62 }
 t2_fighter_bomber = { command_rig = 15 }
-t2_torpedo_bomber = { t2_destroyer = 57 }
+# The Torpedo Bomber's pass of five torpedoes (the design owner, 2026-12-03): exactly 4 sink a
+# Cruiser in one pass and exactly 10 a Destroyer, which only 230.5 to 235.6 a torpedo meets; the
+# middle, 233, sinks them in these many.
+t2_torpedo_bomber = { t2_destroyer = 46, t2_cruiser = 20 }
 t2_heavy_tank.t2_engineer = 4
 t2_heavy_tank.t2_combat_engineer = 11
 t2_heavy_tank.t2_mobile_shield = 31
@@ -552,6 +555,8 @@ t1_attack_sub = { surface = { t1_medium_tank = 19 } }
 # the Fighter-Bomber, the Spy Plane and the Air Transport; three for the T3 fighter; four for the
 # Strategic Bomber; six, in under twelve seconds, for the Heavy Gunship. The Gunship's and the
 # Strategic Bomber's health were set by it, the bomber a little over four Gunships'.
+# A Cruiser destroys one Torpedo Bomber every two seconds (the design owner, 2026-12-03): one
+# volley each, a volley every two seconds (tests/kill_times_test.rs).
 t2_cruiser = { t1_air_scout = 1, t1_interceptor = 1, t1_bomber = 1, t1_light_transport = 1, t2_torpedo_bomber = 1, t2_gunship = 1, t2_fighter_bomber = 2, t3_spy_plane = 2, t2_transport = 2, t3_air_superiority = 3, t3_strategic_bomber = 4, t3_heavy_gunship = 6 }
 
 [broadsides]

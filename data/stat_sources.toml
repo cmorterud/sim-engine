@@ -575,7 +575,7 @@ sensors = "not derived yet: held, its sonar, by its role; its vision is its tier
 [units.t2_torpedo_bomber]
 health = "rule: the middle of what a destroyer's anti-air brings down in [secondary_kills] t2_destroyer.air"
 body = "not derived yet: held, today's radius"
-damage = "rule: the middle of what sinks a destroyer in [kills] t2_torpedo_bomber.t2_destroyer"
+damage = "rule: the middle of what lets exactly 4 sink a Cruiser and 10 a Destroyer in one pass of five torpedoes ([kills] t2_torpedo_bomber)"
 range = "not derived yet: held, where it lets its torpedoes go"
 speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T2"
 turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is held"
