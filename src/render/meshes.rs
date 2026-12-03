@@ -17,6 +17,7 @@ pub enum Shape {
     /// The bot's upper body and gun, which turn to aim.
     Bot,
     BotLegs,
+    HeavyWalkerLegs,
     /// The tank's turret and gun, which swivel to aim.
     Tank,
     TankHull,
@@ -317,7 +318,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Self; 141] = [
+    pub const ALL: [Self; 142] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -325,6 +326,7 @@ impl Shape {
         Self::EngineerHull,
         Self::Bot,
         Self::BotLegs,
+        Self::HeavyWalkerLegs,
         Self::Tank,
         Self::TankHull,
         Self::Artillery,
@@ -544,7 +546,7 @@ impl Shape {
 
     /// Whether the shape is a pair of legs, which swing as the unit walks.
     pub const fn walks(self) -> bool {
-        matches!(self, Self::CommanderLegs | Self::BotLegs | Self::FieldRigLegs)
+        matches!(self, Self::CommanderLegs | Self::BotLegs | Self::HeavyWalkerLegs | Self::FieldRigLegs)
     }
 }
 
@@ -1622,20 +1624,42 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 });
             }
         }
+        // Splayed legs and broad toe plates carry the heavy walker's shoulder guns.
+        Shape::HeavyWalkerLegs => {
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.23, -0.10, -0.10], [0.23, 0.10, 0.02], 0.03);
+            for side in [-1.0_f32, 1.0] {
+                let hip = [side * 0.18, 0.0, -0.05];
+                let knee = [side * 0.34, 0.15, -0.25];
+                let ankle = [side * 0.36, -0.07, -0.43];
+                mesh.moving(motion::SWING, hip, |mesh| {
+                    mesh.paint(Material::Hull);
+                    mesh.beam(hip, knee, 0.094, 0.075);
+                    mesh.paint(Material::Metal);
+                    mesh.beam(knee, ankle, 0.069, 0.058);
+                    mesh.paint(Material::Trim);
+                    mesh.bevel([knee[0] - 0.083, 0.09, -0.30], [knee[0] + 0.083, 0.22, -0.20], 0.026);
+                    mesh.paint(Material::Hull);
+                    mesh.bevel([ankle[0] - 0.11, -0.17, -0.50], [ankle[0] + 0.11, 0.24, -0.41], 0.043);
+                });
+            }
+        }
         // A hull with a sloped front and an engine grille, between tracks under fenders.
         Shape::TankHull => {
-            // Long and lean: narrow tracks and a long hull, under a turret that overhangs it.
-            mesh.paint(Material::Metal);
-            for (low, high) in [(-0.3_f32, -0.16_f32), (0.16, 0.3)] {
-                mesh.bevel([low, -0.5, -0.5], [high, 0.34, -0.27], 0.05);
+            // Separate track pods stay visible either side of the round, swivelling turret.
+            for side in [-1.0_f32, 1.0] {
+                let x = side * 0.295;
+                mesh.paint(Material::Metal);
+                mesh.bevel([x - 0.088, -0.49, -0.50], [x + 0.088, 0.39, -0.27], 0.057);
+                mesh.paint(Material::Hull);
+                mesh.bevel([x - 0.095, -0.43, -0.29], [x + 0.095, 0.29, -0.17], 0.043);
+                mesh.paint(Material::Trim);
+                mesh.bevel([x - 0.085, 0.15, -0.18], [x + 0.085, 0.28, -0.15], 0.025);
             }
             mesh.paint(Material::Hull);
-            for (low, high) in [(-0.31_f32, -0.15_f32), (0.15, 0.31)] {
-                mesh.block([low, -0.5, -0.27], [high, 0.36, -0.24]);
-            }
             mesh.cuboid(
-                [Vec3::new(-0.17, -0.47, -0.44), Vec3::new(0.17, -0.47, -0.44), Vec3::new(0.17, 0.36, -0.44), Vec3::new(-0.17, 0.36, -0.44)],
-                [Vec3::new(-0.17, -0.47, -0.1), Vec3::new(0.17, -0.47, -0.1), Vec3::new(0.17, 0.12, -0.1), Vec3::new(-0.17, 0.12, -0.1)],
+                [Vec3::new(-0.234, -0.47, -0.44), Vec3::new(0.234, -0.47, -0.44), Vec3::new(0.234, 0.36, -0.44), Vec3::new(-0.234, 0.36, -0.44)],
+                [Vec3::new(-0.234, -0.47, -0.1), Vec3::new(0.234, -0.47, -0.1), Vec3::new(0.234, 0.12, -0.1), Vec3::new(-0.234, 0.12, -0.1)],
             );
             mesh.paint(Material::Metal);
             for y in [-0.42_f32, -0.35, -0.28] {
@@ -2008,18 +2032,20 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             }
         }
         Shape::FlakPit => {
-            // Four walls round a sunken floor.
-            mesh.paint(Material::Hull);
-            mesh.bevel([-0.49, 0.33, -0.5], [0.49, 0.49, -0.18], 0.04);
-            mesh.bevel([-0.49, -0.49, -0.5], [0.49, -0.33, -0.18], 0.04);
-            mesh.bevel([0.33, -0.33, -0.5], [0.49, 0.33, -0.18], 0.04);
-            mesh.bevel([-0.49, -0.33, -0.5], [-0.33, 0.33, -0.18], 0.04);
+            // Low revetments open onto the central turntable from both ends.
             mesh.paint(Material::Panel);
-            mesh.block([-0.33, -0.33, -0.5], [0.33, 0.33, -0.44]);
+            mesh.frustum([0.0, 0.0], [-0.50, -0.44], [0.46, 0.45], 8);
+            for side in [-1.0_f32, 1.0] {
+                let x = side * 0.36;
+                mesh.paint(Material::Hull);
+                mesh.bevel([x - 0.095, -0.36, -0.47], [x + 0.095, 0.36, -0.25], 0.058);
+                mesh.paint(Material::Trim);
+                mesh.bevel([x - 0.065, -0.27, -0.26], [x + 0.065, -0.05, -0.23], 0.018);
+            }
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.0], [-0.44, -0.18], [0.27, 0.17], 8);
             mesh.paint(Material::Trim);
-            mesh.frustum([0.0, 0.0], [-0.44, -0.36], [0.27, 0.25], 8);
-            mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [-0.36, -0.05], [0.19, 0.16], 8);
+            mesh.frustum([0.0, 0.0], [-0.18, -0.07], [0.20, 0.20], 8);
         }
         Shape::SamOutriggers => {
             mesh.paint(Material::Hull);
@@ -2133,11 +2159,14 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             });
         }
         Shape::HeavyWalker => {
-            mesh.prism(&[[-0.3, -0.18], [0.3, -0.18], [0.34, 0.04], [0.22, 0.22], [-0.22, 0.22], [-0.34, 0.04]], [-0.06, 0.3], [0.8, 1.0]);
+            // Narrow waist below the armored shoulder yoke exposes the articulated knees.
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.15, -0.13, -0.06], [0.15, 0.12, 0.14], 0.035);
+            mesh.paint(Material::Trim);
+            mesh.prism(&[[-0.26, -0.18], [0.26, -0.18], [0.33, 0.03], [0.18, 0.20], [-0.18, 0.20], [-0.33, 0.03]], [0.09, 0.30], [0.78, 1.0]);
             mesh.paint(Material::Hull);
-            mesh.bevel([-0.28, -0.18, 0.3], [0.28, 0.02, 0.34], 0.02);
             for x in [-0.4_f32, 0.4] {
-                mesh.bevel([x - 0.1, -0.14, 0.04], [x + 0.1, 0.16, 0.26], 0.05);
+                mesh.bevel([x - 0.1, -0.19, 0.065], [x + 0.1, 0.18, 0.31], 0.055);
             }
             mesh.paint(Material::Metal);
             mesh.moving(motion::RECOIL, [0.0, 0.16, 0.14], |mesh| {
@@ -2756,15 +2785,17 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             // Its guns against aircraft on its tail: a turret on its back, facing aft.
             mesh.dorsal_turret([0.0, -0.4, 0.075], 0.03, true, Material::Trim);
         }
-        // A round gun house with one fat barrel, and a rangefinder's arm out either side.
+        // An open fork supports the elevated flak barrel. Both cheeks turn with it.
         Shape::FlakGun => {
-            mesh.frustum([0.0, -0.04], [-0.1, 0.18], [0.25, 0.2], 8);
-            mesh.paint(Material::Hull);
-            mesh.block([-0.38, -0.12, 0.02], [0.38, -0.04, 0.1]);
             mesh.paint(Material::Metal);
-            for x in [-0.38_f32, 0.38] {
-                mesh.block([x - 0.035, -0.15, -0.01], [x + 0.035, -0.01, 0.13]);
+            mesh.frustum([0.0, 0.0], [-0.10, 0.005], [0.22, 0.23], 8);
+            for x in [-0.205_f32, 0.205] {
+                mesh.paint(Material::Trim);
+                mesh.bevel([x - 0.065, -0.19, -0.02], [x + 0.065, 0.09, 0.24], 0.045);
             }
+            mesh.paint(Material::Hull);
+            mesh.block([-0.22, -0.08, 0.065], [0.22, 0.015, 0.145]);
+            mesh.paint(Material::Metal);
             mesh.moving(motion::RECOIL, [0.0, -0.02, 0.1], |mesh| mesh.beam([0.0, -0.02, 0.1], [0.0, 0.3, 0.38], 0.095, 0.095));
             mesh.flash([0.0, 0.32, 0.4], 0.08);
         }
@@ -4087,6 +4118,7 @@ const fn sloped_armor(shape: Shape) -> bool {
         shape,
         Shape::Bot
             | Shape::BotLegs
+            | Shape::HeavyWalkerLegs
             | Shape::GrenadierWalker
             | Shape::HeavyWalker
             | Shape::SiegeWalker
