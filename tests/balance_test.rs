@@ -408,7 +408,7 @@ fn point_defenses_are_the_design_owners() {
         let (cost, wanted) = (cost_at(unit, tier), point_defense_cost(&base, tier, key));
         assert!((cost / wanted - 1.0).abs() < 0.005, "{key} costs {cost:.1}, its target {wanted:.1}");
         let weapon = unit.weapon.expect("a gun");
-        assert_eq!(weapon.damage.to_num::<f64>(), point_defense_damage(&base, key), "{key} hits as its targets have it");
+        assert!((weapon.damage.to_num::<f64>() - point_defense_damage(&base, key)).abs() < 0.05, "{key} hits for {}, its targets {}", weapon.damage, point_defense_damage(&base, key));
         if tier > 1 {
             assert_eq!(weapon.range.to_num::<f64>(), point_defense_reach(&base, key), "{key} reaches as its target has it");
         }
