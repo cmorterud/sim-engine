@@ -506,8 +506,9 @@ fn t2_air_meets_a_land_army_evenly_and_cruisers_break_a_coastal_position() {
     assert!(!one.broken, "one cruiser broke the coastal T2 position through its dome: {one:?}");
 }
 
-// These aircraft share the price base set by the T3 army matchup.
-const T3_AIR_STRENGTH_FLOOR: f64 = 0.74;
+// These aircraft share the price base set by the T3 army matchup, which the battle line re-solves:
+// 0.74 until the design owner's splash sizes and point defenses (2026-12-03) moved it to 0.726.
+const T3_AIR_STRENGTH_FLOOR: f64 = 0.72;
 
 /// BALANCE.md, T3 air and navy (2026-11-24): the battleship, battlecruiser, and heavy gunship are
 /// as strong per cost against the anchor as the inspiration has its own against its T1 tank,
