@@ -411,7 +411,7 @@ submarine_tactical_at_cruiser = 1.0
 # Artillery and Mobile Heavy Artillery the T2's, the Strategic Bomber the T3's, the T3 Artillery a
 # little larger than it. "A little" is this share. Each is [tier, steps of slightly].
 slightly = 0.1
-by_power_generator = { t1_light_artillery = [1, 1], t1_bomber = [2, -1], t2_fighter_bomber = [2, 0], t3_strategic_bomber = [3, 0], t2_artillery = [2, 0], t3_artillery = [3, 1], t3_mobile_artillery = [2, 0] }
+by_power_generator = { t1_light_artillery = [1, 1], t1_bomber = [2, -1], t2_fighter_bomber = [2, 0], t3_strategic_bomber = [3, 0], t2_artillery = [2, 0], t3_artillery = [3, 1], t3_mobile_artillery = [3, 0] }
 # Every tactical missile, the Siege Walker's shell too, the size of this tank, its radius.
 tank_size = "t2_heavy_tank"
 tank_sized = ["t3_siege_walker"]
@@ -1306,7 +1306,7 @@ t3_heavy_walker = "the land solver's targets ([roles])"
 t3_siege_walker = "the land solver's targets ([roles])"
 t1_mobile_aa = "its health per mass is the anchor's ([air] anti_air_health_over_bomb)"
 t2_mobile_flak = "ground anti-air: the list's price times what the Mobile Anti-Air pays over it, which its health per mass sets (1.44)"
-t3_mobile_artillery = "the T3 line's micro cell: the middle of the costs where it holds"
+t3_mobile_artillery = "the T3 line's micro cell: the most it can cost and still hold (the design owner's pick, 2026-12-03; the middle until then)"
 t2_torpedo_bomber = "the duel it wins ([counters]): the least that needs twice the T2 fleet's cost, and the massed T3 fleet's, to break it"
 t2_torpedo_boat = "the duel it wins ([counters]): the most that keeps 0.70 against an equal cost of submarines"
 t1_point_defense = "the design owner's cost ([point_defenses] cost_in_t1_tanks)"

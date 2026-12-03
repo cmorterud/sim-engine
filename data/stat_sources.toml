@@ -465,7 +465,7 @@ damage = "rule: the middle of what breaks a Siege Walker in [kills] t3_mobile_ar
 range = "rule: [siege] outrange_defense_min past the Heavy Point Defense's reach, the design owner's pick (2026-12-03; three times the T3 line's until then, [model] artillery_over_line), a quarter of it its least range"
 speed = "rule: the artillery role's speed in balance::t2_land_roles (T3 has none), a multiple of [anchor] speed"
 turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
-timing = "not derived yet: the inspiration's spread, with its shell speed and setup held, its blast [splash] by_power_generator, the T2 generator's; its reload is [model] role_time_to_kill artillery, its turret's swivel balance::turret_swivel"
+timing = "not derived yet: the inspiration's spread, with its shell speed and setup held, its blast [splash] by_power_generator, the T3 generator's (the design owner's, 2026-12-03); its reload is [model] role_time_to_kill artillery, its turret's swivel balance::turret_swivel"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 
 [units.t2_fighter_bomber]
