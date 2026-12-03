@@ -224,9 +224,9 @@ pub enum Shape {
     /// An air factory's deck and pad between two service blocks, with four booms meeting over
     /// the pad.
     AirFactoryT3Support,
-    /// A dock's piers, with two booms slanting over the slip in place of cranes and a workshop.
+    /// An outfitting dock with a low stores shed on one pier and two service arms.
     NavalFactoryT2Support,
-    /// A dock's piers and lit seawalls, with four booms meeting over the slip in a diamond.
+    /// A heavy fitting-out dock with twin lift towers, four corner arms and an open slip.
     NavalFactoryT3Support,
     /// A torpedo launcher's turret, low on the water: a wide team-colored drum, and two tubes
     /// under a hood.
@@ -3409,20 +3409,41 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             }
             mesh.service_block([0.4, 0.5]);
         }
-        // A finger pier out from each side, one towards each end, each with a service arm, and a
-        // team-colored service deck along the north pier.
+        // An outfitting shed beside the slip. The south pier stays low and open.
         Shape::NavalFactoryT2Support => {
             mesh.piers();
             mesh.service_deck(0.34);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.45, 0.28, -0.32], [0.02, 0.49, -0.06], 0.035);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.46, 0.27, -0.07], [0.03, 0.495, 0.0], 0.022);
+            mesh.paint(Material::Panel);
+            for x in [-0.33_f32, -0.13] {
+                mesh.block([x - 0.075, 0.273, -0.27], [x + 0.075, 0.286, -0.11]);
+            }
             mesh.finger_pier(-0.26, -1.0, [0.2, 0.16]);
             mesh.finger_pier(0.26, 1.0, [-0.2, -0.16]);
         }
-        // Two finger piers out from each side, and a service deck along each pier.
+        // Tall lifting towers face one another across the ship. The four corner tools reach in below them.
         Shape::NavalFactoryT3Support => {
             mesh.piers();
             mesh.lit_seawalls();
-            mesh.service_deck(-0.42);
-            mesh.service_deck(0.34);
+            for side in [-1.0_f32, 1.0] {
+                let y = side * 0.37;
+                mesh.service_deck(if side < 0.0 { -0.42 } else { 0.34 });
+                mesh.paint(Material::Panel);
+                mesh.bevel([-0.20, y - 0.126, -0.32], [0.20, y + 0.126, -0.16], 0.033);
+                mesh.paint(Material::Hull);
+                for x in [-0.12_f32, 0.12] {
+                    mesh.beam([x, y, -0.16], [x * 0.61, y - side * 0.04, 0.25], 0.050, 0.045);
+                }
+                mesh.paint(Material::Trim);
+                mesh.bevel([-0.155, y - 0.095, 0.22], [0.155, y + 0.095, 0.35], 0.038);
+                // The lifting head projects over the water beside the ship.
+                mesh.paint(Material::Metal);
+                mesh.beam([0.0, y, 0.28], [0.0, side * 0.19, 0.24], 0.044, 0.042);
+                mesh.block([-0.031, side * 0.19 - 0.03, 0.015], [0.031, side * 0.19 + 0.03, 0.24]);
+            }
             for x in [-0.28_f32, 0.28] {
                 for side in [-1.0_f32, 1.0] {
                     mesh.finger_pier(x, side, [-x * 0.55, -side * 0.14]);
