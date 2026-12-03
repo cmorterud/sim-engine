@@ -365,7 +365,9 @@ commander_seconds = { t1_point_defense = [70, 80], t3_heavy_point_defense = [44,
 # As a check, an equal materiel of launchers breaks a shield over three T2 point defenses, which
 # they outrange, within this many seconds, losing nothing. Its length cannot price them: twelve
 # launchers break it in a few volleys, so their reload sets it, at every strength tried.
-strength_over_artillery = 0.8
+# 0.54 since 2026-12-03 (the design owner's pick): Light Artillery's blast shrank and it grew a
+# third stronger, at which 0.8 beat the line and T1 artillery; 0.54 keeps them winning.
+strength_over_artillery = 0.54
 siege_seconds_max = 60
 # Game-ending weapons have no fight to price them (2026-11-27). Tech costs scale with income
 # ([economy]), so they are priced in minutes of a standard T3 economy: this many T3 extractors'
