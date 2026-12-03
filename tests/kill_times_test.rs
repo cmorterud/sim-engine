@@ -715,3 +715,43 @@ fn aircraft_land_the_share_of_their_damage_their_price_assumes() {
     }
     assert!(off.is_empty(), "{off:#?}");
 }
+
+/// Domes stop torpedoes (the design owner, 2026-12-03), and exactly [kill_times]
+/// torpedo_bombers_break_corvette_shield Torpedo Bombers break an Escort Corvette's dome in one
+/// pass: its health is the middle of what that many torpedoes break and one bomber fewer do not,
+/// and in the sim that many break it without a torpedo reaching the hull, and one fewer leave it up.
+#[test]
+fn torpedo_bombers_break_a_corvettes_dome_in_one_pass() {
+    let db = std::sync::Arc::new(BlueprintDb::standard());
+    let wanted = number(&targets()["kill_times"]["torpedo_bombers_break_corvette_shield"]) as u32;
+    let bomber = db.get(db.id("t2_torpedo_bomber"));
+    let torpedo = bomber.weapon.expect("torpedoes");
+    let per_pass = f64::from(torpedo.salvo.expect("a salvo of torpedoes").shots) * torpedo.damage.to_num::<f64>();
+    let shield = db.get(db.id("t2_escort_corvette")).shield.expect("a dome").health.to_num::<f64>();
+    let middle = (per_pass * f64::from(wanted - 1) + per_pass * f64::from(wanted)) / 2.0;
+    assert!((shield - middle).abs() <= 1.0, "the corvette's dome is {shield}, the middle of what {wanted} bombers break, {middle:.1}");
+    for (count, breaks) in [(wanted - 1, false), (wanted, true)] {
+        let config = SimConfig { map_units: 5_120, terrain: TerrainStyle::Flat, fog_of_war: false, ..SimConfig::default() };
+        let mut world = sim_engine::balance::Ground::Water.world(config, 1);
+        world.blueprints = std::sync::Arc::clone(&db);
+        world.prepare_map();
+        let blue = &mut world.economies[Team::Blue.index()];
+        for value in [&mut blue.base_energy_capacity, &mut blue.energy_capacity, &mut blue.energy] {
+            *value = Res::from_num(100_000_000);
+        }
+        let corvette = world.spawn_mobile(db.id("t2_escort_corvette"), Team::Blue, Vec2Fp::new(fp_int(2_000), fp_int(2_560)));
+        for _ in 0..250 {
+            world.advance_tick(&[]);
+        }
+        let bombers: Vec<SimId> = (0..count as i32).map(|i| world.spawn_mobile(db.id("t2_torpedo_bomber"), Team::Red, Vec2Fp::new(fp_int(3_600 + i / 5 * 40), fp_int(2_480 + i % 5 * 40)))).collect();
+        world.advance_tick(&[SimCommand::Attack { units: bombers, target: corvette }]);
+        let hull = world.unit_health(corvette).expect("afloat");
+        let mut broken = false;
+        for _ in 0..150 {
+            world.advance_tick(&[]);
+            broken |= world.snapshot().shields.iter().all(|shield| shield.health_permille == 0);
+        }
+        assert_eq!(broken, breaks, "{count} Torpedo Bombers' pass and the corvette's dome");
+        assert_eq!(world.unit_health(corvette), Some(hull), "a torpedo reached the hull through the dome ({count} bombers)");
+    }
+}

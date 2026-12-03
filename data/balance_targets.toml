@@ -592,6 +592,10 @@ anti_air_speed = 90
 flak_speed = 40
 
 [kill_times]
+# The Escort Corvette's dome against Torpedo Bombers, which domes stop since 2026-12-03 (the design
+# owner): exactly 8 break it in one pass of five torpedoes each, 7 do not; its health the middle of
+# what does (35 to 40 torpedoes of 233: 8,155 to 9,320).
+torpedo_bombers_break_corvette_shield = 8
 # Seconds for these attackers, alone, to destroy one target that holds still and does not fire
 # back, timed from the first shot (2026-11-25, the design owner's numbers): a commander with no
 # enhancements, on land or walking the seabed; a submerged T1 Attack Submarine; and aircraft

@@ -1847,7 +1847,7 @@ vision = 640
 sonar = 720
 movement = "naval"
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 30 until then).
-shield = { radius = 400, height = 150, health = 4000, regen = 80, recharge_seconds = 20, upkeep = 80 }
+shield = { radius = 400, height = 150, health = 8738, regen = 80, recharge_seconds = 20, upkeep = 80 }
 
 # The inspiration's numbers. It builds nuclear missiles as a strategic missile launcher does, on order or one after
 # another, up to three, and fires one only on order. Its cruise missiles it fires on its own at
