@@ -657,9 +657,9 @@ tier = 1
 # every sensor is priced: 78 to 62.
 # Its health by hit count (2026-11-28, [kills] t1_mobile_aa): a Mobile Anti-Air brings it down in 2, 35 to 31.
 # Repriced at the T1 air base derived for compact bomber passes.
-mass = 37
-energy = 537
-build_time = 185
+mass = 35
+energy = 501
+build_time = 173
 health = 31
 speed = "33.8"
 radius = 8
@@ -862,9 +862,9 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 803 to 840.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 513
-energy = 58417
-build_time = 4899
+mass = 537
+energy = 61156
+build_time = 5129
 # T3 aircraft are tough and fast enough that T1 anti-air barely scratches them and flak mostly
 # misses them; it takes T3 anti-air, cruisers, or massed flak.
 health = 3520
@@ -895,9 +895,9 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 1,157 to 1,209.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 879
-energy = 90297
-build_time = 6020
+mass = 920
+energy = 94554
+build_time = 6304
 # A little over four Gunships': four volleys of the cruiser's anti-air, and eight SAM missiles,
 # about 11 seconds of one SAM ([volleys], [kill_times], 2026-11-25).
 health = 6400
@@ -926,9 +926,9 @@ tier = 3
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 690 to 721.
 # Its gun at the middle of [kill_times] heavy_gunship_commander_on_land (2026-11-28): 126 shots, 144 to 143.4; 720.6 to 719.3.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 656
-energy = 28419
-build_time = 3166
+mass = 688
+energy = 29784
+build_time = 3318
 health = 9600
 speed = 20
 radius = 16
@@ -1570,14 +1570,15 @@ radar = 960
 sonar = 400
 movement = "naval"
 # Three turrets, two forward and one aft, each firing from where it sits, as one broadside.
-# Its shells go up in a high arc, as artillery's do, at 1,100 a second across the ground (2026-11-26,
-# the design owner's ask): from the edge of its reach they fly about 2.7 seconds, which a
+# Its shells go up in a high arc, as artillery's do, at 1,500 a second across the ground (2026-11-26,
+# the design owner's ask; 1,100 until its blast became very small, 2026-12-03): from the edge of
+# its reach they fly about 2 seconds, which a
 # commander that turns back as the broadside goes up only just walks out of; any closer, they hit.
 # They flew flat at 600 a second until then, slow enough to walk out of from half its reach.
-weapon = { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 28] }
+weapon = { range = 2990, reload_ticks = 135, projectile_speed = 150, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 28] }
 extra_weapons = [
-    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 10], broadside = true },
-    { range = 2990, reload_ticks = 135, projectile_speed = 110, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, -31], aft = true, broadside = true },
+    { range = 2990, reload_ticks = 135, projectile_speed = 150, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, 10], broadside = true },
+    { range = 2990, reload_ticks = 135, projectile_speed = 150, damage = 4400, splash_radius = 15, turn_rate = 238, spread = 6, lobbed = true, mount = [0, -31], aft = true, broadside = true },
     # Its anti-air reaches 1.2 times its tier's static anti-air, the SAM's 1,200, as the frigate's
     # and the destroyer's do theirs ([model] ship_anti_air_over_static): 1,440 (1,200 until 2026-11-27).
     { range = 1440, reload_ticks = 17, projectile_speed = 90, damage = "96.5", targets = "air", turn_rate = 180 },
@@ -2178,9 +2179,9 @@ name = "Mobile Shield Generator"
 class = "tank"
 tier = 2
 # Its hull by hit count (2026-11-28, [kills] t2_heavy_tank): a Heavy Tank destroys it through its dome in 31, 150 to 138; 218.1 to 219.0 with the army it covers repriced.
-mass = 212
-energy = 863
-build_time = 633
+mass = 214
+energy = 873
+build_time = 640
 health = 138
 speed = "6.2"
 turn_rate = 90
@@ -2402,9 +2403,9 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 2,002 to 2,027.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 1675
-energy = 62820
-build_time = 6281
+mass = 1702
+energy = 63822
+build_time = 6381
 # The T2 Flak Cannon destroys it in about 55 seconds, through its shield and the shield's
 # regeneration ([kill_times], the design owner's number, 2026-11-27): 4,500 to 9,800.
 health = 9800

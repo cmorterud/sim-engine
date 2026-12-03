@@ -640,10 +640,11 @@ two_torpedo_boats_commander_under_water = [55, 65]
 # submarine's health was kept, the design owner's pick). Timed from the first shot to the
 # destroyer's sinking, by tests/kill_times_test.rs.
 six_t1_subs_sink_a_destroyer = [34, 44]
-# A battleship's two broadsides destroy a commander on land in about 16 seconds: they are 13.5
-# seconds apart, which [model] sets (2026-11-26; 16 until then). The design owner's 26,
-# then anything up to 40 (2026-11-25).
-battleship_commander_on_land = [15, 40]
+# A battleship's two broadsides destroy a commander on land in about 15 seconds: they are 13.5
+# seconds apart, which [model] sets (2026-11-26; 16 until then), and the second takes its flight
+# to land, shorter since its shells flew faster (2026-12-03: 14.7 s). So at least the 13.5 s
+# between them. The design owner's 26, then anything up to 40 (2026-11-25).
+battleship_commander_on_land = [13.5, 40]
 # One battleship breaks an unassisted T3 Heavy Shield Generator's dome in about 45 seconds from
 # its first damage, a broadside every 13.5 that the dome cannot heal in time; the broadside that
 # breaks it destroys the generator (2026-11-25).
@@ -1153,7 +1154,8 @@ tier_efficiency = [1.0, 1.0, 1.0, 1.0]
 # strike aircraft do less against the T2 army, and the T3 ones are priced to match.
 # Compact passes re-derive the T1 air base from the escort matchup and the T3 air base from
 # the T2 and T3 battle lines.
-domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.288, air_t2 = 0.904, air_t3 = 0.760 }
+# With the design owner's splash sizes and point defenses (2026-12-03), air_t3 0.760 to 0.726.
+domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.288, air_t2 = 0.904, air_t3 = 0.726 }
 # Reach past the line's: x = c (r / r_line - 1), price x h / (1 - x h), h about 1 for shells and
 # 0 for missiles. Short of it: -c (1 - r / r_line) (v_line / v). Speed: speed_share (1 - v_line / v).
 speed_share = 0.3
