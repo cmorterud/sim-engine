@@ -218,11 +218,9 @@ pub enum Shape {
     FactoryT2Support,
     /// Four independent tool stations leave an open cross aisle in the T3 support yard.
     FactoryT3Support,
-    /// An air factory's deck and pad, with a low service block along its north edge and two
-    /// booms slanting over the pad, in place of a hangar and towers.
+    /// A flight-line service bench with twin receivers and two tools on one edge of the pad.
     AirFactoryT2Support,
-    /// An air factory's deck and pad between two service blocks, with four booms meeting over
-    /// the pad.
+    /// Four round tool stations around an open pad, with a raised flight-control booth.
     AirFactoryT3Support,
     /// An outfitting dock with a low stores shed on one pier and two service arms.
     NavalFactoryT2Support,
@@ -3387,27 +3385,46 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 }
             }
         }
-        // A service wall down the west side, where a headquarters has its hangar to the north.
+        // A low flight-line bench. Both tools and the pressure receivers are on the west edge.
         Shape::AirFactoryT2Support => {
             mesh.air_deck();
             mesh.service_wall(-1.0);
-            for y in [-0.24_f32, 0.24] {
-                mesh.service_arm([-0.42, y, -0.27], [0.34, -y * 0.5]);
+            for y in [-0.29_f32, 0.29] {
+                mesh.service_arm([-0.42, y, -0.27], [0.32, -y * 0.42]);
             }
-            // The team's line painted down the open east side.
+            for y in [-0.09_f32, 0.09] {
+                mesh.paint(Material::Hull);
+                mesh.frustum([-0.40, y], [-0.27, -0.02], [0.084, 0.084], 10);
+                mesh.paint(Material::Trim);
+                mesh.frustum([-0.40, y], [-0.02, 0.04], [0.084, 0.054], 10);
+            }
+            // A broken guide stripe marks the open approach opposite the bench.
             mesh.paint(Material::Trim);
-            mesh.block([0.38, -0.42, -0.44], [0.45, 0.42, -0.432]);
+            for y in [-0.28_f32, 0.0, 0.28] {
+                mesh.block([0.355, y - 0.11, -0.44], [0.475, y + 0.11, -0.432]);
+            }
         }
-        // A service wall down each side, and a low depot across the north end between them.
+        // Four independent tool stations leave the sides of the central lift pad open.
         Shape::AirFactoryT3Support => {
             mesh.air_deck();
             for side in [-1.0_f32, 1.0] {
-                mesh.service_wall(side);
-                for y in [-0.26_f32, 0.2] {
-                    mesh.service_arm([side * 0.42, y, -0.27], [-side * 0.3, -y * 0.4]);
+                for end in [-1.0_f32, 1.0] {
+                    let at = [side * 0.36, end * 0.32];
+                    mesh.paint(Material::Hull);
+                    mesh.frustum(at, [-0.44, -0.22], [0.14, 0.12], 10);
+                    mesh.paint(Material::Trim);
+                    mesh.frustum(at, [-0.22, -0.14], [0.125, 0.115], 10);
+                    mesh.service_arm([at[0], at[1], -0.14], [-side * 0.19, -end * 0.15]);
                 }
             }
-            mesh.service_block([0.4, 0.5]);
+            // Glazing on the booth faces the aircraft; its roof reads from the overhead camera.
+            mesh.service_block([0.40, 0.5]);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.16, 0.35, -0.27], [0.16, 0.495, 0.02], 0.025);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.13, 0.344, -0.09], [0.13, 0.355, -0.015]);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.18, 0.32, 0.015], [0.18, 0.498, 0.075], 0.021);
         }
         // An outfitting shed beside the slip. The south pier stays low and open.
         Shape::NavalFactoryT2Support => {
