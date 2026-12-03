@@ -1070,6 +1070,8 @@ speed_navy = 120.5
 #
 # Defense window: artillery reaches 1.7, 3 and 3 times its tier's line reach; a point defense
 # reaches the artillery's over 1.2, and outranges its tier's direct fire by at least 15%.
+# T3's 3.0 only until 2026-12-03: the Mobile Heavy Artillery now reaches [siege]
+# outrange_defense_min past the Heavy Point Defense, whose reach the design owner set (his pick).
 artillery_over_line = [1.7, 3.0, 3.0]
 point_defense_under_artillery = 1.2
 point_defense_over_direct_fire_min = 1.15

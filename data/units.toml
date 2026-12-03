@@ -1258,7 +1258,7 @@ vision = 580
 # for five to seven of it (720 to 514 each), so six: 600, as it was (2026-11-27).
 # It no longer wins a walk-in fight against bunched Medium Tanks of its cost, and is not meant
 # to: it is a siege piece, dearer than the line walker, that loses to what reaches it.
-weapon = { range = 1575, reload_ticks = 142, projectile_speed = 56, damage = "882.2", splash_radius = 30, turn_rate = 30, artillery = true, min_range = 394, spread = 60, setup_ticks = 10 }
+weapon = { range = 1666, reload_ticks = 142, projectile_speed = 56, damage = "882.2", splash_radius = 30, turn_rate = 28, artillery = true, min_range = 417, spread = 60, setup_ticks = 10 }
 
 # The inspiration's fighter-bomber: a carpet of napalm bombs, burning included, as one bomb, and two railguns at
 # aircraft, as one. Cost, build time, health, and damage set against the Medium Tank as the
