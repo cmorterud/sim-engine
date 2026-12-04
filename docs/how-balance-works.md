@@ -77,4 +77,4 @@ A few rules are measured rather than calculated, because only the simulation kno
 
 ## Where it stands
 
-The navy, the aircraft, and the land units' reach and fight times come from the model today. Land costs are within about 10% of the price list, and the solver's targets hold them. Protection like shields, structures and some special units are still being worked through, and [`PROVENANCE.md`](../PROVENANCE.md) records which numbers are still starting values and which have been replaced. The goal is that every unit, including new experimental ones, can be priced from the model alone.
+Every unit's cost comes from the price list today, land, sea and air, structures included. The other stats are being derived family by family (health, damage, range, speed, turning, timing and so on): [`data/stat_sources.toml`](../data/stat_sources.toml) records what sets each one, a rule, a target or a named anchor, and says why when a number is not derived yet. About half are so far. [`PROVENANCE.md`](../PROVENANCE.md) records which numbers are still starting values. The goal is that every stat of every unit, including new experimental ones, comes from the model alone.
