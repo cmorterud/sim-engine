@@ -177,3 +177,16 @@ fn hulls_turn_on_their_tiers_line_circle() {
     }
     assert!(turned >= 24, "{turned} hulls");
 }
+
+/// Every blast on death deals `[constants] death_blast_over_health` times the unit's own health.
+#[test]
+fn every_blast_on_death_deals_its_own_health() {
+    let (constants, db) = (constants(), BlueprintDb::standard());
+    let share = number(&constants["death_blast_over_health"]);
+    let mut checked = 0;
+    for unit in db.iter().filter(|unit| unit.death_explosion.is_some()) {
+        assert_eq!(unit.death_explosion.unwrap().damage.to_num::<f64>(), (unit.health.to_num::<f64>() * share).round(), "{}'s blast on death", unit.key);
+        checked += 1;
+    }
+    assert_eq!(checked, 6, "the two rigs, two fabricators and two generators");
+}

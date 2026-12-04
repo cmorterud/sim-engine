@@ -206,7 +206,7 @@ turning = "not derived yet: the inspiration's"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
 sensors = "not derived yet: the inspiration's deep scan; its vision is a little past its longest gun, as the land line sees (balance::gun_sight)"
 economy = "not derived yet: the inspiration's"
-special = "not derived yet: held, its blast on death"
+special = "rule: its blast on death deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.mass_extractor_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_extractor_t2"
@@ -231,14 +231,14 @@ health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tan
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income is the anchor ([economy] fabricator_income_t2), its rate [economy] energy_per_materiel, its tier's; its adjacency its anchors given by contact ([adjacency] anchors)"
-special = "not derived yet: held, its blast on death while running"
+special = "rule: its blast on death while running deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.mass_fabricator_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_fabricator_t3"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income [economy] fabricator_tier_multiple, its rate [economy] energy_per_materiel, its tier's; its adjacency its anchors given by contact ([adjacency] anchors)"
-special = "not derived yet: held, its blast on death while running"
+special = "rule: its blast on death while running deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.air_factory]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.air_factory"
@@ -405,14 +405,14 @@ health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tan
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income [economy] generator_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
-special = "not derived yet: held, its blast on death"
+special = "rule: its blast on death deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.power_generator_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.power_generator_t3"
 body = "not derived yet: held, its footprint"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income [economy] generator_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
-special = "not derived yet: held, its blast on death"
+special = "rule: its blast on death deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.radar_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.radar_t2"

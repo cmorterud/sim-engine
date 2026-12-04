@@ -1362,6 +1362,9 @@ t2_gunship = 1.0
 t3_heavy_gunship = 1.0
 
 [constants]
+# Every blast on death deals this times the unit's own health (D5, the design owner's pick,
+# 2026-12-02), the Command Rig's rule; each blast's reach is the design owner's own number.
+death_blast_over_health = 1.0
 # Shared constants (2026-11-27, the design owner's OK to the plan): each is a family rule that
 # every unit of the family follows, an identity knob the design owner owns, or a mechanic rule, at
 # the numbers they have today (tests/constants_test.rs). Speeds are units a tick, as in
