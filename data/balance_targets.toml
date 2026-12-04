@@ -166,6 +166,20 @@ engineer_build_power_tier_multiple = 2.449
 extractor_build_power_t1 = 10
 extractor_build_power_tier_multiple = 1.5
 
+[radii]
+# Unit sizes on the move by tier (D2, the design owner's pick, 2026-12-02), as sight goes: each
+# unit takes the radius of its tier's line unit in its domain, whose radii are the anchors; the
+# land roles keep theirs ([roles]), and submarines and the rigs have lines of their own. Moved
+# (2026-12-04): the engineers 8, 9, 10 to 9, 11, 13; Mobile AA 8 to 9, Mobile Flak 10 to 11, Mobile
+# Heavy Artillery 12 to 13, Mobile Shield and Combat Engineer 8 to 11; Air Scout 8 to 10, Spy
+# Plane 10 to 12, Strategic Bomber and Heavy Gunship 16 to 12, transports 12, 16, 20 to 10, 12,
+# 12; Battlecruiser 40 to 46, Escort Corvette 16 to 20, Torpedo Boat 15 to 20.
+land = { t1 = "t1_medium_tank", t2 = "t2_heavy_tank", t3 = "t3_heavy_walker" }
+navy = { t1 = "t1_frigate", t2 = "t2_destroyer", t3 = "t3_battleship" }
+air = { t1 = "t1_interceptor", t2 = "t2_gunship", t3 = "t3_air_superiority" }
+submarine = { t1 = "t1_attack_sub", t3 = "t3_missile_sub" }
+rig = { t1 = "command_rig", t3 = "field_rig" }
+
 [footprints]
 # One footprint a job (D3, the design owner's pick, 2026-12-02), in terrain cells a side: a point
 # structure (an extractor, a storage, a sensor, a defense, a wall, a single launcher) 1; a support
@@ -1172,8 +1186,11 @@ tier_efficiency = [1.0, 1.0, 1.0, 1.0]
 # Compact passes re-derive the T1 air base from the escort matchup and the T3 air base from
 # the T2 and T3 battle lines.
 # With the design owner's splash sizes and point defenses (2026-12-03), air_t3 0.760 to 0.726;
-# with the Mobile Heavy Artillery's blast 40 and cost 480 (2026-12-03), back to 0.751.
-domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.288, air_t2 = 0.904, air_t3 = 0.751 }
+# with the Mobile Heavy Artillery's blast 40 and cost 480 (2026-12-03), back to 0.751. With
+# every radius its tier line's (D2, 2026-12-04), 0.714: the Strategic Bomber and the Heavy
+# Gunship, 16 to 12, are harder for flak to hit; and air_t1 0.288 to 0.306, the Attack Bomber
+# 313 to 295 by its rules ([air]), the Mobile Anti-Air, 8 to 9, a little easier to hit.
+domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.306, air_t2 = 0.904, air_t3 = 0.714 }
 # Reach past the line's: x = c (r / r_line - 1), price x h / (1 - x h), h about 1 for shells and
 # 0 for missiles. Short of it: -c (1 - r / r_line) (v_line / v). Speed: speed_share (1 - v_line / v).
 speed_share = 0.3

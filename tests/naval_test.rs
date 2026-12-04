@@ -397,7 +397,7 @@ fn an_engineer_floats_out_on_the_water_and_builds_a_naval_factory_far_from_shore
     let built = (0..3_000).find(|_| {
         world.advance_tick(&[]);
         if on_water(&world, engineer) {
-            assert_eq!(world.unit_position(engineer).unwrap().z, fp_int(8), "it floats on the water, its radius up");
+            assert_eq!(world.unit_position(engineer).unwrap().z, world.blueprints.get(world.blueprints.id("t1_engineer")).radius, "it floats on the water, its radius up");
             floated = true;
         }
         world.units.iter().any(|unit| {
@@ -808,7 +808,7 @@ fn a_dome_stops_a_laser_and_rising_ground_blocks_it() {
     // from the ship's guns, high on its hull, down to the target runs into the far shore.
     let mut world = lake_world();
     let shooter = spawn(&mut world, "t3_battlecruiser", Team::Blue, point(1_800, 2_500));
-    let hidden = tough_hovercraft(&mut world, point(2_880, 2_500));
+    let hidden = tough_hovercraft(&mut world, point(2_810, 2_500));
     let before = health_of(&world, hidden);
     let mut beams = 0;
     for _ in 0..200 {

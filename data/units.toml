@@ -55,7 +55,7 @@ speed = "3.6"
 movement = "hover"
 turn_rate = 180
 turn_radius = 10
-radius = 8
+radius = 9
 vision = 385
 build_power = 5
 build_range = 100
@@ -402,7 +402,7 @@ speed = "3.6"
 movement = "hover"
 turn_rate = 150
 turn_radius = 10
-radius = 9
+radius = 11
 vision = 480
 build_power = 12
 build_range = 120
@@ -423,7 +423,7 @@ speed = "3.6"
 movement = "hover"
 turn_rate = 120
 turn_radius = 10
-radius = 10
+radius = 13
 vision = 580
 build_power = 30
 build_range = 140
@@ -662,7 +662,7 @@ energy = 501
 build_time = 173
 health = 31
 speed = "33.8"
-radius = 8
+radius = 10
 vision = 840
 sonar = 560
 radar = 1280
@@ -690,9 +690,9 @@ tier = 1
 # Repriced at the T1 air base derived for compact bomber passes.
 # 184 to 194 once aircraft had momentum (2026-12-01): braking for tight turns, it lands 1.01 of its
 # gun on a bomber flying its runs, not 0.91 ([price_list.landed_share]).
-mass = 37
-energy = 1616
-build_time = 405
+mass = 35
+energy = 1521
+build_time = 381
 health = 445
 speed = 26
 radius = 10
@@ -720,9 +720,9 @@ name = "Attack Bomber"
 class = "air"
 tier = 1
 # Re-derived from the escorted-army matchup with compact passes.
-mass = 112
-energy = 2569
-build_time = 628
+mass = 105
+energy = 2420
+build_time = 592
 health = 489
 speed = 20
 radius = 10
@@ -767,8 +767,8 @@ build_time = 236
 health = 615
 speed = "7.2"
 turn_rate = 90
-turn_radius = 27
-radius = 8
+turn_radius = 30
+radius = 9
 vision = 385
 weapon = { range = 640, reload_ticks = 10, projectile_speed = 90, damage = "20.4", targets = "air", turn_rate = 180 }
 
@@ -842,7 +842,7 @@ energy = 7500
 build_time = 900
 health = 2125
 speed = "67.6"
-radius = 10
+radius = 12
 vision = 1280
 radar = 1920
 deep_scan = 560
@@ -862,9 +862,9 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 803 to 840.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 519
-energy = 59088
-build_time = 4956
+mass = 546
+energy = 62163
+build_time = 5214
 # T3 aircraft are tough and fast enough that T1 anti-air barely scratches them and flak mostly
 # misses them; it takes T3 anti-air, cruisers, or massed flak.
 health = 3520
@@ -895,14 +895,14 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 1,157 to 1,209.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 890
-energy = 91468
-build_time = 6098
+mass = 936
+energy = 96150
+build_time = 6410
 # A little over four Gunships': four volleys of the cruiser's anti-air, and eight SAM missiles,
 # about 11 seconds of one SAM ([volleys], [kill_times], 2026-11-25).
 health = 6400
 speed = 40
-radius = 16
+radius = 12
 vision = 640
 radar = 1280
 # Eases off only slightly for a turn (the design owner, 2026-11-26): to nine tenths.
@@ -926,12 +926,12 @@ tier = 3
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 690 to 721.
 # Its gun at the middle of [kill_times] heavy_gunship_commander_on_land (2026-11-28): 126 shots, 144 to 143.4; 720.6 to 719.3.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 665
-energy = 28769
-build_time = 3205
+mass = 699
+energy = 30260
+build_time = 3371
 health = 9600
 speed = 20
-radius = 16
+radius = 12
 # Sight: a little past its longest gun, as the land line sees (balance::gun_sight).
 vision = 660
 flight = { elevation = 198, turn_rate = 60, fuel = 800, hovers = true }
@@ -1001,8 +1001,8 @@ build_time = 708
 health = 978
 speed = "6.2"
 turn_rate = 90
-turn_radius = 33
-radius = 10
+turn_radius = 37
+radius = 11
 vision = 480
 weapon = { kind = "flak", range = 800, reload_ticks = 5, projectile_speed = 40, damage = 38, splash_radius = 80, targets = "air", turn_rate = 180, spread = 60 }
 
@@ -1248,8 +1248,8 @@ build_time = 2880
 health = 1300
 speed = "5.8"
 turn_rate = 114
-turn_radius = 40
-radius = 12
+turn_radius = 43
+radius = 13
 vision = 580
 # It fires every 13.8 seconds: its health over its damage a second is the [model] time to kill at
 # T3 with the gun artillery's factor (role_time_to_kill artillery, the Light Artillery's 1.15),
@@ -1493,9 +1493,9 @@ tier = 2
 # At the navy base with every sensor over it (2026-11-27, 0.709): 1,529 to 1,536.
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # Its size by hit counts (2026-11-28): a destroyer sinks it in 11 shells ([kills]), health 4,404 to 4,610; its gun breaks a Heavy Tank in 7 ([secondary_kills]), 226 to 213.7; 1,627 to 1,673.
-mass = 1645
-energy = 14800
-build_time = 7357
+mass = 1660
+energy = 14939
+build_time = 7426
 health = 4610
 speed = "9.6"
 turn_rate = 51
@@ -1612,8 +1612,8 @@ build_time = 21380
 health = 33000
 speed = "10.8"
 turn_rate = 41
-turn_radius = 133
-radius = 40
+turn_radius = 153
+radius = 46
 vision = 1000
 radar = 960
 sonar = 400
@@ -1627,9 +1627,9 @@ movement = "naval"
 # (a fleet dodging each shot escapes 44% of shells at 60); its health, 31,516, is what is left of
 # its cost once its damage, reach, speed, and lasers are paid for
 # (reports/plans/2026-11-26-derived-stats.md).
-weapon = { kind = "laser", range = 1586, reload_ticks = 20, damage = 1304, turn_rate = 314, mount = [0, 27] }
+weapon = { kind = "laser", range = 1586, reload_ticks = 20, damage = 1304, turn_rate = 278, mount = [0, 27] }
 extra_weapons = [
-    { kind = "laser", range = 1586, reload_ticks = 20, damage = 1304, turn_rate = 314, mount = [0, -31], aft = true },
+    { kind = "laser", range = 1586, reload_ticks = 20, damage = 1304, turn_rate = 278, mount = [0, -31], aft = true },
     # Its torpedo reaches what a T3 sub hunter would: 0.35 x 120.5 x 21.8 = 921 ([model]
     # closing_share_role, the destroyer's rule a tier up; 1,200 until 2026-11-27).
     { range = 921, reload_ticks = 100, projectile_speed = 30, damage = 199, targets = "naval" },
@@ -1700,9 +1700,9 @@ tier = 2
 # Re-derived against the T2 and T3 fleet lines with compact torpedo runs.
 # Re-solved once aircraft had momentum and braked for tight turns when that got them there sooner
 # (2026-12-01): its turns back onto a fleet are quicker, 141.4 to 127.9.
-mass = 112
-energy = 3081
-build_time = 689
+mass = 118
+energy = 3242
+build_time = 725
 health = 1248
 speed = 30
 radius = 12
@@ -1840,8 +1840,8 @@ build_time = 5721
 health = 1488
 speed = "10.4"
 turn_rate = 55
-turn_radius = 53
-radius = 16
+turn_radius = 67
+radius = 20
 vision = 640
 sonar = 720
 movement = "naval"
@@ -2187,8 +2187,8 @@ build_time = 640
 health = 138
 speed = "6.2"
 turn_rate = 90
-turn_radius = 27
-radius = 8
+turn_radius = 37
+radius = 11
 vision = 480
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 24 until then).
 shield = { radius = 170, health = 3000, regen = 55, recharge_seconds = 20, upkeep = 80 }
@@ -2207,8 +2207,8 @@ build_time = 1132
 health = 1080
 speed = "6.2"
 turn_rate = 90
-turn_radius = 27
-radius = 8
+turn_radius = 37
+radius = 11
 # Sight: a little past its longest gun, as the land line sees (balance::gun_sight).
 vision = 395
 radar = 880
@@ -2216,7 +2216,7 @@ upkeep = 15
 build_power = "17.5"
 build_range = 120
 # Builds forward defenses, artillery, and intel, and the T1 factories, and defends itself.
-weapon = { range = 360, reload_ticks = 5, projectile_speed = 66, damage = "14.9", turn_rate = 844 }
+weapon = { range = 360, reload_ticks = 5, projectile_speed = 66, damage = "14.9", turn_rate = 695 }
 builds = ["land_factory_t1", "air_factory", "naval_factory", "t1_point_defense", "t2_point_defense", "t1_aa_turret", "t2_flak", "shield_generator", "tactical_missile_defense", "t1_torpedo_launcher", "t2_torpedo_launcher", "t2_artillery", "tactical_missile_launcher", "radar", "radar_t2", "t1_sonar", "t2_sonar", "stealth_field_generator", "wall"]
 
 # The T3 line unit: three Heavy Tanks' cost, half again the anchor's range, and longer fights,
@@ -2273,14 +2273,14 @@ tier = 2
 # Re-solved with the navy's sizes set by hit counts (2026-11-28): 801 to 809.
 # Re-solved by its duel (2026-11-28): 808.5 to 809.6.
 # Re-solved once ground units and ships turned on their tier's line unit's circle (2026-11-28): 809.6 to 782.9.
-mass = 761
-energy = 6100
-build_time = 3418
+mass = 787
+energy = 6308
+build_time = 3535
 health = 3040
 speed = "12.1"
 turn_rate = 64
-turn_radius = 50
-radius = 15
+turn_radius = 67
+radius = 20
 vision = 640
 sonar = 1440
 movement = "naval"
@@ -2362,7 +2362,7 @@ build_time = 800
 # owner's number, 2026-11-27): as it was.
 health = 500
 speed = 20
-radius = 12
+radius = 10
 vision = 640
 flight = { elevation = 198, turn_rate = 90, fuel = 600, hovers = true }
 transport = { small = 6, medium = 2, large = 1 }
@@ -2385,7 +2385,7 @@ build_time = 3316
 # owner's number, 2026-11-27): 1,675 to 1,810, still two of the cruiser's volleys.
 health = 1810
 speed = 30
-radius = 16
+radius = 12
 # Sight: a little past its longest gun, as the land line sees (balance::gun_sight).
 vision = 495
 flight = { elevation = 198, turn_rate = 90, fuel = 600, hovers = true }
@@ -2405,14 +2405,14 @@ tier = 3
 # With hovering gunships that drift back and forth (2026-11-27), at the bases re-derived from the battle line.
 # With every shell flying by its family's rule (2026-11-28), at the T3 air base re-derived: 2,002 to 2,027.
 # Repriced at the T3 air base derived for compact bomber passes.
-mass = 1682
-energy = 63078
-build_time = 6307
+mass = 1712
+energy = 64195
+build_time = 6419
 # The T2 Flak Cannon destroys it in about 55 seconds, through its shield and the shield's
 # regeneration ([kill_times], the design owner's number, 2026-11-27): 4,500 to 9,800.
 health = 9800
 speed = 40
-radius = 20
+radius = 12
 # Sight: a little past its longest gun, as the land line sees (balance::gun_sight).
 vision = 660
 flight = { elevation = 198, turn_rate = 80, fuel = 800, hovers = true }
