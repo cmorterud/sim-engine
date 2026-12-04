@@ -173,6 +173,9 @@ fn main() {
             cell_y += tallest + 3;
             tallest = 0;
         }
+        if unit.requires_deposit {
+            world.deposits.push((cell_x, cell_y));
+        }
         world.spawn_finished_structure(unit.id, Team::Blue, cell_x, cell_y);
         cell_x += size + 3;
         tallest = tallest.max(size);

@@ -110,9 +110,9 @@ pub enum Shape {
     GeneratorT2,
     /// The tier 3 power generator: a domed reactor ringed with vents.
     GeneratorT3,
-    /// The tier 2 extractor: a collar with three pistons.
+    /// The tier 2 extractor: a bank of three hydraulic cylinders around a wellhead.
     ExtractorT2,
-    /// The tier 3 extractor: a tall collar with a glowing ring and four pistons.
+    /// The tier 3 extractor: a four-legged drilling tower topped by a crown block.
     ExtractorT3,
     /// The tier 2 naval factory: a covered workshop and a single pier-mounted jib crane.
     NavalFactoryT2,
@@ -3281,27 +3281,55 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.frustum([0.0, 0.0], [0.47, 0.5], [0.085, 0.075], 8);
         }
         Shape::ExtractorT2 => {
-            mesh.frustum([0.0, 0.0], [-0.5, -0.1], [0.5, 0.36], 6);
-            mesh.paint(Material::Metal);
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.0, 0.0], [-0.5, -0.32], [0.5, 0.45], 6);
+            mesh.paint(Material::Trim);
+            mesh.frustum([0.0, 0.0], [-0.32, -0.24], [0.45, 0.4], 6);
+            // Three exposed rams feed one wellhead. Their shoes follow the hexagonal footing.
             for index in 0..3 {
-                let angle = 0.5 + index as f32 / 3.0 * std::f32::consts::TAU;
-                mesh.frustum([angle.cos() * 0.3, angle.sin() * 0.3], [-0.1, 0.3], [0.07, 0.05], 6);
+                let angle = index as f32 * std::f32::consts::TAU / 3.0;
+                let (sin, cos) = angle.sin_cos();
+                let at = [cos * 0.285, sin * 0.285];
+                mesh.paint(Material::Trim);
+                mesh.frustum(at, [-0.24, 0.02], [0.12, 0.11], 8);
+                mesh.paint(Material::Metal);
+                mesh.frustum(at, [0.02, 0.21], [0.058, 0.058], 8);
+                mesh.paint(Material::Hull);
+                mesh.frustum(at, [0.21, 0.28], [0.104, 0.095], 8);
+                mesh.beam([at[0], at[1], 0.245], [cos * 0.07, sin * 0.07, 0.12], 0.037, 0.033);
             }
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.0], [-0.24, 0.17], [0.13, 0.1], 8);
             mesh.paint(Material::Glow);
-            mesh.frustum([0.0, 0.0], [-0.1, 0.5], [0.16, 0.0], 6);
+            mesh.frustum([0.0, 0.0], [0.17, 0.22], [0.1, 0.08], 8);
         }
         Shape::ExtractorT3 => {
-            mesh.frustum([0.0, 0.0], [-0.5, -0.05], [0.5, 0.4], 8);
-            mesh.paint(Material::Glow);
-            mesh.frustum([0.0, 0.0], [-0.05, 0.03], [0.42, 0.42], 12);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.48, -0.43, -0.5], [0.48, 0.43, -0.35], 0.11);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.44, -0.39, -0.35], [0.44, 0.39, -0.29], 0.09);
             mesh.paint(Material::Metal);
-            for (x, y) in [(0.27_f32, 0.27_f32), (-0.27, 0.27), (-0.27, -0.27), (0.27, -0.27)] {
-                mesh.frustum([x, y], [0.03, 0.35], [0.06, 0.05], 6);
+            mesh.frustum([0.0, 0.0], [-0.29, -0.19], [0.22, 0.2], 12);
+            mesh.frustum([0.0, 0.0], [-0.19, 0.34], [0.07, 0.07], 8);
+            mesh.paint(Material::Glow);
+            mesh.frustum([0.0, 0.0], [-0.19, -0.13], [0.16, 0.14], 12);
+            // Raked legs leave the drill string visible through the frame.
+            for side in [-1.0_f32, 1.0] {
+                mesh.paint(Material::Metal);
+                mesh.beam([side * 0.22, -0.18, 0.08], [side * 0.22, 0.18, 0.08], 0.025, 0.025);
+                for end in [-1.0_f32, 1.0] {
+                    mesh.paint(Material::Hull);
+                    mesh.beam([side * 0.32, end * 0.26, -0.29], [side * 0.15, end * 0.11, 0.35], 0.048, 0.048);
+                    mesh.paint(Material::Metal);
+                    mesh.beam([side * 0.31, end * 0.25, -0.26], [side * 0.22, 0.0, 0.08], 0.022, 0.022);
+                }
             }
             mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [0.03, 0.3], [0.22, 0.16], 8);
+            mesh.bevel([-0.22, -0.16, 0.32], [0.22, 0.16, 0.41], 0.035);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.21, -0.145, 0.41], [0.21, 0.145, 0.48], 0.035);
             mesh.paint(Material::Glow);
-            mesh.frustum([0.0, 0.0], [0.3, 0.5], [0.12, 0.0], 8);
+            mesh.block([-0.13, -0.035, 0.48], [0.13, 0.035, 0.49]);
         }
         // A quayside jib leaves the ship visible alongside the covered workshop.
         Shape::NavalFactoryT2 => {
