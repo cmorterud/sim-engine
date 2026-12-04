@@ -36,23 +36,33 @@ jobs:
             exit 1
           fi
 
-  # Compiling takes nearly all of the time, and each profile compiles everything separately,
-  # so each job builds for itself and keeps its own cache instead of sharing artifacts.
+  # Compiling used to take nearly all of the time, so each job builds for itself and keeps its
+  # own cache instead of sharing artifacts. The balance duels now take most of a release run
+  # (about 13 of its 20 test minutes on 2026-12-04, when a slow runner pushed the whole job past
+  # its 30-minute limit), so they run in a job of their own beside the other release tests.
   build-and-test:
-    name: Build and test (${{ matrix.profile }})
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      # Let the other job finish, so that one run shows every failure.
+      # Let the other jobs finish, so that one run shows every failure.
       fail-fast: false
       matrix:
         include:
           # Some tests only run in release builds, such as the full-length determinism checks.
-          - profile: release
+          - name: Release tests
+            profile: release
             flags: --release
+            tests: all-but-balance
+          - name: Balance duels (release)
+            profile: release
+            flags: --release
+            tests: balance
           # Arithmetic overflow only fails loudly in unoptimized builds.
-          - profile: unoptimized
+          - name: Build and test (unoptimized)
+            profile: unoptimized
             flags: ""
+            tests: all
     steps:
       - uses: actions/checkout@v7
 
@@ -85,6 +95,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
+          # The two release jobs share one cache: whichever saves first keeps it.
           key: ${{ runner.os }}-${{ env.RUST_VERSION }}-${{ matrix.profile }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-${{ env.RUST_VERSION }}-${{ matrix.profile }}-
@@ -92,13 +103,31 @@ jobs:
       - name: Build
         run: cargo build --locked ${{ matrix.flags }}
 
+      # Every test target but the balance duels is listed by name, so that a new test file is
+      # picked up without editing this workflow.
       - name: Test
-        run: cargo test --locked ${{ matrix.flags }}
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          case "$TESTS" in
+            balance)
+              cargo test --locked ${{ matrix.flags }} --test balance_test ;;
+            all-but-balance)
+              targets=()
+              for file in tests/*.rs; do
+                name=$(basename "$file" .rs)
+                [ "$name" = balance_test ] || targets+=(--test "$name")
+              done
+              cargo test --locked ${{ matrix.flags }} --lib --bins "${targets[@]}"
+              cargo test --locked ${{ matrix.flags }} --doc ;;
+            *)
+              cargo test --locked ${{ matrix.flags }} ;;
+          esac
 
       # Every target, the tests, examples, and benchmarks too, with warnings as errors. Once, in
-      # the release job, which has the release build cached already.
+      # the release tests job.
       - name: Lint
-        if: matrix.profile == 'release'
+        if: matrix.tests == 'all-but-balance'
         run: cargo clippy --locked --release --all-targets -- -D warnings
 
       # So that a failure from a full disk says so.
@@ -108,8 +137,25 @@ jobs:
 
       # Compiled but not run: timing limits would give false failures on shared runners.
       - name: Check that benchmarks compile
-        if: matrix.profile == 'release'
+        if: matrix.tests == 'all-but-balance'
         run: cargo bench --no-run --locked
+
+  # The check main's rules require: the release tests and the balance duels both passed.
+  release-gate:
+    name: Build and test (release)
+    needs: build-and-test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both release jobs to pass
+        env:
+          RESULT: ${{ needs.build-and-test.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::Release tests or balance duels did not succeed: $RESULT"
+            exit 1
+          fi
 
   # All runners execute the same seeded scenarios and upload actual checkpoints.
   determinism:
