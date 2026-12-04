@@ -11,7 +11,7 @@ const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
-const NOT_DERIVED_YET: usize = 20;
+const NOT_DERIVED_YET: usize = 18;
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -480,4 +480,20 @@ fn the_t2_artillery_reaches_by_the_battleship() {
     let table = targets();
     let band = table["domains"]["cells"]["battleship_over_t2_artillery_reach"].as_array().expect("a band").iter().map(number).collect::<Vec<_>>();
     assert_near("The T2 Artillery Installation's reach", range(&db, "t2_artillery"), range(&db, "t3_battleship") / ((band[0] + band[1]) / 2.0), 0.002);
+}
+
+/// Artillery's shells (balance::artillery_shell_speed): a shell lobbed at one angle flies for a
+/// time that goes as the square root of its reach, from the Light Artillery's.
+#[test]
+fn every_artillery_shell_flies_by_the_square_root_of_its_reach() {
+    let db = BlueprintDb::standard();
+    let mut count = 0;
+    for unit in db.iter() {
+        for weapon in weapons(unit) {
+            let Some(speed) = sim_engine::balance::artillery_shell_speed(&db, unit, weapon) else { continue };
+            assert!((weapon.projectile_speed.to_num::<f64>() - speed).abs() < 0.051, "{}'s shell flies at {speed}", unit.key);
+            count += 1;
+        }
+    }
+    assert!(count >= 3, "only {count} artillery shells");
 }
