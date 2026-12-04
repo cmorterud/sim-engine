@@ -74,37 +74,37 @@ sensors = "rule: its role's sight over its reach in balance::t2_land_roles"
 
 [units.land_factory_t1]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.land_factory_t1"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: today's T1 build power, [economy] factory_build_power_t1 (the design owner's pick of one T1 anchor a family, 2026-11-28)"
 
 [units.land_factory_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.land_factory_t2"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
 [units.mass_extractor]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_extractor"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its income, upkeep and the build power that drives its upgrade ([economy] extractor_income_t1, [economy] extractor_upkeep_t1, [economy] extractor_build_power_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
 
 [units.power_generator]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.power_generator"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its income ([economy] generator_income_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
 
 [units.mass_storage]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_storage"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its storage ([economy] mass_storage_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
 
 [units.t1_point_defense]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_point_defense"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what meets [point_defenses] t1_tank_seconds and commander_seconds, the design owner's (balance::point_defense_damage)"
 range = "rule: [model] point_defense_under_artillery, a fifth inside T1 artillery's"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
@@ -112,13 +112,13 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 
 [units.shield_generator]
 health = "rule: the middle of what a Heavy Tank destroys, through its dome, in [kills] t2_heavy_tank.shield_generator"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "not derived yet: held, its dome's size and upkeep; its health and regeneration are the design owner's, one cruiser held and two break it, one broadside takes it down ([broadsides] t3_battleship)"
 
 [units.tactical_missile_launcher]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_launcher"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what meets [kills] tactical_missile_launcher, two to a commander or a field rig"
 range = "rule: [missiles] tactical_reach_over_smallest_map of the smallest bundled map's side"
 timing = "anchor: its cruise height [constants] tactical_cruise_height, the design owner's; its reload the design owner's ([inherited] reloads), its missile at [constants] tactical_missile_speed"
@@ -128,13 +128,13 @@ special = "anchor: the design owner's stock ([inherited] max_stock)"
 
 [units.tactical_missile_defense]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_defense"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "anchor: a mount's reach and reload [constants] tactical_defense_mount, the same wherever it is carried, the design owner's; its one mount [constants] tactical_defense_mounts"
 
 [units.strategic_missile_launcher]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_launcher"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: its inner ring destroys every unit and structure short of an experimental ([inherited] nuke_inner_kills_all_but_experimentals), its outer every T1 land unit ([inherited] nuke_outer_kills_every_t1_land_unit), at the design owner's sizes ([inherited] nuke_ring_radii)"
 range = "rule: [missiles] strategic_reach_over_largest_map of the largest bundled map's side"
 timing = "anchor: its cruise height [constants] strategic_cruise_height, the design owner's; its missile at [constants] strategic_missile_speed"
@@ -144,14 +144,14 @@ special = "anchor: the design owner's stock ([inherited] max_stock)"
 
 [units.strategic_missile_defense]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_defense"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its interceptor's build time over [missiles] interceptor_over_strategic of the strategic missile's [missiles] build_seconds"
 special = "anchor: its reach [constants] strategic_defense_range, the design owner's; its stock is the design owner's ([inherited] max_stock)"
 
 [units.land_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.land_factory_t3"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
@@ -173,26 +173,26 @@ economy = "not derived yet: held, today's build range; its build power by rule, 
 
 [units.radar]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.radar"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "not derived yet: held, its sensors' reach"
 economy = "anchor: its upkeep and the build power that drives its upgrade ([economy] sensor_upkeep_t1, [economy] sensor_build_power_t1)"
 
 [units.deep_scan_array]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.deep_scan_array"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "not derived yet: held, its sensors' reach"
 economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple"
 
 [units.stealth_field_generator]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.stealth_field_generator"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its upkeep, the one of its kind ([economy] stealth_field_upkeep_t2)"
 special = "not derived yet: held, its stealth field and decoys"
 
 [units.rig_yard]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.rig_yard"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "not derived yet: the inspiration's build power"
 
@@ -210,39 +210,39 @@ special = "rule: its blast on death deals its own health, [constants] death_blas
 
 [units.mass_extractor_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_extractor_t2"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income its tier's line unit's mass in the T1 extractor's time ([economy] extractor_income_t1), its upkeep [economy] extractor_upkeep_tier_multiple, the build power that drives its upgrade [economy] extractor_build_power_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
 
 [units.mass_extractor_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_extractor_t3, inside [broadsides] t3_battleship.mass_extractor_t3, one broadside"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income its tier's line unit's mass in the T1 extractor's time ([economy] extractor_income_t1), its upkeep [economy] extractor_upkeep_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
 
 [units.geothermal_plant]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.geothermal_plant"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its income ([economy] geothermal_income_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
 
 [units.mass_fabricator]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_fabricator"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income is the anchor ([economy] fabricator_income_t2), its rate [economy] energy_per_materiel, its tier's; its adjacency its anchors given by contact ([adjacency] anchors)"
 special = "rule: its blast on death while running deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.mass_fabricator_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_fabricator_t3"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income [economy] fabricator_tier_multiple, its rate [economy] energy_per_materiel, its tier's; its adjacency its anchors given by contact ([adjacency] anchors)"
 special = "rule: its blast on death while running deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.air_factory]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.air_factory"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: today's T1 build power, [economy] factory_build_power_t1 (the design owner's pick of one T1 anchor a family, 2026-11-28)"
 
@@ -275,7 +275,7 @@ sensors = "not derived yet: held, its vision and radar"
 
 [units.t1_aa_turret]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_aa_turret"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "not derived yet: held, the inspiration's two shots as one"
 range = "rule: [model] static_anti_air_over_mobile"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is the [shells] anti_air_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
@@ -293,13 +293,13 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 
 [units.air_factory_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.air_factory_t2"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
 [units.air_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.air_factory_t3"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
@@ -352,7 +352,7 @@ sensors = "rule: it sees a little past its longest gun, as the land line does (b
 
 [units.t2_flak]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_flak"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "not derived yet: held, its shell"
 range = "rule: [model] static_anti_air_over_mobile"
 timing = "not derived yet: held, its spread; its burst [splash] kept_anti_air, the design owner's; its reload the design owner's ([inherited] reloads), its shell the [shells] flak_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
@@ -360,7 +360,7 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 
 [units.t3_sam]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_sam"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: [kills] t3_sam.t2_gunship and t3_sam.t3_strategic_bomber"
 range = "rule: [model] static_anti_air_over_mobile, over what T3's mobile anti-air would reach"
 timing = "rule: its missile does not splash ([splash], the design owner's); its missile flies at the [shells] anti_air_speed anchor (balance::shell_speed), its reload is [kill_times] sam_t2_gunship and sam_t3_strategic_bomber, its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
@@ -378,51 +378,51 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 
 [units.land_factory_t2_support]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.land_factory_t2_support"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
 [units.land_factory_t3_support]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.land_factory_t3_support"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
 [units.air_factory_t2_support]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.air_factory_t2_support"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
 [units.air_factory_t3_support]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.air_factory_t3_support"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
 
 [units.power_generator_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.power_generator_t2"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income [economy] generator_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
 special = "rule: its blast on death deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.power_generator_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.power_generator_t3"
-body = "not derived yet: held, its footprint"
+body = "anchor: its footprint the design owner's own, [footprints] own (2026-12-04: the T3 blasts are sized by it)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "rule: its income [economy] generator_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
 special = "rule: its blast on death deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.radar_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.radar_t2"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "not derived yet: held, its sensors' reach"
 economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple, the build power that drives its upgrade [economy] sensor_build_power_tier_multiple"
 
 [units.t2_point_defense]
 health = "rule: the middle of what a lone Medium Tank destroys in [kills] t1_medium_tank.t2_point_defense, the design owner's"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what meets [point_defenses] t1_tank_seconds, the design owner's (balance::point_defense_damage)"
 range = "rule: [point_defenses] reach_over_t1, the design owner's (balance::point_defense_reach)"
 timing = "not derived yet: the inspiration's spread; its blast very small ([splash] very_small), the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
@@ -430,19 +430,19 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 
 [units.airfield]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.airfield"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "anchor: the design owner's pads and repair, a mechanic rule ([price_list.unlisted] airfield)"
 
 [units.energy_storage]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.energy_storage"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its storage ([economy] energy_storage_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
 
 [units.t2_artillery]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_artillery, inside [kills] t3_strategic_bomber.t2_artillery, two bombs"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what meets [kills] t2_artillery, two to a T1 or T2 point defense"
 range = "rule: the battleship's reach over the middle of [domains.cells] battleship_over_t2_artillery_reach"
 timing = "not derived yet: the inspiration's shell; its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, the T2 generator's, its spread [kills] t2_artillery_spread, its turret's swivel balance::turret_swivel"
@@ -451,7 +451,7 @@ economy = "anchor: its energy a shot ([economy] artillery_energy_per_shot_t2)"
 
 [units.t3_artillery]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_artillery"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the least that meets [kills] t3_artillery_kills_every_t3_land_unit, the Siege Walker's health"
 range = "not derived yet: the inspiration's, across a map"
 timing = "not derived yet: the inspiration's shell; its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, a little over the T3 generator's, its spread [kills] t3_artillery_spread, its turret's swivel balance::turret_swivel"
@@ -480,7 +480,7 @@ sensors = "not derived yet: held, its vision and radar"
 
 [units.naval_factory]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.naval_factory"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: today's T1 build power, [economy] factory_build_power_t1 (the design owner's pick of one T1 anchor a family, 2026-11-28)"
 
@@ -496,25 +496,25 @@ sensors = "not derived yet: held, its radar and sonar, by its role; its vision i
 
 [units.naval_factory_t2]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its build power the design owner's own number ([economy] factory_build_power_held, owned 2026-12-04: the line-ship rule moved the island games too far)"
 
 [units.naval_factory_t3]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its build power the design owner's own number ([economy] factory_build_power_held, owned 2026-12-04: the line-ship rule moved the island games too far)"
 
 [units.naval_factory_t2_support]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2_support"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its build power the design owner's own number ([economy] factory_build_power_held, owned 2026-12-04: the line-ship rule moved the island games too far)"
 
 [units.naval_factory_t3_support]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3_support"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 economy = "anchor: its build power the design owner's own number ([economy] factory_build_power_held, owned 2026-12-04: the line-ship rule moved the island games too far)"
 
@@ -584,19 +584,19 @@ sensors = "not derived yet: held, its vision and sonar"
 
 [units.t1_sonar]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_sonar"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "not derived yet: held, its sensors' reach"
 economy = "anchor: its upkeep and the build power that drives its upgrade ([economy] sensor_upkeep_t1, [economy] sensor_build_power_t1)"
 
 [units.t2_sonar]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_sonar"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "not derived yet: held, its sensors' reach"
 economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple"
 
 [units.t1_torpedo_launcher]
 health = "rule: the middle of what a frigate's gun breaks in [kills] t1_frigate.t1_torpedo_launcher, the design owner's count"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what sinks a frigate in [kills] t1_torpedo_launcher.t1_frigate, the design owner's count"
 range = "rule: [model] point_defense_over_direct_fire_min, past the frigate's gun"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its torpedo at [constants] torpedo_speed"
@@ -604,7 +604,7 @@ sensors = "not derived yet: held, its sonar, by its role; its vision is its tier
 
 [units.t2_torpedo_launcher]
 health = "rule: the middle of what a destroyer's guns break in [kills] t2_destroyer.t2_torpedo_launcher, the design owner's count"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what sinks a destroyer in [kills] t2_torpedo_launcher.t2_destroyer, the design owner's count"
 range = "rule: [model] point_defense_over_direct_fire_min, past the destroyer's guns"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its torpedoes at [constants] torpedo_speed"
@@ -733,7 +733,7 @@ special = "rule: its decoys three times as often as the destroyer's, as its torp
 
 [units.t3_heavy_point_defense]
 health = "rule: the middle of what a lone Medium Tank destroys in [kills] t1_medium_tank.t3_heavy_point_defense, the design owner's"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what meets [point_defenses] commander_seconds, the design owner's (balance::point_defense_damage)"
 range = "rule: [point_defenses] reach_over_t1, the design owner's (balance::point_defense_reach)"
 timing = "not derived yet: the inspiration's spread; its blast very small ([splash] very_small), the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
@@ -741,13 +741,13 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 
 [units.t3_heavy_shield]
 health = "rule: the middle of what a Heavy Walker destroys, through its dome, in [kills] t3_heavy_walker.t3_heavy_shield"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
 special = "not derived yet: held, its dome's size and upkeep; its health and regeneration [kill_times] battleship_breaks_t3_shield"
 
 [units.wall]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.wall"
-body = "not derived yet: held, its footprint"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "not derived yet: held, today's vision"
 
 [units.t1_light_transport]

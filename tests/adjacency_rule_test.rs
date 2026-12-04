@@ -40,3 +40,33 @@ fn every_giver_gives_its_anchors_by_contact() {
     }
     assert_eq!(checked.len(), anchors.len(), "every anchored giver is a unit's");
 }
+
+/// One footprint a job (`[footprints]`, D3, the design owner's pick, 2026-12-02): a naval
+/// factory's, a factory's, a listed support structure's, else a point structure's.
+#[test]
+fn every_structure_has_its_jobs_footprint() {
+    use sim_engine::sim::blueprints::FactoryKind;
+    let targets: toml::Table = sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let table = &targets["footprints"];
+    let size = |job: &str| table["size"][job].as_integer().expect("a whole size");
+    let listed = |list: &str, key: &str| table[list].as_array().expect("a list").iter().any(|entry| entry.as_str() == Some(key));
+    let db = BlueprintDb::standard();
+    let mut checked = 0;
+    for unit in db.iter().filter(|unit| unit.footprint > 0) {
+        if let Some(own) = table["own"].get(&unit.key) {
+            assert_eq!(i64::from(unit.footprint), own.as_integer().expect("a whole size"), "{}, the design owner's own", unit.key);
+            checked += 1;
+            continue;
+        }
+        let job = match unit.factory_kind {
+            Some(FactoryKind::Naval) => "naval_factory",
+            Some(_) => "factory",
+            None if listed("factories_without_a_kind", &unit.key) => "factory",
+            None if listed("support", &unit.key) => "support",
+            None => "point",
+        };
+        assert_eq!(i64::from(unit.footprint), size(job), "{}, a {job} structure", unit.key);
+        checked += 1;
+    }
+    assert_eq!(checked, 51, "every structure");
+}
