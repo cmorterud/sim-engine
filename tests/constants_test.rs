@@ -256,3 +256,28 @@ fn builders_and_rigs_follow_their_rules() {
     assert!((field.build_power.to_num::<f64>() - rig.build_power.to_num::<f64>() * multiple * multiple).abs() < 0.5, "the Field Rig's build power");
     assert_eq!((field.mass_income, field.energy_income, field.mass_storage, field.energy_storage, field.build_range), (rig.mass_income, rig.energy_income, rig.mass_storage, rig.energy_storage, rig.build_range), "the Field Rig keeps the Command Rig's economy");
 }
+
+/// The sensor buildings (`[sensors]`, 2026-12-04): the T1 Radar and T1 Sonar warn
+/// `warning_seconds` ahead of their domain's T1 line unit, and each higher tier keeps its
+/// multiple of its T1 building's reach.
+#[test]
+fn sensor_buildings_warn_by_their_rule() {
+    use sim_engine::sim::blueprints::TICKS_PER_SECOND;
+    let db = BlueprintDb::standard();
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let sensors = &table["sensors"];
+    let seconds = number(&sensors["warning_seconds"]);
+    let unit = |key: &str| db.get(db.id(key));
+    let reach = |key: &str| {
+        let building = unit(key);
+        building.radar.to_num::<f64>().max(building.sonar.to_num::<f64>())
+    };
+    for (key, line) in sensors["warns_against"].as_table().expect("anchors") {
+        let speed = unit(line.as_str().expect("a key")).speed.to_num::<f64>() * TICKS_PER_SECOND as f64;
+        assert!((reach(key) - seconds * speed).abs() < 1.0, "{key} sees {} for {seconds} s of {line}", reach(key));
+    }
+    for (key, rule) in sensors["tier_multiples"].as_table().expect("tiers") {
+        let wanted = reach(rule["of"].as_str().expect("a key")) * number(&rule["times"]);
+        assert!((reach(key) - wanted).abs() < 1.0, "{key} sees {}, not {wanted:.0}", reach(key));
+    }
+}
