@@ -27,6 +27,7 @@ pub enum Shape {
     Factory,
     Extractor,
     Generator,
+    /// Twin bulk silos joined by a loading bridge.
     Storage,
     /// The point defense's gun, which swivels to aim.
     PointDefense,
@@ -1930,17 +1931,21 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         }
         Shape::EnergyStorage => {
             mesh.paint(Material::Hull);
-            mesh.bevel([-0.5, -0.5, -0.5], [0.5, 0.5, -0.38], 0.03);
-            for x in [-0.3_f32, 0.0, 0.3] {
+            mesh.bevel([-0.49, -0.47, -0.5], [0.49, 0.47, -0.36], 0.05);
+            // Three insulated capacitor banks share a bus across their rear terminals.
+            for x in [-0.30_f32, 0.0, 0.30] {
                 mesh.paint(Material::Trim);
-                mesh.bevel([x - 0.11, -0.36, -0.38], [x + 0.11, 0.36, 0.26], 0.02);
+                mesh.bevel([x - 0.12, -0.37, -0.36], [x + 0.12, 0.35, 0.18], 0.04);
                 mesh.paint(Material::Panel);
-                mesh.block([x - 0.115, -0.365, -0.02], [x + 0.115, 0.365, 0.08]);
+                mesh.bevel([x - 0.105, -0.35, 0.18], [x + 0.105, 0.33, 0.22], 0.025);
                 mesh.paint(Material::Glow);
-                mesh.block([x - 0.07, -0.3, 0.26], [x + 0.07, 0.3, 0.31]);
+                mesh.block([x - 0.046, -0.27, 0.22], [x + 0.046, 0.025, 0.24]);
+                mesh.paint(Material::Hull);
+                mesh.frustum([x, 0.22], [0.22, 0.36], [0.055, 0.055], 8);
+                mesh.frustum([x, 0.22], [0.265, 0.295], [0.082, 0.082], 8);
             }
             mesh.paint(Material::Metal);
-            mesh.block([-0.42, -0.04, 0.31], [0.42, 0.04, 0.35]);
+            mesh.bevel([-0.36, 0.175, 0.36], [0.36, 0.265, 0.405], 0.014);
         }
         Shape::Sonar => {
             let float = [[-0.2, -0.36], [0.2, -0.36], [0.4, 0.0], [0.2, 0.36], [-0.2, 0.36], [-0.4, 0.0]];
@@ -1983,12 +1988,21 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.block([corner_x.min(corner_x - 0.04 * x), corner_y.min(corner_y - 0.16 * y), 0.1], [corner_x.max(corner_x - 0.04 * x), corner_y.max(corner_y - 0.16 * y), 0.5]);
             }
         }
-        // A wide storage drum with a domed lid.
         Shape::Storage => {
             mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [-0.5, 0.15], [0.46, 0.46], 10);
-            mesh.paint(Material::Trim);
-            mesh.frustum([0.0, 0.0], [0.15, 0.5], [0.46, 0.14], 10);
+            mesh.bevel([-0.49, -0.32, -0.5], [0.49, 0.32, -0.37], 0.06);
+            for x in [-0.235_f32, 0.235] {
+                mesh.paint(Material::Hull);
+                mesh.frustum([x, 0.0], [-0.37, 0.12], [0.22, 0.22], 12);
+                mesh.paint(Material::Metal);
+                mesh.frustum([x, 0.0], [-0.17, -0.12], [0.23, 0.23], 12);
+                mesh.paint(Material::Trim);
+                mesh.frustum([x, 0.0], [0.12, 0.28], [0.23, 0.09], 12);
+                mesh.paint(Material::Metal);
+                mesh.frustum([x, 0.0], [0.28, 0.345], [0.065, 0.065], 8);
+            }
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.30, -0.052, 0.34], [0.30, 0.052, 0.415], 0.02);
         }
         // A stepped plinth with a team-colored ring, for turrets to stand on.
         Shape::PointDefenseBase => mesh.defense_ring(),
