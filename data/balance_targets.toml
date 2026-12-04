@@ -150,9 +150,12 @@ geothermal_income_t1 = 100
 # engineers 5, 12, 30. Support factories build at their headquarters' power. A factory's cost
 # follows its build power ([price_list.factories]). The soaks (2026-11-28) kept the first T2 and
 # T3 factories and the match lengths within a minute or two.
-# Naval factories keep today's 20, 90 and 150, the design owner's knob (2026-11-29): by the rule,
-# 20, 55 and 150, the T2 naval factory built 39% slower, and on Scattered Isles each side's fleet
-# by 20 minutes was a third smaller (over four seeds), with 10% more aircraft.
+# Naval factories keep 20, 90 and 150, the design owner's own numbers (2026-11-29, owned
+# 2026-12-04): by the land-style multiple, 20, 55 and 150, the T2 naval factory built 39% slower,
+# and on Scattered Isles each side's fleet by 20 minutes was a third smaller (over four seeds),
+# with 10% more aircraft. By the line ship's build time a square root of 2 longer a tier, 20, 71
+# and 148, the island fleets were 19% smaller, with 56% more aircraft and matches 3.5 minutes
+# longer (8 seeds, 2026-12-04).
 factory_build_power_t1 = 20
 factory_build_power_tier_multiple = { land = 2.121, air = 2.449 }
 factory_build_power_held = ["naval"]
