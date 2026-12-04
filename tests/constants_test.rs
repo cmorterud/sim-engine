@@ -300,3 +300,25 @@ fn domes_hold_whole_shots_and_owned_handling_names_real_units() {
         }
     }
 }
+
+/// The design owner's pick (2026-12-04, "Spread rule, own the rest"): each gun in `by_angle` misses
+/// by the anchor's angle, its spread over its reach, to a whole unit; every owned key is a unit.
+#[test]
+fn direct_fire_spreads_miss_by_the_battleships_angle() {
+    let (constants, db) = (constants(), BlueprintDb::standard());
+    let spreads = constants["spreads"].as_table().expect("[constants.spreads]");
+    let anchor = db.get(db.id(spreads["angle_anchor"].as_str().expect("a unit"))).weapon.expect("a gun");
+    let angle = anchor.spread.to_num::<f64>() / anchor.range.to_num::<f64>();
+    for key in spreads["by_angle"].as_array().expect("a list") {
+        let unit = db.get(db.id(key.as_str().expect("a key")));
+        for weapon in weapons(unit).filter(|weapon| weapon.spread > 0) {
+            let wanted = (weapon.range.to_num::<f64>() * angle).round();
+            assert_eq!(weapon.spread.to_num::<f64>(), wanted, "{key}'s gun misses by the anchor's angle");
+        }
+    }
+    for (family, list) in constants["owned"].as_table().expect("[constants.owned]") {
+        for key in list.as_array().expect("a list") {
+            assert!(db.find(key.as_str().expect("a key")).is_some(), "{family}: {key} is a unit");
+        }
+    }
+}

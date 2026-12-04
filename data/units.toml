@@ -1465,9 +1465,9 @@ sonar = 720
 # 10 seconds (once a second from 2026-11-24 to 2026-11-25, when destroyers were to beat submarines).
 torpedo_defense = { range = 600, reload_ticks = 100 }
 movement = "naval"
-weapon = { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 7, turn_rate = 547, spread = 7 }
+weapon = { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 7, turn_rate = 547, spread = 3 }
 extra_weapons = [
-    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 7, turn_rate = 547, spread = 7 },
+    { range = 1255, reload_ticks = 40, projectile_speed = 60, damage = 439, splash_radius = 7, turn_rate = 547, spread = 3 },
     # Its anti-air reaches 1.2 times its tier's static anti-air, the Flak Cannon's 1,000
     # ([model] ship_anti_air_over_static).
     { range = 1200, reload_ticks = 14, projectile_speed = 90, damage = "15.5", targets = "air", turn_rate = 180 },
@@ -2318,7 +2318,7 @@ health = 8115
 footprint = 1
 vision = 580
 # A gatling cannon, about 399 damage a second.
-weapon = { range = 1448, reload_ticks = 7, projectile_speed = 265, damage = "279.3", splash_radius = 4, turn_rate = 516, spread = 4 }
+weapon = { range = 1448, reload_ticks = 7, projectile_speed = 265, damage = "279.3", splash_radius = 4, turn_rate = 516, spread = 3 }
 
 # The T3 dome: a little more regeneration a second than the T2 one, and far more health, so it
 # heals more slowly for its size, in about three minutes. One battleship, unassisted, wears it

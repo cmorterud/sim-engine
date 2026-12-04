@@ -11,7 +11,7 @@ const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
-const NOT_DERIVED_YET: usize = 18;
+const NOT_DERIVED_YET: usize = 0;
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -109,8 +109,7 @@ fn every_citation_resolves() {
 fn what_is_not_derived_yet_only_falls() {
     let db = BlueprintDb::standard();
     let left = db.iter().map(|unit| Family::ALL.into_iter().filter(|&family| family.applies(unit) && !derived(&unit.key, family)).count()).sum::<usize>();
-    assert!(left <= NOT_DERIVED_YET, "{left} unit families are not derived yet, more than {NOT_DERIVED_YET}: a rule was lost");
-    assert_eq!(left, NOT_DERIVED_YET, "{left} unit families are not derived yet: lower NOT_DERIVED_YET to it");
+    assert_eq!(left, NOT_DERIVED_YET, "{left} unit families are not derived yet, not {NOT_DERIVED_YET}: every family has a rule or an anchor (2026-12-04), so a rule was lost");
 }
 
 fn weapons(unit: &Blueprint) -> impl Iterator<Item = &WeaponDef> {
