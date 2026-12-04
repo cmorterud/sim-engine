@@ -1,8 +1,8 @@
 name: Coverage
 
 # How much of the code the tests run (README, Validate): line coverage by area and by file, in
-# the run's summary, and the full report, browsable line by line, as an artifact. It measures and
-# never fails a build, and the website does not wait for it.
+# the run's summary, the full report, browsable line by line, as an artifact, and the README's
+# coverage badge. It measures and never fails a build, and the website does not wait for it.
 on:
   push:
     branches: [main]
@@ -11,10 +11,13 @@ on:
 permissions:
   contents: read
 
-# Only the newest commit's coverage is worth having, so a newer push cancels an older run.
+# One run at a time, and a running one is never cancelled: an instrumented run takes close to an
+# hour, longer than main usually goes between merges, so cancelling on each push meant almost no
+# run finished. A newer push waits, and replaces any older one still waiting, so the next run
+# measures main's newest commit.
 concurrency:
   group: coverage-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   # Kept in step with CI.
@@ -26,7 +29,11 @@ jobs:
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The tests alone take 50 to 60 minutes instrumented; 60 cut some runs off just short.
+    timeout-minutes: 120
+    permissions:
+      # Only to push the badge's numbers to the badges branch.
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -111,3 +118,24 @@ jobs:
             coverage-html
             coverage.json
           retention-days: 30
+
+      # The README's badge: shields.io draws it from a small JSON file kept on its own branch,
+      # badges, which holds nothing else, so no account or token beyond this run's is needed.
+      # Only main's runs update it.
+      - name: Update the badge
+        if: github.ref == 'refs/heads/main'
+        run: |
+          share=$(jq -r '.data[0].totals.lines.percent' coverage.json)
+          color=$(jq -nr --argjson p "$share" 'if $p >= 80 then "brightgreen" elif $p >= 70 then "green"
+            elif $p >= 60 then "yellowgreen" elif $p >= 50 then "yellow" elif $p >= 40 then "orange" else "red" end')
+          mkdir badges && cd badges
+          jq -n --arg msg "$(printf '%.1f%%' "$share")" --arg color "$color" \
+            '{schemaVersion: 1, label: "coverage", message: $msg, color: $color}' > coverage.json
+          cat coverage.json
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.json
+          git commit -q -m "Coverage badge for ${GITHUB_SHA::7}"
+          # A single commit, replaced each time, so the branch never grows.
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" badges
