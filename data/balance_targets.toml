@@ -1370,9 +1370,10 @@ t3_heavy_gunship = 1.0
 ship_gun_speed = 60
 # Every torpedo: from a ship, a submarine, an aircraft or a launcher.
 torpedo_speed = 30
-# A tactical missile by what launches it: a structure's, slow, from far off; a ship's or a
-# submarine's; a vehicle's, quick, from close in. Every strategic missile at one speed.
-tactical_missile_speed = { structure = 28, ship = 32, vehicle = 40 }
+# Every tactical missile at one speed, whatever launches it: the design owner's (2026-12-04,
+# "320/s, the ships' speed"; it was 28 from a structure, 32 from a ship, 40 from a vehicle).
+# Every strategic missile at its own one speed.
+tactical_missile_speed = 32
 strategic_missile_speed = 25
 # The design owner's (2026-12-02, "Own them at today's values"): how high each missile cruises,
 # by what launches it, a ship's high over its own fleet, a submarine's and a structure's low, a
