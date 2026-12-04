@@ -109,29 +109,28 @@ fn the_installations_hit_as_designed() {
     }
 }
 
-/// Each splash weapon's blast reaches its size's share of a formation spacing of its own tier's
-/// line unit: narrow about one, medium about one and a half, wide about three.
+/// Which weapons splash and how far, by [splash] (the design owner, 2026-12-02): every tactical
+/// missile a tank's size, anti-air only where kept, no torpedo, each other weapon by its unit's size, and
+/// none where none is named. A strategic missile's rings are [inherited]'s.
 #[test]
-fn every_splash_weapon_is_its_size() {
+fn every_blast_is_the_design_owners_size() {
+    use sim_engine::sim::blueprints::{Targets, WeaponKind};
     let db = BlueprintDb::standard();
-    let table = targets();
-    let splash = table["splash"].as_table().expect("[splash]");
-    let mut checked = 0;
-    for (size, range) in [("narrow", "splash_reach_over_spacing"), ("medium", "medium_reach_over_spacing"), ("wide", "wide_reach_over_spacing")] {
-        let bounds = splash[range].as_array().expect("a range");
-        let (low, high) = (number(&bounds[0]), number(&bounds[1]));
-        for key in splash[size].as_array().expect("a list of units") {
-            let unit = db.get(db.id(key.as_str().expect("a unit key")));
-            let radius = match unit.tier {
-                1 => 9.0,
-                2 => 11.0,
-                _ => 13.0,
+    let missile = sim_engine::balance::tactical_missile_splash();
+    let mut splashing = 0;
+    for unit in db.iter() {
+        for weapon in unit.weapon.iter().chain(&unit.extra_weapons) {
+            let wanted = match weapon.kind {
+                WeaponKind::StrategicMissile => continue,
+                WeaponKind::TacticalMissile => missile,
+                _ if weapon.targets == Targets::Air => sim_engine::balance::anti_air_splash(&unit.key),
+                // Torpedoes strike one hull.
+                _ if weapon.targets == Targets::Naval => 0.0,
+                _ => sim_engine::balance::splash_size(&unit.key),
             };
-            let blast = unit.weapon.expect("a splash weapon").splash_radius.to_num::<f64>();
-            let reach = (blast + radius) / (2.5 * radius);
-            assert!((low..=high).contains(&reach), "{} is {size}, but its blast of {blast} reaches {reach:.2} spacings, not {low}-{high}", unit.key);
-            checked += 1;
+            assert_eq!(weapon.splash_radius.to_num::<f64>(), wanted, "{}'s blast", unit.key);
+            splashing += usize::from(wanted > 0.0);
         }
     }
-    assert!(checked >= 8, "only {checked} weapons");
+    assert!(splashing >= 15, "only {splashing} weapons splash");
 }

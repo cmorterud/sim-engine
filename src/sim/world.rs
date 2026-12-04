@@ -4225,6 +4225,34 @@ impl SimWorld {
                     aim.z = aim.z.min(terrain.water_level() - fp_int(TORPEDO_LAUNCH_DEPTH_UNITS));
                 }
                 let distance = sqrt_wide(start.distance_squared(&aim));
+                // An enemy dome stops a torpedo running in from outside it, as it does a shell
+                // (the design owner, 2026-12-03): the dome reaches below the water as far as
+                // above it, and a ship's shield guards it from torpedoes until it breaks.
+                if homing.underwater && distance > Fp::ZERO {
+                    let step = (aim - start).scaled(homing.speed.min(distance) / distance);
+                    let struck = domes
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, dome)| dome.team != projectile.source_team)
+                        .filter_map(|(index, dome)| dome_entry(start, step, dome.center, dome.radius, dome.height).map(|along| (along, index)))
+                        .min();
+                    if let Some((along, struck)) = struck {
+                        let part = |value: Fp| Fp::from_bits(((i64::from(value.to_bits()) * i64::from(along)) / (1 << FP_FRAC_BITS)) as i32);
+                        let impact = Vec3Fp::new(start.x + part(step.x), start.y + part(step.y), start.z + part(step.z));
+                        position.0 = impact;
+                        shield_impacts.push(ShieldImpactView {
+                            projectile: id,
+                            team: projectile.source_team,
+                            dome_team: domes[struck].team,
+                            point: [impact.x.to_bits(), impact.y.to_bits(), impact.z.to_bits()],
+                            center: domes[struck].center,
+                            splash: projectile.splash_radius.to_bits(),
+                        });
+                        shield_hits.push((domes[struck].id, projectile.damage));
+                        dead.push(id);
+                        continue;
+                    }
+                }
                 if distance <= homing.speed + Fp::from_bits(target.radius) {
                     position.0 = aim;
                     if projectile.splash_radius > Fp::ZERO {

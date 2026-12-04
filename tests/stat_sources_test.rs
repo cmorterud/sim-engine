@@ -11,7 +11,7 @@ const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
-const NOT_DERIVED_YET: usize = 188;
+const NOT_DERIVED_YET: usize = 182;
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -200,13 +200,19 @@ fn the_model_rules_the_table_claims_hold() {
 
     // The defense window: artillery reaches its multiple of its tier's line, and a point defense
     // the artillery's over point_defense_under_artillery.
-    let artillery = [("t1_light_artillery", "t1_medium_tank", 1), ("t2_mobile_missile_launcher", "t2_heavy_tank", 2), ("t3_mobile_artillery", "t3_heavy_walker", 3)];
+    let artillery = [("t1_light_artillery", "t1_medium_tank", 1), ("t2_mobile_missile_launcher", "t2_heavy_tank", 2)];
     for (key, line, tier) in artillery {
         assert_near(&format!("{key}'s reach"), range(&db, key), model_list("artillery_over_line", tier) * range(&db, line), reach_within);
     }
+    // The Mobile Heavy Artillery outranges the Heavy Point Defense by [siege] outrange_defense_min
+    // (the design owner's pick, 2026-12-03).
+    let edge = 1.0 + number(&targets()["siege"]["outrange_defense_min"]);
+    assert_near("t3_mobile_artillery's reach", range(&db, "t3_mobile_artillery"), (range(&db, "t3_heavy_point_defense") * edge).ceil(), reach_within);
     let under = model("point_defense_under_artillery");
-    for (key, over) in [("t1_point_defense", "t1_light_artillery"), ("t2_point_defense", "t2_mobile_missile_launcher"), ("t3_heavy_point_defense", "t3_mobile_artillery")] {
-        assert_near(&format!("{key}'s reach"), range(&db, key), range(&db, over) / under, reach_within);
+    assert_near("t1_point_defense's reach", range(&db, "t1_point_defense"), range(&db, "t1_light_artillery") / under, reach_within);
+    // The T2 and Heavy ones by the design owner's multiples of the T1 one's (2026-12-03).
+    for key in ["t2_point_defense", "t3_heavy_point_defense"] {
+        assert_near(&format!("{key}'s reach"), range(&db, key), sim_engine::balance::point_defense_reach(&db, key), reach_within);
     }
 
     // The navy: reach is the closing share of its speed over its time to kill.

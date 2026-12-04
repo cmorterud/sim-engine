@@ -704,7 +704,7 @@ fn artillery_blasts_all_the_debris_it_lands_among_but_not_trees_or_rocks() {
     use sim_engine::sim::components::WreckKind;
     let mut world = flat_map(false);
     let spot = point(1_400, 1_000);
-    let near = [debris_at(&mut world, "t1_light_walker", spot), debris_at(&mut world, "t1_light_walker", point(1_425, 1_010))];
+    let near = [debris_at(&mut world, "t1_light_walker", spot), debris_at(&mut world, "t1_light_walker", point(1_408, 1_004))];
     let far = debris_at(&mut world, "t1_light_walker", point(1_500, 1_000));
     let far_mass = wreck(&world, far).unwrap().mass;
     let tree = world.spawn_scenery(WreckKind::Tree, point(1_405, 995), Fp::ZERO);
@@ -713,7 +713,8 @@ fn artillery_blasts_all_the_debris_it_lands_among_but_not_trees_or_rocks() {
     let artillery = spawn_gunner(&mut world, "t1_light_artillery");
 
     world.advance_tick(&[SimCommand::AttackGround { units: vec![artillery], point: spot }]);
-    // A bot's debris has 100 health, so two 90-damage blasts finish it.
+    // A bot's debris has 100 health, so one blast finishes it; the second piece lies within the
+    // Light Artillery's blast of 11 (2026-12-03).
     run_ticks(&mut world, 200);
     for id in near {
         assert!(wreck(&world, id).is_none(), "debris inside the blast should be gone");

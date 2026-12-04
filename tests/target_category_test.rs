@@ -526,7 +526,9 @@ fn check_hits(case: &Case, failures: &mut Vec<String>) -> usize {
             }]);
         }
         let (mut picked, mut landed_aircraft, mut since_hit) = (Vec::new(), false, None);
-        for _ in 0..TICKS {
+        // At least twenty shots, for guns as slow and as wide as T3 artillery's (2026-12-03, when its
+        // blast shrank to the design owner's size).
+        for _ in 0..TICKS.max(20 * case.weapon.reload_ticks) {
             force_target(&mut world, shooter, bait_id);
             world.advance_tick(&[]);
             landed_aircraft |= !all_flying(&world, &dummies);
