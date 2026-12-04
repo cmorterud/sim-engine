@@ -918,12 +918,12 @@ impl MeshBuilder {
     }
 
     /// A half-round roof along Y, from the side walls at `half_width` up to `rise` above `z`.
-    fn arch(&mut self, half_width: f32, y: [f32; 2], z: f32, rise: f32, segments: usize) {
+    fn arch(&mut self, center_x: f32, half_width: f32, y: [f32; 2], z: f32, rise: f32, segments: usize) {
         let at = |index: usize, y: f32| {
             let angle = index as f32 / segments as f32 * std::f32::consts::PI;
-            Vec3::new(angle.cos() * half_width, y, z + angle.sin() * rise)
+            Vec3::new(center_x + angle.cos() * half_width, y, z + angle.sin() * rise)
         };
-        let part_center = Vec3::new(0.0, (y[0] + y[1]) * 0.5, z);
+        let part_center = Vec3::new(center_x, (y[0] + y[1]) * 0.5, z);
         for index in 0..segments {
             self.face(&[at(index, y[0]), at(index + 1, y[0]), at(index + 1, y[1]), at(index, y[1])], part_center);
         }
@@ -3157,7 +3157,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
 
             // A hangar along the north edge, open towards the pad.
             mesh.paint(Material::Trim);
-            mesh.arch(0.42, [0.36, 0.5], -0.44, 0.42, 10);
+            mesh.arch(0.0, 0.42, [0.36, 0.5], -0.44, 0.42, 10);
             // A control tower in the south-east corner.
             mesh.paint(Material::Hull);
             mesh.frustum([0.41, -0.41], [-0.44, 0.12], [0.06, 0.05], 6);
@@ -3173,22 +3173,26 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             // A larger hangar, with a lit sign over its door, and a wing down the west side.
             mesh.deck_wing(-1.0, [-0.3, 0.32], 0.3);
             mesh.paint(Material::Trim);
-            mesh.arch(0.44, [0.34, 0.5], -0.44, 0.5, 12);
+            mesh.arch(0.0, 0.44, [0.34, 0.5], -0.44, 0.5, 12);
             mesh.paint(Material::Glow);
-            mesh.block([-0.2, 0.335, -0.06], [0.2, 0.345, -0.02]);
+            mesh.block([-0.22, 0.33, -0.12], [0.22, 0.34, -0.09]);
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.25, 0.325, -0.44], [0.25, 0.345, -0.13], 0.02);
             // Control towers in both southern corners, joined by a gantry of approach lights.
             for x in [-0.41_f32, 0.41] {
                 mesh.paint(Material::Hull);
                 mesh.frustum([x, -0.41], [-0.44, 0.2], [0.06, 0.05], 6);
-                mesh.paint(Material::Glow);
-                mesh.frustum([x, -0.41], [0.2, 0.3], [0.08, 0.07], 6);
+                mesh.paint(Material::Glass);
+                mesh.frustum([x, -0.41], [0.2, 0.3], [0.075, 0.085], 6);
+                mesh.paint(Material::Trim);
+                mesh.frustum([x, -0.41], [0.3, 0.34], [0.09, 0.08], 6);
             }
             mesh.paint(Material::Metal);
-            mesh.block([-0.41, -0.43, 0.0], [0.41, -0.39, 0.04]);
+            mesh.block([-0.41, -0.44, 0.12], [0.41, -0.38, 0.16]);
             mesh.paint(Material::Glow);
             mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
                 for x in [-0.24_f32, -0.08, 0.08, 0.24] {
-                    mesh.block([x - 0.02, -0.43, -0.02], [x + 0.02, -0.39, 0.0]);
+                    mesh.block([x - 0.035, -0.435, 0.16], [x + 0.035, -0.385, 0.18]);
                 }
             });
         }
@@ -3199,12 +3203,15 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             // A great hangar along the north edge, divided into two bays, and a wing down each side.
             mesh.deck_wing(-1.0, [-0.3, 0.28], 0.36);
             mesh.deck_wing(1.0, [-0.3, 0.28], 0.36);
-            mesh.paint(Material::Trim);
-            mesh.arch(0.46, [0.3, 0.5], -0.44, 0.62, 14);
-            mesh.paint(Material::Hull);
-            mesh.block([-0.03, 0.29, -0.44], [0.03, 0.31, 0.16]);
-            mesh.paint(Material::Glow);
-            mesh.block([-0.44, 0.295, -0.1], [0.44, 0.305, -0.06]);
+            // Separate barrel roofs leave a visible valley between the two aircraft bays.
+            for x in [-0.24_f32, 0.24] {
+                mesh.paint(Material::Trim);
+                mesh.arch(x, 0.24, [0.27, 0.5], -0.44, 0.54, 12);
+                mesh.paint(Material::Metal);
+                mesh.bevel([x - 0.15, 0.25, -0.44], [x + 0.15, 0.275, -0.12], 0.025);
+                mesh.paint(Material::Glow);
+                mesh.block([x - 0.13, 0.255, -0.1], [x + 0.13, 0.27, -0.075]);
+            }
             // A tall tower with a turning radar dish, in the south-west corner.
             mesh.paint(Material::Hull);
             mesh.frustum([-0.41, -0.41], [-0.44, 0.28], [0.07, 0.05], 6);
