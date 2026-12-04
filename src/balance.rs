@@ -2126,9 +2126,15 @@ pub fn torpedo_bombers_to_break(db: &Arc<BlueprintDb>, fleet: &str, tier: u8, sq
 /// to 2.7 as the bomber's cost moved a few percent, rising and falling, so its cost followed the
 /// noise.
 fn torpedo_bombers_to_break_over_sizes(db: &Arc<BlueprintDb>, fleet: &str, tier: u8) -> f64 {
-    let sizes = battle_line_squadrons(fleet);
-    let count = sizes.clone().count() as f64;
-    sizes.map(|size| torpedo_bombers_to_break(db, fleet, tier, f64::from(size)).efficiency).sum::<f64>() / count
+    // Each size on a thread of its own: the Torpedo Bomber's cost solver measures this a dozen
+    // times, and it was the slowest check in the suite (16 minutes of one CI job on 2026-12-04).
+    // The sizes are summed in order, so the result is the same as measured one after another.
+    let sizes: Vec<u32> = battle_line_squadrons(fleet).collect();
+    let efficiencies: Vec<f64> = std::thread::scope(|scope| {
+        let runs: Vec<_> = sizes.iter().map(|&size| scope.spawn(move || torpedo_bombers_to_break(db, fleet, tier, f64::from(size)).efficiency)).collect();
+        runs.into_iter().map(|run| run.join().expect("a fleet size's duels finish")).collect()
+    });
+    efficiencies.iter().sum::<f64>() / sizes.len() as f64
 }
 
 /// The torpedo bombers it takes to break the T2 fleet, as a multiple of its cost, over the battle

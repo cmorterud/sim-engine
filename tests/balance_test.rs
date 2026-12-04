@@ -384,14 +384,24 @@ fn torpedo_boats_beat_an_equal_cost_of_submarines() {
 /// `[counters] counter_squadrons`: the counters cost what the duels they win derive (2026-11-27),
 /// the Torpedo Boat the most that keeps 0.70 against submarines, the Torpedo Bomber the least
 /// that needs twice the T2 fleet's cost to break it.
+/// One test for each counter, so that the two solvers, the slowest checks in the suite, run side by side.
+fn counter_costs_what_its_duel_derives(key: &str, derive: fn(&BlueprintDb) -> (BlueprintDb, f64)) {
+    let base = BlueprintDb::standard();
+    let (derived, _) = derive(&base);
+    let (cost, solved) = (cost_at(base.get(base.id(key)), 2), cost_at(derived.get(derived.id(key)), 2));
+    assert!((cost / solved - 1.0).abs() < 0.005, "{key} costs {cost:.1}, the duel it wins {solved:.1}");
+}
+
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release only")]
-fn counters_cost_what_the_duels_they_win_derive() {
-    let base = BlueprintDb::standard();
-    for (key, (derived, _)) in [("t2_torpedo_boat", derive_torpedo_boat(&base)), ("t2_torpedo_bomber", derive_torpedo_bomber(&base))] {
-        let (cost, solved) = (cost_at(base.get(base.id(key)), 2), cost_at(derived.get(derived.id(key)), 2));
-        assert!((cost / solved - 1.0).abs() < 0.005, "{key} costs {cost:.1}, the duel it wins {solved:.1}");
-    }
+fn the_torpedo_boat_costs_what_the_duel_it_wins_derives() {
+    counter_costs_what_its_duel_derives("t2_torpedo_boat", derive_torpedo_boat);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release only")]
+fn the_torpedo_bomber_costs_what_the_duel_it_wins_derives() {
+    counter_costs_what_its_duel_derives("t2_torpedo_bomber", derive_torpedo_bomber);
 }
 
 /// `[point_defenses]` (the design owner's, 2026-12-03): each point defense costs, reaches and hits
