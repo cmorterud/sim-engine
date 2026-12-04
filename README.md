@@ -7,6 +7,10 @@ Build an economy, out-produce your opponent across land, sea and air, and destro
 <p align="center">
   <a href="https://codymorterud.com/sim-engine/"><strong>▶ Play in your browser</strong></a>
   &nbsp;·&nbsp;
+  <a href="https://codymorterud.com/sim-engine/?watch&map=highland&seed=223&view=all">Watch the AI play itself</a>
+  &nbsp;·&nbsp;
+  <a href="https://codymorterud.com/sim-engine/?units">Unit database</a>
+  &nbsp;·&nbsp;
   <a href="docs/how-balance-works.md">How balance works</a>
   &nbsp;·&nbsp;
   <a href="#build-from-source">Build from source</a>
@@ -26,9 +30,13 @@ Build an economy, out-produce your opponent across land, sea and air, and destro
 
 - **Balance you can read.** A designer sets a few dozen targets, such as "a tank destroys a copy of itself in 14 seconds", and a model works out every unit's cost, and more of its health, damage and range with each pass, from them. A headless harness then fights every pair of units at equal cost to check the math. [How balance works](docs/how-balance-works.md) explains it in a few minutes.
 - **Big battles.** The engine is tested to 5,000 units and 2,000 physical shells at once, with every shell flying a real arc and leading its target.
-- **Fully deterministic.** The same map and seed replay an AI match exactly, checked on both x86 and ARM, so any of them can be watched again from its seed.
+- **Fully deterministic.** The simulation uses fixed-point maths, with no floating point, and lint rules ban anything that depends on iteration order or the clock. So the same map and seed replay a match exactly on Linux, Windows and macOS, on x86 and ARM, which CI checks on every push. Any AI match can be [watched again from its seed](https://codymorterud.com/sim-engine/?watch&map=highland&seed=223&view=all).
 - **Land, sea and air.** Tanks and walkers, fleets with shield domes and submarines, bombers and fighters, artillery, shields and strategic missiles.
+- **Made entirely in code.** There are no audio or art files: every sound is synthesized, every unit and building is built from simple shapes, and the game draws its own unit portraits and map pictures.
+- **Every number on show.** The [unit database](https://codymorterud.com/sim-engine/?units) lists every stat of every unit, written by the game from the data it plays with, and compares units side by side.
 - **Its own game.** An original setting, units and art, written from scratch in Rust and free under the GPL.
+
+**By the numbers:** about 62,000 lines of Rust · 1,131 tests · 96 units and structures · 37 playable balance scenarios · 5 maps plus a map generator
 
 <p align="center">
   <img src="docs/media/land-battle.jpg" width="49%" alt="Heavy Walkers hold the line while T3 artillery shells land on a charge of tanks">
