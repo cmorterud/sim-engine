@@ -281,3 +281,22 @@ fn sensor_buildings_warn_by_their_rule() {
         assert!((reach(key) - wanted).abs() < 1.0, "{key} sees {}, not {wanted:.0}", reach(key));
     }
 }
+
+/// Domes with no health target of their own hold a whole number of their tier's line unit's
+/// shots (`[constants.domes] health_hits`, 2026-12-04); every owned dome and aircraft is a real unit.
+#[test]
+fn domes_hold_whole_shots_and_owned_handling_names_real_units() {
+    let (constants, db) = (constants(), BlueprintDb::standard());
+    let domes = constants["domes"].as_table().expect("[constants.domes]");
+    for (key, rule) in domes["health_hits"].as_table().expect("health hits") {
+        let shield = db.get(db.id(key)).shield.expect("a dome");
+        let shot = db.get(db.id(rule["by"].as_str().expect("a key"))).weapon.expect("a gun").damage.to_num::<f64>();
+        let hits = number(&rule["hits"]);
+        assert!((shield.health.to_num::<f64>() - (shot * hits).round()).abs() < 1.0, "{key}'s dome holds {hits} shots");
+    }
+    for list in [&domes["sizes_and_upkeep"], &constants["aircraft"]["handling"]] {
+        for key in list.as_array().expect("a list") {
+            assert!(db.find(key.as_str().expect("a key")).is_some(), "{key} is a unit");
+        }
+    }
+}

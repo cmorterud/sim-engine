@@ -1484,6 +1484,23 @@ hull_arc_anchor = "t1_medium_tank"
 # reload that no [kills], [volleys] or broadside rule sets; and the split of a ship's or an
 # aircraft's cost between mass and energy (land units spend 5 energy a materiel, the anchor's).
 
+[constants.aircraft]
+# The design owner's (2026-12-04, "Own today's handling"): each aircraft's turn rate, fuel,
+# break-off and least speed, its bombs' and torpedoes' reach and speed, its firing arc and its
+# guns' spread, at today's numbers in data/units.toml, as identity knobs; the plan's rules (a
+# break-off of one turn circle, the bomb's throw for its reach, fuel by map crossings) moved
+# bomber passes by 40-80%. Heights stay shares of the Spy Plane's ([air.heights]).
+handling = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_spy_plane", "t3_air_superiority", "t3_strategic_bomber", "t3_heavy_gunship", "t1_light_transport", "t2_transport", "t3_heavy_transport"]
+
+[constants.domes]
+# The design owner's (2026-12-04, "Own today's sizes and upkeep"): each dome's reach and energy
+# upkeep at today's numbers, as the Shield Generator's 260 is (D1); upkeep runs from 0.16 to 2
+# energy a point regenerated, so no one rate held them. A dome's health with no target of its own
+# is a whole number of its tier's line unit's shots, the nearest to today's (Pass 4's way for
+# hulls), and its regeneration keeps today's share of its health.
+sizes_and_upkeep = ["shield_generator", "t3_heavy_shield", "t2_escort_corvette", "t2_mobile_shield", "t3_heavy_walker", "t3_heavy_transport"]
+health_hits = { t2_mobile_shield = { by = "t2_heavy_tank", hits = 29 }, t3_heavy_walker = { by = "t3_heavy_walker", hits = 10 } }
+
 [constants.veterancy]
 # A unit reaches each rank by destroying its own mass this many times over, in thousandths, by its
 # tier (a field rig as T1); the commander by its own steps of mass destroyed. Each rank adds this

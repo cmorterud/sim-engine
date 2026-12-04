@@ -2195,7 +2195,7 @@ turn_radius = 37
 radius = 11
 vision = 480
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 24 until then).
-shield = { radius = 170, health = 3000, regen = 55, recharge_seconds = 20, upkeep = 80 }
+shield = { radius = 170, health = 2984, regen = 55, recharge_seconds = 20, upkeep = 80 }
 
 # A T2 builder (2026-12-04, [builders]): the T2 Engineer's build power (17.5 to 12) and range,
 # its gun at the Heavy Tank's reach (360 to 438); 253.6 to 200.9.
@@ -2243,7 +2243,7 @@ radius = 13
 vision = 580
 # A personal shield that takes the first hits. Back 20 seconds after it falls, as every shield
 # (2026-11-27; 12 until then).
-shield = { radius = 25, health = 700, regen = 20, recharge_seconds = 20, upkeep = 25 }
+shield = { radius = 25, health = 707, regen = 20, recharge_seconds = 20, upkeep = 25 }
 weapon = { range = 525, reload_ticks = 3, projectile_speed = 95, damage = "70.7", turn_rate = 619 }
 
 # Heavy: slow and very tough, one big cannon reaching a tenth past the Heavy Walker's gun, about

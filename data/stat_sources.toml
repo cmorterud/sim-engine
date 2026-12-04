@@ -114,7 +114,7 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 health = "rule: the middle of what a Heavy Tank destroys, through its dome, in [kills] t2_heavy_tank.shield_generator"
 body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-special = "not derived yet: held, its dome's size and upkeep; its health and regeneration are the design owner's, one cruiser held and two break it, one broadside takes it down ([broadsides] t3_battleship)"
+special = "anchor: the design owner's dome size and upkeep ([constants.domes] sizes_and_upkeep, 2026-12-04); its health and regeneration are the design owner's, one cruiser held and two break it, one broadside takes it down ([broadsides] t3_battleship)"
 
 [units.tactical_missile_launcher]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_launcher"
@@ -250,7 +250,7 @@ economy = "anchor: today's T1 build power, [economy] factory_build_power_t1 (the
 health = "rule: the middle of what a Mobile Anti-Air brings down in [kills] t1_mobile_aa.t1_air_scout"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 speed = "rule: a scout, [air.t3_fighter] speed_over_strategic_bomber times the T1 fighter's speed"
-turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t1_air_scout of the Spy Plane's, which is held"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn and fuel; its height is [air.heights] t1_air_scout of the Spy Plane's, which is held"
 sensors = "not derived yet: held, its vision, radar and sonar"
 
 [units.t1_interceptor]
@@ -259,18 +259,18 @@ body = "anchor: its radius sets the T1 air line, [radii] air (D2, the design own
 damage = "anchor: [air] interceptor_size, the design owner's for T1 air's scale; [model] time_to_kill_domain air_to_air splits it (balance::derive_t1_air)"
 range = "not derived yet: held, its gun's reach"
 speed = "rule: a fighter, [air.t3_fighter] speed_over_strategic_bomber times the T1 strike speed ([air] strike_speed_thirds)"
-turning = "not derived yet: an identity knob ([constants]), today's turn rate, at least [air] fighter_turn_over_t1_bomber, so it turns inside [constants] fighter_turn_radius since its speed fell (2026-11-28); its height [air.heights] t1_interceptor of the Spy Plane's, which is held"
-timing = "not derived yet: held, its 30-degree arc; its reload the design owner's ([inherited] reloads), its shell speed [constants] fighter_gun_speed"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn rate, at least [air] fighter_turn_over_t1_bomber, so it turns inside [constants] fighter_turn_radius since its speed fell (2026-11-28); its height [air.heights] t1_interceptor of the Spy Plane's, which is held"
+timing = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its 30-degree arc; its reload the design owner's ([inherited] reloads), its shell speed [constants] fighter_gun_speed"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
 
 [units.t1_bomber]
 health = "rule: [air] interceptor_seconds_per_bomber_t1, ten seconds of the Interceptor's gun (balance::derive_t1_air)"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 damage = "rule: [kills] t1_bomber.t1_medium_tank, at [air] line_health_over_bomb (balance::derive_t1_air)"
-range = "not derived yet: held, where it lets its bomb go"
+range = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): where it lets its bomb go"
 speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T1"
-turning = "not derived yet: the inspiration's turn; its turn radius is [constants] fighter_turn_radius; its height [air.heights] t1_bomber of the Spy Plane's, which is held"
-timing = "not derived yet: held, its bomb speed; its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, a little under the T2 generator's"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): turn; its turn radius is [constants] fighter_turn_radius; its height [air.heights] t1_bomber of the Spy Plane's, which is held"
+timing = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its bomb speed; its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, a little under the T2 generator's"
 sensors = "not derived yet: held, its vision and radar"
 
 [units.t1_aa_turret]
@@ -309,15 +309,15 @@ body = "anchor: its radius sets the T2 air line, [radii] air (D2, the design own
 damage = "rule: the middle of what breaks a Heavy Tank in [kills] t2_gunship.t2_heavy_tank"
 range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Anti-Air's"
 speed = "rule: a gunship, the T2 strike speed ([air] strike_speed_thirds) at the T2 line's share in balance::t2_land_roles ([air] gunship_roles)"
-turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t2_gunship of the Spy Plane's, which is held"
-timing = "not derived yet: held, its spread; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn and fuel; its height is [air.heights] t2_gunship of the Spy Plane's, which is held"
+timing = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its spread; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
 
 [units.t3_spy_plane]
 health = "rule: the middle of what a SAM brings down in [kills] t3_sam.t3_spy_plane"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 speed = "rule: a scout, [air.t3_fighter] speed_over_strategic_bomber times the T3 fighter's speed"
-turning = "not derived yet: held, its height, the highest, which every aircraft's is a share of; an identity knob ([constants]), its turn and fuel"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its height, the highest, which every aircraft's is a share of; its turn and fuel"
 sensors = "not derived yet: held, its vision, radar and deep scan"
 
 [units.t3_air_superiority]
@@ -326,7 +326,7 @@ body = "anchor: its radius sets the T3 air line, [radii] air (D2, the design own
 damage = "rule: [kill_times] t3_fighter_strategic_bomber, t3_fighter_t3_fighter and t3_fighter_heavy_gunship"
 range = "not derived yet: kept inside [air.t3_fighter] range_over_interceptor, which does not pin it"
 speed = "rule: [air.t3_fighter] speed_over_strategic_bomber"
-turning = "not derived yet: held, its fuel and break-off; its turn is [air.t3_fighter] turn_over_interceptor, its least speed the design owner's quarter of its top, its height [air.heights] t3_air_superiority of the Spy Plane's"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its fuel and break-off; its turn is [air.t3_fighter] turn_over_interceptor, its least speed the design owner's quarter of its top, its height [air.heights] t3_air_superiority of the Spy Plane's"
 timing = "anchor: its reload the design owner's ([inherited] reloads), its 40-degree arc the design owner's, its shell [constants] fighter_gun_speed"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
 
@@ -334,10 +334,10 @@ sensors = "rule: it sees a little past its longest gun, as the land line does (b
 health = "rule: [volleys] t2_cruiser.t3_strategic_bomber and [kill_times] sam_t3_strategic_bomber"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 damage = "rule: the hits it takes to destroy what it is for, [kills] t3_strategic_bomber"
-range = "not derived yet: held, where it lets its bomb go"
+range = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): where it lets its bomb go"
 speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T3"
-turning = "not derived yet: an identity knob ([constants]), today's turn, fuel and break-off; its least speed the design owner's nine tenths, its height [air.heights] t3_strategic_bomber of the Spy Plane's"
-timing = "not derived yet: held, its bomb's speed; its reload is its pass, the design owner's rule, its blast [splash] by_power_generator, the T3 generator's"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn, fuel and break-off; its least speed the design owner's nine tenths, its height [air.heights] t3_strategic_bomber of the Spy Plane's"
+timing = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its bomb's speed; its reload is its pass, the design owner's rule, its blast [splash] by_power_generator, the T3 generator's"
 sensors = "not derived yet: held, its vision and radar"
 
 [units.t3_heavy_gunship]
@@ -346,8 +346,8 @@ body = "rule: its tier's line unit's radius in its domain, [radii] land, navy an
 damage = "not derived yet: the inspiration's railgun; its gun is the middle of what destroys a commander in [kill_times] heavy_gunship_commander_on_land's middle"
 range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Flak's, and [model] aircraft_anti_air_at_fighter"
 speed = "anchor: the design owner's top speed, [air] heavy_gunship_speed (2026-11-28, kept 2026-12-02)"
-turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t3_heavy_gunship of the Spy Plane's, which is held"
-timing = "not derived yet: held, its spread; its reloads the design owner's ([inherited] reloads), its gun's shell balance::shell_speed, its anti-air's the [shells] anti_air_speed anchor"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn and fuel; its height is [air.heights] t3_heavy_gunship of the Spy Plane's, which is held"
+timing = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its spread; its reloads the design owner's ([inherited] reloads), its gun's shell balance::shell_speed, its anti-air's the [shells] anti_air_speed anchor"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
 
 [units.t2_flak]
@@ -472,10 +472,10 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 health = "rule: the middle of what an Interceptor brings down in [kills] t1_interceptor.t2_fighter_bomber, inside [volleys] t2_cruiser.t2_fighter_bomber"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 damage = "rule: its bomb the middle of what destroys a commander in [kills] t2_fighter_bomber.command_rig; its railguns [kill_times] fighter_bomber_interceptor"
-range = "not derived yet: held, its bomb's and its railguns' reach"
+range = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its bomb's and its railguns' reach"
 speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T2"
-turning = "not derived yet: an identity knob ([constants]), today's turn rate; its turn radius is [constants] fighter_turn_radius; its height [air.heights] t2_fighter_bomber of the Spy Plane's, which is held"
-timing = "not derived yet: held, its 35-degree arc; its reloads the design owner's ([inherited] reloads), its railguns' shell speed [constants] fighter_gun_speed"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn rate; its turn radius is [constants] fighter_turn_radius; its height [air.heights] t2_fighter_bomber of the Spy Plane's, which is held"
+timing = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): its 35-degree arc; its reloads the design owner's ([inherited] reloads), its railguns' shell speed [constants] fighter_gun_speed"
 sensors = "not derived yet: held, its vision and radar"
 
 [units.naval_factory]
@@ -576,9 +576,9 @@ sensors = "not derived yet: held, its sonar, by its role; its vision is its tier
 health = "rule: the middle of what a destroyer's anti-air brings down in [secondary_kills] t2_destroyer.air"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what lets exactly 4 sink a Cruiser and 10 a Destroyer in one pass of five torpedoes ([kills] t2_torpedo_bomber)"
-range = "not derived yet: held, where it lets its torpedoes go"
+range = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): where it lets its torpedoes go"
 speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T2"
-turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is held"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn and fuel; its height is held"
 timing = "anchor: its run every 10 seconds the design owner's ([inherited] reloads); its five torpedoes within 10 degrees of its nose are the design owner's, at [constants] torpedo_speed"
 sensors = "not derived yet: held, its vision and sonar"
 
@@ -626,7 +626,7 @@ body = "rule: its tier's line unit's radius in its domain, [radii] land, navy an
 speed = "rule: [model] speed_navy at the T2 line's share (balance::t2_land_roles)"
 turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
-special = "not derived yet: held, its dome's size, health and regeneration; its recharge is the design owner's 20 seconds"
+special = "anchor: the design owner's dome size and upkeep ([constants.domes] sizes_and_upkeep, 2026-12-04); its health the design owner's ([kill_times] torpedo_bombers_break_corvette_shield), its regeneration today's share of it, its recharge the design owner's 20 seconds"
 
 [units.t3_missile_sub]
 health = "rule: the middle of what a destroyer's torpedoes sink in [secondary_kills] t2_destroyer.naval"
@@ -686,7 +686,7 @@ body = "rule: its tier's line unit's radius in its domain, [radii] land, navy an
 speed = "rule: the T2 line's speed in balance::t2_land_roles, a multiple of [anchor] speed"
 turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-special = "not derived yet: held, its dome's size, health and regeneration; its recharge is the design owner's 20 seconds"
+special = "rule: its health a whole number of the Heavy Tank's shots ([constants.domes] health_hits), its regeneration today's share of it; the design owner's dome size and upkeep ([constants.domes] sizes_and_upkeep, 2026-12-04), its recharge the design owner's 20 seconds"
 
 [units.t2_combat_engineer]
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_combat_engineer"
@@ -708,7 +708,7 @@ speed = "rule: its role's speed in balance::t3_land_roles, a multiple of [anchor
 turning = "anchor: its turn rate, which its tier's units turn on the circle of ([constants] hull_turning)"
 timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t3_land_roles, and its turret's swivel is balance::turret_swivel"
 sensors = "rule: its role's sight over its reach in balance::t3_land_roles"
-special = "not derived yet: held, its personal shield"
+special = "rule: its personal shield's health a whole number of the Heavy Walker's shots ([constants.domes] health_hits), its regeneration today's share of it; the design owner's dome size and upkeep ([constants.domes] sizes_and_upkeep, 2026-12-04)"
 
 [units.t3_siege_walker]
 health = "rule: its role's time to kill in balance::t3_land_roles, splitting the strength its duel target solves"
@@ -743,7 +743,7 @@ sensors = "rule: its tier's line unit's vision, of the land line ([price_list] l
 health = "rule: the middle of what a Heavy Walker destroys, through its dome, in [kills] t3_heavy_walker.t3_heavy_shield"
 body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-special = "not derived yet: held, its dome's size and upkeep; its health and regeneration [kill_times] battleship_breaks_t3_shield"
+special = "anchor: the design owner's dome size and upkeep ([constants.domes] sizes_and_upkeep, 2026-12-04); its health and regeneration [kill_times] battleship_breaks_t3_shield"
 
 [units.wall]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.wall"
@@ -754,7 +754,7 @@ sensors = "not derived yet: held, today's vision"
 health = "rule: [kill_times] flak_t1_light_transport"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 speed = "rule: a transport, at the T1 strike speed ([air] strike_speed_thirds)"
-turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t1_light_transport of the Spy Plane's, which is held"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn and fuel; its height is [air.heights] t1_light_transport of the Spy Plane's, which is held"
 sensors = "not derived yet: held, today's vision"
 special = "anchor: the design owner's cargo room ([inherited] transport_room)"
 
@@ -764,7 +764,7 @@ body = "rule: its tier's line unit's radius in its domain, [radii] land, navy an
 damage = "rule: a quarter of the Gunship's damage a second, [air] transport_weapons_over_gunship"
 range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Anti-Air's"
 speed = "rule: a transport, at the T2 strike speed ([air] strike_speed_thirds)"
-turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t2_transport of the Spy Plane's, which is held"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn and fuel; its height is [air.heights] t2_transport of the Spy Plane's, which is held"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
 special = "anchor: the design owner's cargo room ([inherited] transport_room)"
@@ -775,7 +775,7 @@ body = "rule: its tier's line unit's radius in its domain, [radii] land, navy an
 damage = "rule: a quarter of the Heavy Gunship's damage a second, [air] transport_weapons_over_gunship"
 range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Flak's, and [model] aircraft_anti_air_at_fighter"
 speed = "rule: a transport, at the T3 strike speed ([air] strike_speed_thirds)"
-turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t3_heavy_transport of the Spy Plane's, which is held"
+turning = "anchor: the design owner's handling, today's ([constants.aircraft] handling, 2026-12-04): today's turn and fuel; its height is [air.heights] t3_heavy_transport of the Spy Plane's, which is held"
 timing = "anchor: its reloads the design owner's ([inherited] reloads); its gun's shell is balance::shell_speed, its anti-air's the [shells] anti_air_speed anchor"
 sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
-special = "not derived yet: held, its shield's size and regeneration; its cargo room is the design owner's ([inherited] transport_room)"
+special = "anchor: the design owner's dome size and upkeep ([constants.domes] sizes_and_upkeep, 2026-12-04): its shield's size and regeneration; its cargo room is the design owner's ([inherited] transport_room)"
