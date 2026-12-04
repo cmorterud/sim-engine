@@ -76,7 +76,7 @@ fn radar_shows_an_enemy_out_of_sight_as_a_blip() {
     assert_eq!(blips(&world, Team::Blue).len(), 1, "but on radar");
     let sensors = world.snapshot_for(Some(Team::Blue)).sensor_ranges;
     assert_eq!(sensors.len(), 1);
-    assert_eq!(sensors[0].radar, fp_int(2_320).to_bits());
+    assert_eq!(sensors[0].radar, fp_int(2_160).to_bits());
     assert!(world.snapshot_for(Some(Team::Red)).sensor_ranges.is_empty(), "only the viewer's own sensors");
 
     // In sight it is a unit, not a blip.
@@ -217,7 +217,7 @@ fn a_radar_upgrades_in_place_to_a_t2_radar_and_then_an_deep_scan_array() {
     assert_eq!(key(&world), "deep_scan_array");
     run(&mut world, 10);
     let sensors = world.snapshot_for(Some(Team::Blue)).sensor_ranges;
-    assert_eq!((sensors[0].radar, sensors[0].deep_scan), (fp_int(12_000).to_bits(), fp_int(4_000).to_bits()));
+    assert_eq!((sensors[0].radar, sensors[0].deep_scan), (fp_int(11_172).to_bits(), fp_int(4_000).to_bits()));
 }
 
 #[test]

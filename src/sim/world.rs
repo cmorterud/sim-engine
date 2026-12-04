@@ -2093,6 +2093,7 @@ impl SimWorld {
                 is_sub: (stats.move_class == MoveClass::Submarine && surfaced.binary_search(&id).is_err())
                     || (stats.move_class == MoveClass::Seabed && position.0.z + stats.radius < terrain.water_level()),
                 is_naval: (stats.move_class == MoveClass::Naval && !stats.is_structure) || (stats.move_class == MoveClass::Submarine && surfaced.binary_search(&id).is_ok()),
+                is_landed: flight.is_some_and(|flight| !flight.airborne()),
                 // A builder standing still at work has somewhere to be: a unit that bumps into it
                 // has not reached the crowd round its own goal. Counted as settled, a commander
                 // building beside a factory stopped the engineers coming out of it short of the
@@ -2390,7 +2391,10 @@ impl SimWorld {
             let my_speed_squared = vx * vx + vy * vy;
             let mut touches_settled_friend = false;
             grid.for_each_candidate(None, Layer::Mobile, me.x, me.y, me.radius + max_radius, |other| {
-                if other.index == me.index {
+                // An aircraft parked on the ground keeps its own spot, which the air step holds,
+                // and a unit on the ground goes past it rather than be shoved back: gunships parked
+                // round a commander boxed it in for the rest of a match (2026-12-04).
+                if other.index == me.index || other.is_landed != me.is_landed {
                     return;
                 }
                 let (dx, dy) = (i64::from(me.x - other.x), i64::from(me.y - other.y));

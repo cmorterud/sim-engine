@@ -180,6 +180,19 @@ air = { t1 = "t1_interceptor", t2 = "t2_gunship", t3 = "t3_air_superiority" }
 submarine = { t1 = "t1_attack_sub", t3 = "t3_missile_sub" }
 rig = { t1 = "command_rig", t3 = "field_rig" }
 
+[sensors]
+# Sensors (2026-12-04, the plan for the last stats; the design owner's anchor of D1 and pick of
+# the tier rule). A sensor's job is warning: the T1 Radar sees the T1 land line unit coming this
+# many seconds out, and the T1 Sonar the T1 navy line unit (2,320 to 2,160 and 3,200 to 3,630).
+# The higher tiers keep today's multiple of their T1 building's reach, the design owner's ("Keep
+# today's tier multiples"): the T2 Radar 4,000 to 3,724, the Deep Scan Array's radar 12,000 to
+# 11,172, the T2 Sonar 5,760 to 6,534, so that their prices hold. The Deep Scan Array's deep scan
+# is its own anchor. Each sensor on a unit is priced per area at its T1 building's ([price_list]),
+# so every radar costs 15% more an area and every sonar 22% less.
+warning_seconds = 30
+warns_against = { radar = "t1_medium_tank", t1_sonar = "t1_frigate" }
+tier_multiples = { radar_t2 = { of = "radar", times = 1.7241 }, deep_scan_array = { of = "radar", times = 5.1724 }, t2_sonar = { of = "t1_sonar", times = 1.8 } }
+
 [builders]
 # The rigs and builders (2026-12-04, the plan for the last stats, PR 3). An engineer's build
 # range reaches the middle of a T1 Land Factory from its edge: half the factory's side, in
@@ -1206,7 +1219,9 @@ tier_efficiency = [1.0, 1.0, 1.0, 1.0]
 # every radius its tier line's (D2, 2026-12-04), 0.714: the Strategic Bomber and the Heavy
 # Gunship, 16 to 12, are harder for flak to hit; and air_t1 0.288 to 0.306, the Attack Bomber
 # 313 to 295 by its rules ([air]), the Mobile Anti-Air, 8 to 9, a little easier to hit.
-domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.306, air_t2 = 0.904, air_t3 = 0.714 }
+# With the T1 Radar at the sensor warning ([sensors], 2026-12-04), every radar a little dearer an
+# area: the Attack Bomber 295 to 292 by its rules, air_t1 0.306 to 0.312.
+domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.312, air_t2 = 0.904, air_t3 = 0.714 }
 # Reach past the line's: x = c (r / r_line - 1), price x h / (1 - x h), h about 1 for shells and
 # 0 for missiles. Short of it: -c (1 - r / r_line) (v_line / v). Speed: speed_share (1 - v_line / v).
 speed_share = 0.3

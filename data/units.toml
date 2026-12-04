@@ -443,7 +443,7 @@ build_time = 80
 health = 15
 footprint = 1
 vision = 400
-radar = 2320
+radar = 2160
 upkeep = 10
 # Drives its own upgrade to a T2 Radar.
 build_power = 13
@@ -461,7 +461,7 @@ build_time = 2400
 health = 106
 footprint = 1
 vision = 600
-radar = 12000
+radar = 11172
 deep_scan = 4000
 upkeep = 2000
 
@@ -661,9 +661,9 @@ tier = 1
 # every sensor is priced: 78 to 62.
 # Its health by hit count (2026-11-28, [kills] t1_mobile_aa): a Mobile Anti-Air brings it down in 2, 35 to 31.
 # Repriced at the T1 air base derived for compact bomber passes.
-mass = 35
-energy = 501
-build_time = 173
+mass = 37
+energy = 532
+build_time = 183
 health = 31
 speed = "33.8"
 radius = 10
@@ -694,9 +694,9 @@ tier = 1
 # Repriced at the T1 air base derived for compact bomber passes.
 # 184 to 194 once aircraft had momentum (2026-12-01): braking for tight turns, it lands 1.01 of its
 # gun on a bomber flying its runs, not 0.91 ([price_list.landed_share]).
-mass = 35
-energy = 1521
-build_time = 381
+mass = 34
+energy = 1489
+build_time = 373
 health = 445
 speed = 26
 radius = 10
@@ -724,9 +724,9 @@ name = "Attack Bomber"
 class = "air"
 tier = 1
 # Re-derived from the escorted-army matchup with compact passes.
-mass = 105
-energy = 2420
-build_time = 592
+mass = 104
+energy = 2399
+build_time = 587
 health = 489
 speed = 20
 radius = 10
@@ -1141,7 +1141,7 @@ build_time = 1244
 health = 51
 footprint = 1
 vision = 480
-radar = 4000
+radar = 3724
 # Its upkeep by [economy] sensor_upkeep_tier_multiple (2026-11-29): the Radar's 10 times 14.142
 # a tier, 150 to 141.
 upkeep = 141
@@ -1727,7 +1727,7 @@ health = 405
 footprint = 1
 on_water = true
 vision = 400
-sonar = 3200
+sonar = 3630
 upkeep = 20
 build_power = 13
 upgrades_to = "t2_sonar"
@@ -1746,7 +1746,7 @@ health = 772
 footprint = 1
 on_water = true
 vision = 480
-sonar = 5760
+sonar = 6534
 upkeep = 100
 
 # Two torpedoes a volley, as one. Damage and health as first set against the Medium Tank
