@@ -294,7 +294,7 @@ fn domes_hold_whole_shots_and_owned_handling_names_real_units() {
         let hits = number(&rule["hits"]);
         assert!((shield.health.to_num::<f64>() - (shot * hits).round()).abs() < 1.0, "{key}'s dome holds {hits} shots");
     }
-    for list in [&domes["sizes_and_upkeep"], &constants["aircraft"]["handling"]] {
+    for list in [&domes["sizes_and_upkeep"], &constants["aircraft"]["handling"], &constants["sensors"]["unit_reaches"]] {
         for key in list.as_array().expect("a list") {
             assert!(db.find(key.as_str().expect("a key")).is_some(), "{key} is a unit");
         }
