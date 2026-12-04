@@ -1057,8 +1057,8 @@ pub fn unit_look(key: &str) -> UnitLook {
         "geothermal_plant" => look(Shape::GeothermalPlant, Some([0.85, 0.60, 0.25]), 0.7),
         "mass_fabricator" => look(Shape::Fabricator, Some([0.40, 0.95, 0.85]), 1.0),
         "mass_fabricator_t3" => look(Shape::FabricatorT3, Some([0.70, 0.45, 1.00]), 0.8),
-        "t2_engineer" => UnitLook { base: Some(Shape::EngineerHull), length: 19.0, ..look(Shape::EngineerT2, Some(ENGINEER_YELLOW), 1.0) },
-        "t3_engineer" => UnitLook { base: Some(Shape::EngineerHull), length: 23.0, ..look(Shape::EngineerT3, Some(ENGINEER_YELLOW), 1.0) },
+        "t2_engineer" => UnitLook { base: Some(Shape::EngineerHull), length: 23.0, ..look(Shape::EngineerT2, Some(ENGINEER_YELLOW), 1.0) },
+        "t3_engineer" => UnitLook { base: Some(Shape::EngineerHull), length: 33.0, ..look(Shape::EngineerT3, Some(ENGINEER_YELLOW), 1.0) },
         "land_factory_t3" => look(Shape::FactoryT3, Some([0.10, 0.10, 0.20]), 0.85),
         "t1_engineer" => UnitLook {
             base: Some(Shape::EngineerHull),
