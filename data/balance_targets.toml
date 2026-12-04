@@ -1514,6 +1514,22 @@ health_hits = { t2_mobile_shield = { by = "t2_heavy_tank", hits = 29 }, t3_heavy
 # warning seconds against a line unit) fit today's reaches without moving prices several times over.
 unit_reaches = ["command_rig", "field_rig", "t1_air_scout", "t1_bomber", "t3_spy_plane", "t3_strategic_bomber", "t2_fighter_bomber", "t1_frigate", "t2_destroyer", "t2_cruiser", "t3_battleship", "t3_battlecruiser", "t1_attack_sub", "t2_torpedo_bomber", "t1_torpedo_launcher", "t2_torpedo_launcher", "t2_escort_corvette", "t3_missile_sub", "t1_land_scout", "t2_combat_engineer", "t2_torpedo_boat", "wall", "t1_light_transport"]
 
+[constants.spreads]
+# The design owner's pick (2026-12-04, "Spread rule, own the rest"): a direct-fire gun that no other
+# rule aims misses by the same angle as the battleship's guns, its spread over its reach, rounded to
+# a whole unit (tests/constants_test.rs). Each of these guns already hit any target its size.
+angle_anchor = "t3_battleship"
+by_angle = ["t2_point_defense", "t3_heavy_point_defense", "t2_destroyer"]
+
+[constants.owned]
+# The design owner's (2026-12-04, "Spread rule, own the rest"): the last stats no rule fit without
+# dramatic shifts, at today's numbers in data/units.toml, as identity knobs, by family.
+spreads = ["t2_flak", "t2_mobile_flak", "t3_mobile_artillery"]
+reaches = ["t1_interceptor", "t3_air_superiority", "t3_artillery", "t1_attack_sub", "t2_cruiser"]
+economy = ["command_rig", "t2_combat_engineer", "t3_missile_sub"]
+damage = ["t1_aa_turret", "t2_flak", "t3_heavy_gunship"]
+special = ["stealth_field_generator"]
+
 [constants.veterancy]
 # A unit reaches each rank by destroying its own mass this many times over, in thousandths, by its
 # tier (a field rig as T1); the commander by its own steps of mass destroyed. Each rank adds this
