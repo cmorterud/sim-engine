@@ -920,9 +920,12 @@ fn an_armed_builder_on_patrol_chases_an_intruder_then_goes_on() {
     // Enough health to walk out of range, and a third of the commander's speed, so that it cannot
     // walk out of the commander's sight while the commander turns and gets going (at half, with
     // the builders' speed of 2026-12-02, it slipped out just as the commander started after it).
+    // The chase holds it at the gun's reach, 449 with its radius, inside the commander's 485 of
+    // sight by less than the fog's cells, so a chase longer than this can lose it (at 8,000, once
+    // the engineer's radius grew to 9 on 2026-12-04, it slipped out with 580 left).
     {
         let mut health = world.ecs.get::<&mut Health>(world.unit_entity(engineer).unwrap()).unwrap();
-        health.max = fp_int(8_000);
+        health.max = fp_int(7_000);
         health.current = health.max;
     }
     let commander_speed = world.ecs.get::<&sim_engine::sim::components::UnitStats>(world.unit_entity(commander).unwrap()).unwrap().max_speed;

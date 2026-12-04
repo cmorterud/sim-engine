@@ -70,7 +70,8 @@ fn aircraft_fly_over_walls_at_their_height_and_land_where_they_were_sent() {
     run(&mut world, 60);
     let landed = world.unit_position(scout).unwrap();
     assert_eq!(world.unit_order(scout).unwrap().kind, OrderKind::Idle);
-    assert_eq!(landed.z, world.terrain.height_at(landed.xy()) + fp_int(8), "it rests on the ground");
+    let radius = world.blueprints.get(world.blueprints.id("t1_air_scout")).radius;
+    assert_eq!(landed.z, world.terrain.height_at(landed.xy()) + radius, "it rests on the ground, its body's radius up");
     assert!(distance(&world, scout, goal) < 2, "on the goal: {landed:?}");
     run(&mut world, 50);
     assert_eq!(world.unit_position(scout), Some(landed), "landed, it stays put");

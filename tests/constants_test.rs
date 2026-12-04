@@ -190,3 +190,33 @@ fn every_blast_on_death_deals_its_own_health() {
     }
     assert_eq!(checked, 6, "the two rigs, two fabricators and two generators");
 }
+
+/// Every unit on the move takes its tier's line unit's radius in its domain (`[radii]`, D2, the
+/// design owner's pick, 2026-12-02), but the land roles, which keep their own.
+#[test]
+fn every_unit_has_its_tier_lines_radius() {
+    use sim_engine::sim::blueprints::UnitClass;
+    use sim_engine::sim::components::MoveClass;
+    let targets: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let radii = &targets["radii"];
+    let db = BlueprintDb::standard();
+    let roles: Vec<&str> = [sim_engine::balance::t1_land_roles(), sim_engine::balance::t2_land_roles(), sim_engine::balance::t3_land_roles()].into_iter().flatten().map(|role| role.unit).collect();
+    let mut checked = 0;
+    for unit in db.iter().filter(|unit| !unit.is_structure() && unit.radius.to_num::<f64>() > 0.0 && !roles.contains(&unit.key.as_str())) {
+        let line = if matches!(unit.class, UnitClass::Commander | UnitClass::FieldRig) {
+            "rig"
+        } else if unit.move_class() == MoveClass::Submarine {
+            "submarine"
+        } else {
+            match domain_of(unit) {
+                Domain::Land => "land",
+                Domain::Navy => "navy",
+                Domain::Air => "air",
+            }
+        };
+        let key = radii[line][format!("t{}", unit.tier)].as_str().unwrap_or_else(|| panic!("[radii] {line} has T{}", unit.tier));
+        assert_eq!(unit.radius, db.get(db.id(key)).radius, "{} takes {key}'s radius", unit.key);
+        checked += 1;
+    }
+    assert!(checked >= 30, "only {checked} were checked");
+}
