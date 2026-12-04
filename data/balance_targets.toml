@@ -678,6 +678,11 @@ anti_air_degrees_a_second = 180
 # price 2%.
 anti_air_speed = 90
 flak_speed = 40
+# An artillery shell lobbed at one angle flies for a time that goes as the square root of its
+# reach (2026-12-04; balance::artillery_shell_speed), so its speed across the ground is the anchor's
+# times √(reach over the anchor's reach). The Light Artillery, a land role the solver sets, is the
+# anchor; today's T2 and T3 installations sat within 1.5% of the rule.
+artillery_anchor = "t1_light_artillery"
 
 [kill_times]
 # The Escort Corvette's dome against Torpedo Bombers, which domes stop since 2026-12-03 (the design
@@ -1500,6 +1505,14 @@ handling = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fig
 # hulls), and its regeneration keeps today's share of its health.
 sizes_and_upkeep = ["shield_generator", "t3_heavy_shield", "t2_escort_corvette", "t2_mobile_shield", "t3_heavy_walker", "t3_heavy_transport"]
 health_hits = { t2_mobile_shield = { by = "t2_heavy_tank", hits = 29 }, t3_heavy_walker = { by = "t3_heavy_walker", hits = 10 } }
+
+[constants.sensors]
+# The design owner's (2026-12-04, "Own today's reaches"): the vision, radar, sonar and deep scan
+# these units carry past what a rule sets, at today's numbers in data/units.toml, as identity
+# knobs. Duels run with fog off, so a reach moves only the unit's price, which the list's per-area
+# rule sets from the cheapest building with that sensor; no one rule (a tier's building's reach,
+# warning seconds against a line unit) fit today's reaches without moving prices several times over.
+unit_reaches = ["command_rig", "field_rig", "t1_air_scout", "t1_bomber", "t3_spy_plane", "t3_strategic_bomber", "t2_fighter_bomber", "t1_frigate", "t2_destroyer", "t2_cruiser", "t3_battleship", "t3_battlecruiser", "t1_attack_sub", "t2_torpedo_bomber", "t1_torpedo_launcher", "t2_torpedo_launcher", "t2_escort_corvette", "t3_missile_sub", "t1_land_scout", "t2_combat_engineer", "t2_torpedo_boat", "wall", "t1_light_transport"]
 
 [constants.veterancy]
 # A unit reaches each rank by destroying its own mass this many times over, in thousandths, by its

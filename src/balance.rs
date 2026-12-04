@@ -1575,6 +1575,23 @@ pub fn shell_speed(unit: &Blueprint, weapon: &WeaponDef) -> Option<f64> {
     Some((weapon.range.to_num::<f64>() / anchor_flight_ticks).round())
 }
 
+/// An artillery shell's speed (2026-12-04): a shell lobbed at one angle flies for a time that goes
+/// as the square root of its reach, so its speed across the ground goes the same way. The Light
+/// Artillery, a land role the solver sets, is the anchor: speed = its speed × √(reach / its reach),
+/// to a tenth. None for a weapon that is not artillery's shell, for the anchor itself, and for a
+/// battleship's lobbed shells, which are the design owner's ([constants] battleship shells).
+pub fn artillery_shell_speed(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> Option<f64> {
+    use crate::sim::blueprints::WeaponKind;
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let anchor_key = table["shells"]["artillery_anchor"].as_str().expect("a unit");
+    if !weapon.artillery || weapon.kind != WeaponKind::Shell || unit.key == anchor_key {
+        return None;
+    }
+    let anchor = db.get(db.find(anchor_key)?).weapon?;
+    let ratio = weapon.range.to_num::<f64>() / anchor.range.to_num::<f64>();
+    Some((anchor.projectile_speed.to_num::<f64>() * ratio.sqrt() * 10.0).round() / 10.0)
+}
+
 /// A copy with one unit's mass, energy and build time scaled together to a cost at a tier.
 pub fn scaled_to(db: &BlueprintDb, id: BlueprintId, tier: u8, cost: f64) -> BlueprintDb {
     let scale = cost / cost_at(db.get(id), tier);
