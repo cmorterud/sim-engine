@@ -47,23 +47,16 @@ fn ship_guns_and_torpedoes_fly_at_their_familys_speed() {
     assert!(guns >= 4, "the family has its guns");
 }
 
-/// A tactical missile flies at its launcher's family's speed, and every strategic missile at one.
+/// Every tactical missile flies at one speed (the design owner's), and every strategic missile at one.
 #[test]
-fn missiles_fly_at_their_familys_speed() {
+fn missiles_fly_at_one_speed() {
     let (constants, db) = (constants(), BlueprintDb::standard());
-    let tactical = &constants["tactical_missile_speed"];
+    let tactical = number(&constants["tactical_missile_speed"]);
     let strategic = number(&constants["strategic_missile_speed"]);
     for unit in db.iter() {
         for weapon in weapons(unit) {
-            let family = if unit.is_structure() {
-                "structure"
-            } else if domain_of(unit) == Domain::Navy {
-                "ship"
-            } else {
-                "vehicle"
-            };
             match weapon.kind {
-                WeaponKind::TacticalMissile => assert_eq!(speed(weapon), number(&tactical[family]), "{}'s missile, a {family}'s", unit.key),
+                WeaponKind::TacticalMissile => assert_eq!(speed(weapon), tactical, "{}'s missile", unit.key),
                 WeaponKind::StrategicMissile => assert_eq!(speed(weapon), strategic, "{}'s strategic missile", unit.key),
                 _ => {}
             }

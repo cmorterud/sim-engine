@@ -274,7 +274,7 @@ vision = 480
 build_power = 80
 builds = ["tactical_missile"]
 max_stock = 6
-weapon = { range = 5120, reload_ticks = 150, projectile_speed = 28, damage = 12507, splash_radius = 11, kind = "tactical_missile", cruise_height = 60 }
+weapon = { range = 5120, reload_ticks = 150, projectile_speed = 32, damage = 12507, splash_radius = 11, kind = "tactical_missile", cruise_height = 60 }
 
 # 30 seconds at the launcher's own build power.
 [[unit]]
@@ -1897,7 +1897,7 @@ turn_rate = 84
 turn_radius = 37
 radius = 11
 vision = 650
-weapon = { kind = "tactical_missile", automatic = true, artillery = true, min_range = 263, range = 1314, reload_ticks = 50, projectile_speed = 40, damage = "378.1", splash_radius = 11, cruise_height = 40 }
+weapon = { kind = "tactical_missile", automatic = true, artillery = true, min_range = 263, range = 1314, reload_ticks = 50, projectile_speed = 32, damage = "378.1", splash_radius = 11, cruise_height = 40 }
 
 # Field enhancements (GAME_SPECIFICATION.md §2.1), with the inspiration's numbers for its
 # commander. A commander has three bays, and one enhancement in each: a new one replaces what is
