@@ -527,7 +527,7 @@ mass_income = 1
 energy_income = 20
 mass_storage = 275
 energy_storage = 500
-death_explosion = { damage = 1000, radius = 200 }
+death_explosion = { damage = 16013, radius = 200 }
 deep_scan = 320
 
 # Mass extractor upgrades, with the inspiration's numbers. Each is reached only by upgrading the one
@@ -606,7 +606,7 @@ footprint = 1
 vision = 480
 mass_income = 1
 upkeep = 100
-death_explosion = { damage = 370, radius = 100, only_while_running = true }
+death_explosion = { damage = 360, radius = 100, only_while_running = true }
 adjacency = "t1_fabricator"
 
 [[unit]]
@@ -624,7 +624,7 @@ mass_income = 16
 # Turns energy into materiel at T3's rate, 100 a materiel, as the T2 one does at T2's (2026-11-27,
 # [economy] energy_per_materiel; 1,500 until then).
 upkeep = 1600
-death_explosion = { damage = 5000, radius = 200, only_while_running = true }
+death_explosion = { damage = 5974, radius = 200, only_while_running = true }
 
 # Aircraft (GAME_SPECIFICATION.md §10), with the inspiration's numbers for its T1 aircraft.
 # An aircraft's speed is its top air speed. `flight` sets how high it flies, how fast it turns,
@@ -1100,7 +1100,7 @@ health = 2521
 footprint = 3
 vision = 480
 energy_income = 262
-death_explosion = { damage = 1500, radius = 100 }
+death_explosion = { damage = 2521, radius = 100 }
 adjacency = "t2_power"
 
 [[unit]]
@@ -1118,7 +1118,7 @@ health = 9014
 footprint = 4
 vision = 580
 energy_income = 3432
-death_explosion = { damage = 5500, radius = 200 }
+death_explosion = { damage = 9014, radius = 200 }
 
 # Upgraded from a Radar, or built by T2 builders, and upgrades to a Deep Scan Array.
 adjacency = "t3_power"
