@@ -451,6 +451,11 @@ fn every_unit_deals_its_damage_a_second_to_each_kind_of_target() {
                     world.ecs.get::<&mut sim_engine::sim::components::Turning>(target_entity).unwrap().facing = Vec2Fp::new(Fp::ZERO, Fp::ONE);
                 } else if let Some(speed) = setting.speed {
                     world.ecs.get::<&mut UnitStats>(target_entity).unwrap().max_speed = speed;
+                    // Already facing north, as the aircraft are: the engineer dummy turns on its
+                    // tier's line circle, slowly, and a short gun lost it while it came about.
+                    if let Ok(mut turning) = world.ecs.get::<&mut sim_engine::sim::components::Turning>(target_entity) {
+                        turning.facing = Vec2Fp::new(Fp::ZERO, Fp::ONE);
+                    }
                 }
                 if let (Some(speed), false) = (setting.speed, flies) {
                     world.ecs.get::<&mut UnitStats>(world.unit_entity(shooter).unwrap()).unwrap().max_speed = speed;

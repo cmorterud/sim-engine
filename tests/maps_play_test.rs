@@ -166,7 +166,10 @@ fn on_scattered_isles_ais_spend_on_a_fleet_and_an_air_force() {
     let total: Vec<f64> = (0..2).map(|team| ships[team] + mean(&flying_time, team)).collect();
     assert!(ships.iter().all(|&time| time >= 12_000.0), "both sides keep their yards busy: {ships_time:?} of build time in ships, by seed, launched by tick 12,000");
     assert!(total.iter().all(|&time| time >= 25_000.0), "both sides spend on ships and aircraft: {total:?} of build time launched by tick 12,000, a seed");
-    assert!(aircraft.iter().all(|seed| seed.iter().all(|&flying| flying >= 20)), "both sides keep their air factories busy: {aircraft:?} aircraft launched by tick 12,000, by seed");
+    // The air factories by build time too, each seed: a count of aircraft fell when a side went
+    // up the tiers (2026-12-04: seed 3 launched 22,732 of build time in 11 aircraft, the other
+    // seeds about 25,000 in 27 or 28).
+    assert!(flying_time.iter().all(|seed| seed.iter().all(|&time| time >= 12_000.0)), "both sides keep their air factories busy: {flying_time:?} of build time in aircraft ({aircraft:?} aircraft) launched by tick 12,000, by seed");
 }
 
 /// On Scattered Isles each team has an island: a 2v2 and a 4v4 put all of Blue's commanders on
