@@ -114,9 +114,9 @@ pub enum Shape {
     ExtractorT2,
     /// The tier 3 extractor: a tall collar with a glowing ring and four pistons.
     ExtractorT3,
-    /// The tier 2 naval factory: a second gantry and a crane.
+    /// The tier 2 naval factory: a covered workshop and a single pier-mounted jib crane.
     NavalFactoryT2,
-    /// The tier 3 naval factory: tall piers lit along their length, two gantries, and a tower.
+    /// The tier 3 naval factory: a twin-girder bridge crane spanning the illuminated slip.
     NavalFactoryT3,
     /// Scaffolding around a structure being built: posts at the corners and rails between them.
     Scaffold,
@@ -3303,51 +3303,48 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Glow);
             mesh.frustum([0.0, 0.0], [0.3, 0.5], [0.12, 0.0], 8);
         }
-        // The T2 dock: two cranes and a covered workshop.
+        // A quayside jib leaves the ship visible alongside the covered workshop.
         Shape::NavalFactoryT2 => {
             mesh.piers();
-
-            // A roof over the west end of the slip, and a crane over the open east end.
             mesh.slip_roof(-1.0, 0.36, 0.2);
-            let x = 0.24_f32;
-            mesh.paint(Material::Metal);
-            for y in [-0.45_f32, 0.37] {
-                mesh.block([x - 0.035, y, -0.32], [x + 0.035, y + 0.08, 0.26]);
-            }
-            mesh.block([x - 0.045, -0.45, 0.22], [x + 0.045, 0.45, 0.3]);
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.32, -0.4], [-0.32, 0.06], [0.095, 0.07], 8);
             mesh.paint(Material::Trim);
-            mesh.block([x - 0.06, -0.06, 0.12], [x + 0.06, 0.06, 0.22]);
-            mesh.paint(Material::Glow);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([x - 0.02, -0.02, 0.08], [x + 0.02, 0.02, 0.12]));
+            mesh.bevel([0.22, -0.49, 0.06], [0.42, -0.28, 0.19], 0.025);
+            mesh.beam([0.32, -0.32, 0.13], [0.12, 0.13, 0.37], 0.04, 0.034);
             mesh.paint(Material::Metal);
-            mesh.frustum([0.44, -0.42], [-0.32, 0.1], [0.04, 0.03], 6);
+            mesh.beam([0.32, -0.43, 0.17], [0.32, -0.37, 0.35], 0.021, 0.021);
+            mesh.beam([0.32, -0.37, 0.35], [0.12, 0.13, 0.37], 0.013, 0.013);
+            mesh.block([0.11, 0.12, 0.16], [0.13, 0.14, 0.37]);
+            mesh.paint(Material::Trim);
+            mesh.bevel([0.075, 0.09, 0.12], [0.165, 0.17, 0.17], 0.01);
+            mesh.paint(Material::Glow);
+            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([0.10, 0.12, 0.11], [0.14, 0.14, 0.12]));
         }
-        // The T3 dock: a heavy gantry with a cab over the whole slip, lit seawalls, and a tower.
+        // Paired truss girders carry a transfer trolley across the T3 slip.
         Shape::NavalFactoryT3 => {
             mesh.piers();
-
-            // A roof over each end of the slip, and a heavy gantry over the open middle, with an
-            // operator's cab, and lit seawalls.
-            mesh.slip_roof(-1.0, 0.3, 0.26);
-            mesh.slip_roof(1.0, 0.3, 0.26);
-            mesh.paint(Material::Metal);
-            for x in [-0.15_f32, 0.15] {
-                for y in [-0.46_f32, 0.37] {
-                    mesh.block([x - 0.04, y, -0.32], [x + 0.04, y + 0.09, 0.34]);
+            mesh.slip_roof(-1.0, 0.25, 0.22);
+            mesh.slip_roof(1.0, 0.25, 0.22);
+            for x in [-0.14_f32, 0.14] {
+                mesh.paint(Material::Metal);
+                for y in [-0.41_f32, 0.41] {
+                    mesh.bevel([x - 0.045, y - 0.045, -0.32], [x + 0.045, y + 0.045, 0.24], 0.012);
+                }
+                mesh.block([x - 0.035, -0.45, 0.22], [x + 0.035, 0.45, 0.26]);
+                mesh.paint(Material::Trim);
+                mesh.block([x - 0.04, -0.45, 0.38], [x + 0.04, 0.45, 0.42]);
+                for y in [-0.42_f32, -0.14, 0.14] {
+                    mesh.beam([x, y, 0.39], [x, y + 0.14, 0.24], 0.018, 0.018);
+                    mesh.beam([x, y + 0.14, 0.24], [x, y + 0.28, 0.39], 0.018, 0.018);
                 }
             }
-            mesh.paint(Material::Trim);
-            for y in [-0.42_f32, 0.38] {
-                mesh.block([-0.19, y, 0.3], [0.19, y + 0.05, 0.38]);
-            }
-            mesh.paint(Material::Metal);
-            for x in [-0.12_f32, 0.12] {
-                mesh.block([x - 0.04, -0.42, 0.32], [x + 0.04, 0.43, 0.38]);
-            }
+            // Park the trolley toward the pier, clear of the hull taking shape below.
             mesh.paint(Material::Hull);
-            mesh.bevel([-0.16, -0.1, 0.2], [0.16, 0.1, 0.32], 0.02);
-            mesh.paint(Material::Glow);
-            mesh.block([-0.13, -0.105, 0.24], [0.13, -0.095, 0.29]);
+            mesh.bevel([-0.19, 0.13, 0.41], [0.19, 0.31, 0.47], 0.02);
+            mesh.bevel([-0.085, 0.14, 0.24], [0.085, 0.29, 0.42], 0.018);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.07, 0.134, 0.29], [0.07, 0.145, 0.365]);
             mesh.lit_seawalls();
             // A control tower on the north pier, by the gantry.
             mesh.paint(Material::Hull);
