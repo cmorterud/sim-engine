@@ -38,9 +38,9 @@ special = "anchor: the design owner's Discharge, at least [commander] discharge_
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_engineer"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of the anchor's"
-turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: held, today's build range; its build power is the anchor, [economy] engineer_build_power_t1"
+economy = "rule: its build range reaches the middle of a T1 Land Factory from its edge, [builders] build_range_reaches; its build power is the anchor, [economy] engineer_build_power_t1"
 
 [units.t1_light_walker]
 health = "rule: its role's time to kill in balance::t1_land_roles, splitting the strength its duel target solves"
@@ -159,17 +159,17 @@ economy = "rule: the T1 factory's build power times its kind's multiple a tier, 
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_engineer"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of the anchor's"
-turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: held, today's build range; its build power by rule, [economy] engineer_build_power_tier_multiple"
+economy = "rule: its build range reaches the middle of a T1 Land Factory from its edge, [builders] build_range_reaches; its build power by rule, [economy] engineer_build_power_tier_multiple"
 
 [units.t3_engineer]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_engineer"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of the anchor's"
-turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: held, today's build range; its build power by rule, [economy] engineer_build_power_tier_multiple"
+economy = "rule: its build range reaches the middle of a T1 Land Factory from its edge, [builders] build_range_reaches; its build power by rule, [economy] engineer_build_power_tier_multiple"
 
 [units.radar]
 health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.radar"
@@ -194,18 +194,18 @@ special = "not derived yet: held, its stealth field and decoys"
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.rig_yard"
 body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
-economy = "not derived yet: the inspiration's build power"
+economy = "rule: the T3 Land Factory's build power, [builders] factory_build_power"
 
 [units.field_rig]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.field_rig, inside [kills] tactical_missile_launcher.field_rig"
 body = "anchor: its radius sets the rigs' line, T3, [radii] rig (D2, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what breaks a Heavy Walker in [kills] field_rig.t3_heavy_walker"
-range = "not derived yet: held, a little past the commander's"
-speed = "not derived yet: the inspiration's"
-turning = "not derived yet: the inspiration's"
+range = "rule: the Command Rig's reach, the rigs' line ([builders] rig_lines)"
+speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of its tier's line unit's ([builders] rig_lines)"
+turning = "rule: the Command Rig's turn rate, [constants] command_rig_turn_rate, times its tier's line unit's over the Medium Tank's ([builders] rig_lines)"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
 sensors = "not derived yet: the inspiration's deep scan; its vision is a little past its longest gun, as the land line sees (balance::gun_sight)"
-economy = "not derived yet: the inspiration's"
+economy = "rule: the Command Rig's build power up two engineer multiples ([economy] engineer_build_power_tier_multiple), and its income, storage and build range ([builders] rig_lines)"
 special = "rule: its blast on death deals its own health, [constants] death_blast_over_health (D5, the design owner's pick, 2026-12-02); its reach the design owner's own number"
 
 [units.mass_extractor_t2]
@@ -692,12 +692,12 @@ special = "not derived yet: held, its dome's size, health and regeneration; its 
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_combat_engineer"
 body = "rule: its tier's line unit's radius in its domain, [radii] land, navy and air (D2, the design owner's pick, 2026-12-02)"
 damage = "rule: the middle of what breaks a Heavy Tank in [kills] t2_combat_engineer.t2_heavy_tank"
-range = "not derived yet: the inspiration's"
+range = "rule: its tier's line unit's reach, the Heavy Tank's ([builders] builder_tier)"
 speed = "rule: the T2 line's speed in balance::t2_land_roles, a multiple of [anchor] speed"
 turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
 timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
 sensors = "not derived yet: the inspiration's radar; its vision is a little past its longest gun, as the land line sees (balance::gun_sight)"
-economy = "not derived yet: the inspiration's"
+economy = "not derived yet: held, its upkeep; its build power and build range the T2 Engineer's ([builders] builder_tier)"
 
 [units.t3_heavy_walker]
 health = "rule: its role's time to kill in balance::t3_land_roles, splitting the strength its duel target solves"

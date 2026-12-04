@@ -53,12 +53,12 @@ health = 135
 speed = "3.6"
 # Engineers float over water, so they can build out on it.
 movement = "hover"
-turn_rate = 180
-turn_radius = 10
+turn_rate = 45
+turn_radius = 30
 radius = 9
 vision = 385
 build_power = 5
-build_range = 100
+build_range = 49
 builds = ["land_factory_t1", "mass_extractor", "power_generator", "mass_storage", "energy_storage", "t1_point_defense", "radar", "geothermal_plant", "air_factory", "naval_factory", "t1_aa_turret", "t1_sonar", "t1_torpedo_launcher", "wall"]
 
 # The raider: fast and fragile, half the anchor's time to kill, with a short gun that works
@@ -400,12 +400,12 @@ health = 360
 speed = "3.6"
 # Engineers float over water, so they can build out on it.
 movement = "hover"
-turn_rate = 150
-turn_radius = 10
+turn_rate = 52
+turn_radius = 37
 radius = 11
 vision = 480
 build_power = 12
-build_range = 120
+build_range = 51
 builds = ["land_factory_t1", "mass_extractor", "power_generator", "mass_storage", "energy_storage", "t1_point_defense", "shield_generator", "tactical_missile_launcher", "tactical_missile_defense", "radar", "stealth_field_generator", "geothermal_plant", "mass_fabricator", "air_factory", "naval_factory", "t1_aa_turret", "airfield", "t2_flak", "mass_extractor_t2", "power_generator_t2", "radar_t2", "t2_point_defense", "land_factory_t2_support", "air_factory_t2_support", "t2_artillery", "naval_factory_t2_support", "t1_sonar", "t1_torpedo_launcher", "t2_sonar", "t2_torpedo_launcher", "wall"]
 
 [[unit]]
@@ -421,12 +421,12 @@ health = 813
 speed = "3.6"
 # Engineers float over water, so they can build out on it.
 movement = "hover"
-turn_rate = 120
-turn_radius = 10
+turn_rate = 71
+turn_radius = 43
 radius = 13
 vision = 580
 build_power = 30
-build_range = 140
+build_range = 53
 builds = ["land_factory_t1", "mass_extractor", "power_generator", "mass_storage", "energy_storage", "t1_point_defense", "shield_generator", "tactical_missile_launcher", "tactical_missile_defense", "strategic_missile_launcher", "strategic_missile_defense", "radar", "stealth_field_generator", "rig_yard", "geothermal_plant", "mass_fabricator", "mass_fabricator_t3", "air_factory", "naval_factory", "t1_aa_turret", "airfield", "t2_flak", "t3_sam", "mass_extractor_t2", "power_generator_t2", "radar_t2", "t2_point_defense", "land_factory_t2_support", "air_factory_t2_support", "mass_extractor_t3", "power_generator_t3", "deep_scan_array", "land_factory_t3_support", "air_factory_t3_support", "t2_artillery", "t3_artillery", "naval_factory_t2_support", "naval_factory_t3_support", "t1_sonar", "t1_torpedo_launcher", "t2_sonar", "t2_torpedo_launcher", "wall", "t3_heavy_point_defense", "t3_heavy_shield"]
 
 # Intel (GAME_SPECIFICATION.md §9). Ranges are in units, and upkeep is energy per second
@@ -485,21 +485,25 @@ upkeep = 25
 # and income of its own, and its death does not end the match.
 adjacency_size = 12
 
+# The T3 Land Factory's build power (2026-12-04, [builders]), 120 to 90; 3,143 to 2,832.
 [[unit]]
 id = "rig_yard"
 name = "Rig Yard"
 class = "factory"
 tier = 3
-mass = 3000
-energy = 30000
-build_time = 4097
+mass = 2703
+energy = 27029
+build_time = 3691
 health = 10004
 footprint = 4
 vision = 580
-build_power = 120
+build_power = 90
 builds = ["field_rig"]
 adjacency_size = 20
 
+# The T3 rig (2026-12-04, [builders]): the Command Rig's reach (500 to 440) and economy, the
+# builder share of the Heavy Walker's speed (4.4 to 3.05), turn 150 to 120, build power 56 to 60;
+# 1,720 to 1,522.
 [[unit]]
 id = "field_rig"
 name = "Field Rig"
@@ -508,25 +512,25 @@ tier = 3
 # Cost by the ability price list (2026-11-27, the design owner's plan): its gun, its build power at
 # the cheapest builder's rate, and its income paid back in T3's payback ([economy]): 2,240 to 1,716.
 # Its size by hit counts (2026-11-28, [kills]): a Heavy Walker destroys it in 227, health 16,000 to 16,013; its gun breaks a Heavy Walker in 17 through its shield, 300 to 302.8; 1,716 to 1,720.
-mass = 1612
-energy = 19351
-build_time = 11058
+mass = 1427
+energy = 17125
+build_time = 9786
 health = 16013
-speed = "4.4"
-turn_rate = 150
+speed = "3.05"
+turn_rate = 120
 radius = 14
 # Sight: a little past its longest gun, as the land line sees (balance::gun_sight).
-vision = 550
+vision = 485
 movement = "seabed"
-build_power = 56
+build_power = 60
 build_range = 200
 builds = ["land_factory_t1", "mass_extractor", "power_generator", "mass_storage", "energy_storage", "t1_point_defense", "shield_generator", "tactical_missile_launcher", "tactical_missile_defense", "strategic_missile_launcher", "strategic_missile_defense", "radar", "stealth_field_generator", "rig_yard", "geothermal_plant", "mass_fabricator", "mass_fabricator_t3", "air_factory", "naval_factory", "t1_aa_turret", "airfield", "t2_flak", "t3_sam", "mass_extractor_t2", "power_generator_t2", "radar_t2", "t2_point_defense", "land_factory_t2_support", "air_factory_t2_support", "mass_extractor_t3", "power_generator_t3", "deep_scan_array", "land_factory_t3_support", "air_factory_t3_support", "t2_artillery", "t3_artillery", "naval_factory_t2_support", "naval_factory_t3_support", "t1_sonar", "t1_torpedo_launcher", "t2_sonar", "t2_torpedo_launcher", "wall", "t3_heavy_point_defense", "t3_heavy_shield"]
 # Three times the commander's fire: 300 a second for its 100, and a little farther.
-weapon = { range = 500, reload_ticks = 10, projectile_speed = 91, damage = "302.8", turn_rate = 539 }
+weapon = { range = 440, reload_ticks = 10, projectile_speed = 80, damage = "302.8", turn_rate = 500 }
 mass_income = 1
 energy_income = 20
-mass_storage = 275
-energy_storage = 500
+mass_storage = 650
+energy_storage = 4000
 death_explosion = { damage = 16013, radius = 200 }
 deep_scan = 320
 
@@ -2025,9 +2029,9 @@ units = ["field_rig"]
 slot = "weapons"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: gun 169.3; 1,048 to 169.
-mass = 129
-energy = 4848
-build_time = 543
+mass = 202
+energy = 7608
+build_time = 852
 # The inspiration's 35 range for 25, and a blast of 2.
 weapon_range = 700
 weapon_splash = 40
@@ -2039,9 +2043,9 @@ units = ["field_rig"]
 slot = "weapons"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: gun 272.8; 1,378 to 273.
-mass = 198
-energy = 8849
-build_time = 998
+mass = 127
+energy = 5677
+build_time = 640
 # Two shots a second for one.
 weapon_reload_ticks = 5
 
@@ -2053,9 +2057,9 @@ slot = "fabrication"
 # Cost by what it adds to its rig (2026-11-27, the design owner's pick, [price_list.enhancements]),
 # at T3 prices: build power 436.8; 1,243 to 437. Its build power is the T3 Land Factory's
 # (2026-11-29, [inherited]), 98 to 90: build power 353.6; 437 to 354.
-mass = 228
-energy = 14374
-build_time = 1195
+mass = 201
+energy = 12669
+build_time = 1053
 build_power = 90
 
 [[enhancement]]
@@ -2193,6 +2197,8 @@ vision = 480
 # Back 20 seconds after it falls, as the other domes (the design owner's rule, 2026-11-25; 24 until then).
 shield = { radius = 170, health = 3000, regen = 55, recharge_seconds = 20, upkeep = 80 }
 
+# A T2 builder (2026-12-04, [builders]): the T2 Engineer's build power (17.5 to 12) and range,
+# its gun at the Heavy Tank's reach (360 to 438); 253.6 to 200.9.
 [[unit]]
 id = "t2_combat_engineer"
 name = "Combat Engineer"
@@ -2201,22 +2207,22 @@ tier = 2
 # Cost by the price list (2026-11-27): its build power at the engineers' 10.4 a point, 182, with
 # its gun and radar, 70: 224 to 253.
 # Its size by hit counts (2026-11-28, [kills]): a Heavy Tank destroys it in 11, health 1,040 to 1,080; its gun breaks a Heavy Tank in 93, 15 to 14.9; 252.6 to 253.6.
-mass = 255
-energy = 1132
-build_time = 1132
+mass = 202
+energy = 895
+build_time = 895
 health = 1080
 speed = "6.2"
 turn_rate = 90
 turn_radius = 37
 radius = 11
 # Sight: a little past its longest gun, as the land line sees (balance::gun_sight).
-vision = 395
+vision = 480
 radar = 880
 upkeep = 15
-build_power = "17.5"
-build_range = 120
+build_power = 12
+build_range = 51
 # Builds forward defenses, artillery, and intel, and the T1 factories, and defends itself.
-weapon = { range = 360, reload_ticks = 5, projectile_speed = 66, damage = "14.9", turn_rate = 695 }
+weapon = { range = 438, reload_ticks = 5, projectile_speed = 80, damage = "14.9", turn_rate = 695 }
 builds = ["land_factory_t1", "air_factory", "naval_factory", "t1_point_defense", "t2_point_defense", "t1_aa_turret", "t2_flak", "shield_generator", "tactical_missile_defense", "t1_torpedo_launcher", "t2_torpedo_launcher", "t2_artillery", "tactical_missile_launcher", "radar", "radar_t2", "t1_sonar", "t2_sonar", "stealth_field_generator", "wall"]
 
 # The T3 line unit: three Heavy Tanks' cost, half again the anchor's range, and longer fights,

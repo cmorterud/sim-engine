@@ -180,6 +180,22 @@ air = { t1 = "t1_interceptor", t2 = "t2_gunship", t3 = "t3_air_superiority" }
 submarine = { t1 = "t1_attack_sub", t3 = "t3_missile_sub" }
 rig = { t1 = "command_rig", t3 = "field_rig" }
 
+[builders]
+# The rigs and builders (2026-12-04, the plan for the last stats, PR 3). An engineer's build
+# range reaches the middle of a T1 Land Factory from its edge: half the factory's side, in
+# [footprints] cells of 20, plus its own radius (100, 120, 140 to 49, 51, 53). The Combat
+# Engineer is a T2 builder: the T2 Engineer's build range and build power. The Field Rig is the
+# T3 rig: it moves at the builder share of its tier's line unit's speed and turns at the
+# Command Rig's rate scaled as the line's turn rates are, reaches as far as the Command Rig,
+# builds at the Command Rig's build power up two engineer multiples ([economy]
+# engineer_build_power_tier_multiple), and keeps the Command Rig's income, storage and build
+# range. The Rig Yard builds at the T3 Land Factory's build power, as a fabrication pack does
+# ([inherited] fabrication_is_its_tiers_land_factory).
+build_range_reaches = "land_factory_t1"
+builder_tier = { t2_combat_engineer = "t2_engineer" }
+rig_lines = { t1 = "command_rig", t3 = "field_rig" }
+factory_build_power = { rig_yard = "land_factory_t3" }
+
 [footprints]
 # One footprint a job (D3, the design owner's pick, 2026-12-02), in terrain cells a side: a point
 # structure (an extractor, a storage, a sensor, a defense, a wall, a single launcher) 1; a support
@@ -1432,8 +1448,8 @@ fighter_turn_radius = 64
 # the design owner's pick, 2026-11-28, Pass 5): its turn rate is the line unit's times its speed
 # over the line unit's, to a whole degree a second, so that a faster unit turns faster and all
 # take the same room to come about. The six line units' turn rates are the anchors. The builders,
-# whose speed is held, keep their own.
-hull_turning = { holds = ["command_rig", "field_rig", "t1_engineer", "t2_engineer", "t3_engineer"] }
+# whose speed is held, keep their own; since 2026-12-04 only the rigs, whose turns [builders] sets.
+hull_turning = { holds = ["command_rig", "field_rig"] }
 # The design owner's anchors (2026-12-02, D1 of the plan for the last stats: "I am fine with just
 # owning these"). The Command Rig and every engineer move at this share of the Medium Tank's
 # speed, as slow beside the army as the design owner wants builders; the Command Rig turns at the

@@ -84,7 +84,7 @@ fn a_gateway_builds_a_field_rig_with_heavy_armor_and_build_power() {
     let unit = made(&world).expect("a field rig after its build time");
     let entity = world.unit_entity(unit).unwrap();
     assert_eq!(world.unit_health(unit), Some(world.blueprints.get(world.blueprints.id("field_rig")).health), "at its full health");
-    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(56));
+    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(60));
     assert_eq!(world.commanders[0], None, "it is not the commander");
     let _ = world.ecs.get::<&Factory>(world.unit_entity(gateway).unwrap()).unwrap();
 }
@@ -99,7 +99,7 @@ fn a_field_rig_builds_t3_structures_and_earns_its_keep() {
     run(&mut world, 1);
     assert_eq!(world.economies[0].mass_income - mass, Res::from_num(1) / 10);
     assert_eq!(world.economies[0].energy_income - energy, Res::from_num(2));
-    assert_eq!(world.economies[0].energy_capacity - storage, Res::from_num(500));
+    assert_eq!(world.economies[0].energy_capacity - storage, Res::from_num(4_000));
     let silo = world.blueprints.id("strategic_missile_launcher");
     world.advance_tick(&[SimCommand::Build { units: vec![support], blueprint: silo, cell_x: 60, cell_y: 50, queued: false }]);
     assert!(!world.ecs.get::<&Builder>(world.unit_entity(support).unwrap()).unwrap().tasks.is_empty());
@@ -143,7 +143,7 @@ fn field_rig_enhancements_change_its_gun_building_and_sensors() {
     // The other weapon upgrade is in the same arm, so it replaces the first.
     install(&mut world, support, "capacitor_bank");
     let combat = *world.ecs.get::<&Combat>(entity).unwrap();
-    assert_eq!((combat.range, combat.projectile_splash, combat.reload_ticks), (fp_int(500), Fp::ZERO, 5));
+    assert_eq!((combat.range, combat.projectile_splash, combat.reload_ticks), (fp_int(440), Fp::ZERO, 5));
 
     install(&mut world, support, "rapid_fabricator");
     assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(90));

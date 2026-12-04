@@ -220,3 +220,39 @@ fn every_unit_has_its_tier_lines_radius() {
     }
     assert!(checked >= 30, "only {checked} were checked");
 }
+
+/// The rigs and builders (`[builders]`, 2026-12-04): an engineer's build range reaches the middle
+/// of a T1 Land Factory from its edge; the Combat Engineer builds as the T2 Engineer does; the
+/// Field Rig is the Command Rig a line up; the Rig Yard builds at the T3 Land Factory's power.
+#[test]
+fn builders_and_rigs_follow_their_rules() {
+    let (constants, db) = (constants(), BlueprintDb::standard());
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let builders = &table["builders"];
+    let unit = |key: &str| db.get(db.id(key));
+    let factory = unit(builders["build_range_reaches"].as_str().expect("a factory"));
+    let half_side = f64::from(factory.footprint) * 20.0 / 2.0;
+    for key in ["t1_engineer", "t2_engineer", "t3_engineer"] {
+        let engineer = unit(key);
+        assert_eq!(engineer.build_range.to_num::<f64>(), half_side + engineer.radius.to_num::<f64>(), "{key}'s build range");
+    }
+    for (key, like) in builders["builder_tier"].as_table().expect("builders by tier") {
+        let (builder, like) = (unit(key), unit(like.as_str().expect("a key")));
+        assert_eq!((builder.build_power, builder.build_range), (like.build_power, like.build_range), "{key} builds as {} does", like.key);
+    }
+    for (key, factory) in builders["factory_build_power"].as_table().expect("factories") {
+        assert_eq!(unit(key).build_power, unit(factory.as_str().expect("a key")).build_power, "{key}'s build power");
+    }
+    let lines = &builders["rig_lines"];
+    let (rig, field) = (unit(lines["t1"].as_str().expect("a rig")), unit(lines["t3"].as_str().expect("a rig")));
+    let line = |tier: usize| unit(table["price_list"]["line"]["land"][tier - 1].as_str().expect("a line unit"));
+    let range = |unit: &Blueprint| unit.weapon.expect("a gun").range;
+    assert_eq!(range(field), range(rig), "the Field Rig reaches as far as the Command Rig");
+    let share = number(&constants["builder_speed_over_anchor"]);
+    assert!((field.speed.to_num::<f64>() - share * line(3).speed.to_num::<f64>()).abs() < 0.01, "the Field Rig's speed");
+    let turn = number(&constants["command_rig_turn_rate"]) * f64::from(line(3).turn_rate.expect("turns")) / f64::from(line(1).turn_rate.expect("turns"));
+    assert_eq!(f64::from(field.turn_rate.expect("turns")), turn.round(), "the Field Rig's turn rate");
+    let multiple = number(&table["economy"]["engineer_build_power_tier_multiple"]);
+    assert!((field.build_power.to_num::<f64>() - rig.build_power.to_num::<f64>() * multiple * multiple).abs() < 0.5, "the Field Rig's build power");
+    assert_eq!((field.mass_income, field.energy_income, field.mass_storage, field.energy_storage, field.build_range), (rig.mass_income, rig.energy_income, rig.mass_storage, rig.energy_storage, rig.build_range), "the Field Rig keeps the Command Rig's economy");
+}

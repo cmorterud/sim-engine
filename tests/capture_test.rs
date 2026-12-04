@@ -67,7 +67,9 @@ fn an_engineer_captures_an_enemy_structure_in_half_its_build_time_for_its_energy
 fn builders_working_together_capture_faster_and_stopping_starts_over() {
     let mut world = world();
     let generator = world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, 60, 50).unwrap();
-    let (first, second) = (engineer(&mut world, point(1_150, 1_010)), engineer(&mut world, point(1_150, 1_050)));
+    // Both start within reach (an engineer's build range is 49 since 2026-12-04), so that only their
+    // build power sets the time.
+    let (first, second) = (engineer(&mut world, point(1_160, 1_000)), engineer(&mut world, point(1_160, 1_025)));
     world.advance_tick(&[SimCommand::Capture { units: vec![first, second], target: generator }]);
     let took = ticks_to_capture(&mut world, generator, 200).expect("two engineers should capture it");
     assert!((58..=66).contains(&took), "twice the build power, half the time: {took} ticks");
