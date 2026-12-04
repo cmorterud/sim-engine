@@ -35,9 +35,9 @@ Each unit's time to kill comes from its tier, its domain and its role:
 
 | | Factor |
 | --- | --- |
-| Tier | T1 1.0, T2 1.15, T3 1.3 |
+| Tier | T1 1.0, T2 1.15, T3 1.3, and T4 1.45 for experimentals to come |
 | Domain | land 1.0, navy 3.0, aircraft against aircraft 0.65 |
-| Role | line 1.0, sub hunter 0.4, and so on |
+| Role | line 1.0, artillery 1.15, sub hunter 0.4, and so on |
 
 So sea battles last about three times as long as land battles, higher tiers are tougher for their damage, and a role decides how its strength splits between health and firepower.
 
