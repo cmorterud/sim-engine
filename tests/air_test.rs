@@ -4,7 +4,7 @@
 use sim_engine::math::fp::{fp_int, Fp, Vec2Fp};
 use sim_engine::sim::blueprints::Res;
 use sim_engine::sim::commands::SimCommand;
-use sim_engine::sim::components::{OrderKind, SimId, Team};
+use sim_engine::sim::components::{Combat, OrderKind, SimId, Team, Turning};
 use sim_engine::sim::config::{SimConfig, TerrainStyle};
 use sim_engine::math::rect::RectFp;
 use sim_engine::sim::world::SimWorld;
@@ -56,20 +56,22 @@ fn aircraft_fly_over_walls_at_their_height_and_land_where_they_were_sent() {
     let scout = spawn(&mut world, "t1_air_scout", Team::Blue, point(1_000, 2_500));
     let goal = point(3_500, 2_500);
     world.advance_tick(&[SimCommand::Move { units: vec![scout], goal }]);
-    let arrived = (0..400).find(|_| {
+    let approach = (0..400).find(|_| {
         world.advance_tick(&[]);
         let at = world.unit_position(scout).unwrap();
-        let idle = world.unit_order(scout).unwrap().kind == OrderKind::Idle;
-        assert!(idle || at.z == world.terrain.height_at(at.xy()) + scout_height(&world), "it flies at its own height");
-        idle
+        let reserved = flight(&world, scout).spot.is_some();
+        assert!(reserved || at.z == world.terrain.height_at(at.xy()) + scout_height(&world), "it flies at its own height");
+        reserved
     });
-    assert!(arrived.is_some(), "it should get there");
-    assert!(distance(&world, scout, goal) < 200);
-    // With nothing to do, it slows, comes down, and stays on the ground nearby.
-    run(&mut world, 40);
+    assert!(approach.is_some(), "it should start landing");
+    assert_eq!(world.unit_order(scout).unwrap().kind, OrderKind::Move);
+    assert!(distance(&world, scout, goal) < 800, "close enough to slow down onto it");
+    // It slows, comes down, and rests on the goal itself.
+    run(&mut world, 60);
     let landed = world.unit_position(scout).unwrap();
+    assert_eq!(world.unit_order(scout).unwrap().kind, OrderKind::Idle);
     assert_eq!(landed.z, world.terrain.height_at(landed.xy()) + fp_int(8), "it rests on the ground");
-    assert!(distance(&world, scout, goal) < 600);
+    assert!(distance(&world, scout, goal) < 2, "on the goal: {landed:?}");
     run(&mut world, 50);
     assert_eq!(world.unit_position(scout), Some(landed), "landed, it stays put");
     // Given an order, it takes off again.
@@ -82,8 +84,9 @@ fn aircraft_fly_over_walls_at_their_height_and_land_where_they_were_sent() {
 #[test]
 fn aircraft_with_nowhere_to_land_circle() {
     let mut world = world();
-    // A wall too wide to land on, under a scout with nothing to do.
-    world.add_box_obstacle(RectFp::new(point(1_500, 1_500), point(3_500, 3_500)));
+    // A wall too wide to land on, under a scout with nothing to do, wider than the circle it
+    // flies and the furthest it looks for somewhere to land.
+    world.add_box_obstacle(RectFp::new(point(600, 600), point(4_400, 4_400)));
     world.prepare_map();
     let scout = spawn(&mut world, "t1_air_scout", Team::Blue, point(2_500, 2_500));
     let mut moved = 0;
@@ -107,7 +110,8 @@ fn a_landed_aircraft_is_hit_by_ground_fire_and_not_by_anti_air() {
     // Anti-air beside it does nothing to it.
     let mobile = spawn(&mut world, "t1_mobile_aa", Team::Blue, landed + point(150, 0));
     run(&mut world, 50);
-    assert_eq!(world.unit_health(scout), Some(fp_int(35)), "anti-air cannot hit a landed aircraft");
+    let full = world.blueprints.get(world.blueprints.id("t1_air_scout")).health;
+    assert_eq!(world.unit_health(scout), Some(full), "anti-air cannot hit a landed aircraft");
     assert!(world.unit_health(mobile).is_some());
     // A tank can.
     spawn(&mut world, "t2_heavy_tank", Team::Blue, landed + point(0, 150));
@@ -127,7 +131,7 @@ fn only_anti_air_weapons_hit_aircraft_and_most_hit_nothing_else() {
     world.advance_tick(&[SimCommand::Attack { units: vec![tank], target: scout }]);
     run(&mut world, 200);
     assert_eq!(world.unit_order(tank).unwrap().kind, OrderKind::Idle, "a tank cannot be told to attack an aircraft");
-    assert_eq!(world.unit_health(scout), Some(fp_int(35)), "ground guns cannot hit aircraft");
+    assert_eq!(world.unit_health(scout), Some(world.blueprints.get(world.blueprints.id("t1_air_scout")).health), "ground guns cannot hit aircraft");
     let tank_health = world.unit_health(tank).unwrap();
     let full = fp_int(world.blueprints.get(world.blueprints.id("t2_heavy_tank")).health.to_num::<i32>());
     assert_eq!(tank_health, full, "the interceptor does not shoot at the tank");
@@ -277,6 +281,163 @@ fn flight(world: &SimWorld, id: SimId) -> sim_engine::sim::components::Flight {
     *world.ecs.get::<&sim_engine::sim::components::Flight>(world.unit_entity(id).unwrap()).unwrap()
 }
 
+fn landed_bomber(world: &mut SimWorld) -> (SimId, Vec2Fp) {
+    let bomber = spawn(world, "t3_strategic_bomber", Team::Blue, point(2_000, 2_500));
+    run(world, 80);
+    assert!(!flight(world, bomber).airborne());
+    world.ecs.get::<&mut Turning>(world.unit_entity(bomber).unwrap()).unwrap().facing = point(1, 0);
+    (bomber, world.unit_position(bomber).unwrap().xy())
+}
+
+#[test]
+fn a_grounded_bomber_lifts_turns_and_lands_at_short_destinations() {
+    for (dx, dy) in [(8, 0), (300, 0), (0, 300), (0, -300), (-300, 0), (360, 480), (720, 0)] {
+        let mut world = world();
+        let (bomber, start) = landed_bomber(&mut world);
+        let goal = start + point(dx, dy);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+        let first = flight(&world, bomber);
+        assert!(first.altitude > Fp::ZERO);
+        assert_eq!(world.unit_position(bomber).unwrap().xy(), start, "first it lifts in place");
+        let mut peak = first.altitude;
+        let mut farthest = 0;
+        let arrived = (0..180).any(|_| {
+            assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Move);
+            world.advance_tick(&[]);
+            let f = flight(&world, bomber);
+            peak = peak.max(f.altitude);
+            farthest = farthest.max(distance(&world, bomber, start));
+            !f.airborne()
+        });
+        assert!(arrived, "failed to land at offset ({dx}, {dy})");
+        assert!(peak > first.altitude && peak < first.elevation, "a gradual climb stays low");
+        let direct_distance = (i64::from(dx).pow(2) + i64::from(dy).pow(2)).isqrt();
+        assert!(farthest <= direct_distance + 2, "the bomber should travel directly to its spot");
+        let landed = world.unit_position(bomber).unwrap();
+        assert_eq!(landed.xy(), goal);
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Idle);
+        assert_eq!(flight(&world, bomber).speed, Fp::ZERO);
+        run(&mut world, 20);
+        assert_eq!(world.unit_position(bomber), Some(landed));
+    }
+}
+
+#[test]
+fn nearby_queued_bomber_waypoints_are_visited_in_order() {
+    let mut world = world();
+    let (bomber, start) = landed_bomber(&mut world);
+    let goals = [start + point(-80, 0), start + point(30, 70), start + point(50, -60)];
+    let commands: Vec<_> = goals.iter().map(|&goal| SimCommand::FormationMove {
+        units: vec![bomber], goal, attack: false, queued: true,
+    }).collect();
+    world.advance_tick(&commands);
+    let mut visited = Vec::new();
+    for _ in 0..400 {
+        world.advance_tick(&[]);
+        if !flight(&world, bomber).airborne() {
+            let point = world.unit_position(bomber).unwrap().xy();
+            if visited.last() != Some(&point) {
+                visited.push(point);
+            }
+        }
+    }
+    assert_eq!(visited, goals);
+    assert!(world.order_queues.is_empty());
+    assert_eq!(world.flow_field.route_count(), 0);
+}
+
+#[test]
+fn a_patrol_queued_during_a_short_bomber_move_starts_after_touchdown() {
+    let mut world = world();
+    let (bomber, start) = landed_bomber(&mut world);
+    let goal = start + point(100, 0);
+    world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+    world.advance_tick(&[SimCommand::Patrol { units: vec![bomber], points: vec![goal, goal + point(0, 1_000)], queued: true }]);
+    let landed = (0..180).any(|_| {
+        world.advance_tick(&[]);
+        !flight(&world, bomber).airborne() && world.unit_position(bomber).unwrap().xy() == goal
+    });
+    assert!(landed, "the queued patrol waits for the active move");
+    run(&mut world, 100);
+    assert!(flight(&world, bomber).airborne(), "then the patrol starts");
+    assert!(distance(&world, bomber, goal) > 100);
+}
+
+#[test]
+fn a_new_bomber_move_replaces_the_reserved_short_landing() {
+    for stop_first in [false, true] {
+        let mut world = world();
+        let (bomber, start) = landed_bomber(&mut world);
+        let first = start + point(-200, 0);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal: first }]);
+        assert_eq!(flight(&world, bomber).spot, Some(first));
+        run(&mut world, 6);
+        assert!(flight(&world, bomber).airborne());
+        if stop_first {
+            world.advance_tick(&[SimCommand::Stop { units: vec![bomber] }]);
+            assert_eq!(world.flow_field.route_count(), 0);
+            assert_ne!(flight(&world, bomber).spot, Some(first));
+        }
+        let goal = world.unit_position(bomber).unwrap().xy() + point(0, -160);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+        assert_eq!(flight(&world, bomber).spot, Some(goal));
+        run(&mut world, 150);
+        assert_eq!(world.unit_position(bomber).unwrap().xy(), goal);
+        assert!(!flight(&world, bomber).airborne());
+        assert_eq!(world.flow_field.route_count(), 0);
+    }
+}
+
+#[test]
+fn a_short_bomber_move_uses_open_ground_beside_a_blocked_destination() {
+    let mut world = world();
+    let (bomber, start) = landed_bomber(&mut world);
+    let goal = start + point(0, 200);
+    world.add_box_obstacle(RectFp::new(goal - point(24, 24), goal + point(24, 24)));
+    world.prepare_map();
+    world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+    run(&mut world, 180);
+    let landed = world.unit_position(bomber).unwrap().xy();
+    assert!(world.terrain.is_passable(landed));
+    assert!(distance(&world, bomber, goal) < 70, "lands near the requested spot");
+    assert_ne!(landed, start);
+    assert!(!flight(&world, bomber).airborne());
+}
+
+#[test]
+fn a_bomber_lands_at_the_end_of_a_move_despite_acquiring_a_target() {
+    for enemy_at in [point(2_100, 900), point(4_100, 1_300)] {
+        let mut world = world();
+        let bomber = spawn(&mut world, "t3_strategic_bomber", Team::Blue, point(1_100, 1_100));
+        let enemy = spawn(&mut world, "t1_medium_tank", Team::Red, enemy_at);
+        let goal = point(4_100, 1_100);
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+        let entity = world.unit_entity(bomber).unwrap();
+        let mut acquired = false;
+        let did_land = (0..300).any(|_| {
+            assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Move);
+            acquired |= world.ecs.get::<&Combat>(entity).unwrap().target == Some(enemy);
+            world.advance_tick(&[]);
+            !flight(&world, bomber).airborne() && world.unit_position(bomber).unwrap().xy() == goal
+        });
+        assert!(acquired, "the bomber still acquires targets during a move");
+        assert!(did_land, "the acquired target must not interrupt touchdown");
+        // A nearby enemy may receive a fresh automatic Attack order on the touchdown tick.
+        // A distant enemy cannot: the completed move must remain idle.
+        let order = world.unit_order(bomber).unwrap();
+        if enemy_at.x >= goal.x && order.kind == OrderKind::Attack {
+            assert_eq!(world.ecs.get::<&Combat>(entity).unwrap().forced_target, Some(enemy));
+        } else {
+            assert_eq!(order.kind, OrderKind::Idle);
+        }
+        if enemy_at.x < goal.x {
+            run(&mut world, 100);
+            assert!(!flight(&world, bomber).airborne(), "it should not resume pursuing the distant target");
+            assert_eq!(world.unit_position(bomber).unwrap().xy(), goal);
+        }
+    }
+}
+
 fn staging_center() -> Vec2Fp {
     point(2_030, 2_030)
 }
@@ -298,7 +459,9 @@ fn aircraft_burn_fuel_in_the_air_and_fly_low_and_slow_without_it() {
     let at = world.unit_position(scout).unwrap();
     assert!(flight(&world, scout).out_of_fuel());
     assert_eq!(at.z, world.terrain.height_at(at.xy()) + scout_height(&world) / 2, "half its height");
-    assert_eq!(flight(&world, scout).speed, fp_int(19), "half its speed");
+    let db = sim_engine::sim::blueprints::BlueprintDb::standard();
+    let top = db.get(db.id("t1_air_scout")).speed;
+    assert_eq!(flight(&world, scout).speed, top / 2, "half its speed");
     // Landed, the tank slowly fills again.
     world.advance_tick(&[SimCommand::Stop { units: vec![scout] }]);
     run(&mut world, 60);
@@ -390,6 +553,46 @@ fn patrolling_aircraft_stay_up_refuel_when_low_and_go_back_to_their_patrol() {
 }
 
 #[test]
+fn a_patrolling_fighter_bomber_goes_after_an_interceptor_its_gun_can_reach() {
+    // Its bomb is its main weapon and cannot hit aircraft; its nose gun can. An interceptor
+    // within the gun's reach, off to its side, is chased down as if it had been told to attack it,
+    // and then it goes back to its patrol (the design owner, 2026-11-28).
+    let mut world = world();
+    let bomber = spawn(&mut world, "t2_fighter_bomber", Team::Blue, point(1_000, 1_500));
+    world.advance_tick(&[SimCommand::Patrol { units: vec![bomber], points: vec![point(1_000, 1_500), point(4_000, 1_500)], queued: false }]);
+    run(&mut world, 30);
+    let here = world.unit_position(bomber).unwrap().xy();
+    let side = Vec2Fp::new(here.x + fp_int(300), here.y + fp_int(300));
+    let interceptor = spawn(&mut world, "t1_interceptor", Team::Red, side);
+    {
+        let entity = world.unit_entity(interceptor).unwrap();
+        world.ecs.get::<&mut sim_engine::sim::components::Combat>(entity).unwrap().range = Fp::ZERO;
+        let mut health = world.ecs.get::<&mut sim_engine::sim::components::Health>(entity).unwrap();
+        health.max = fp_int(3_000);
+        health.current = health.max;
+    }
+    world.advance_tick(&[SimCommand::Move { units: vec![interceptor], goal: Vec2Fp::new(side.x, fp_int(4_800)) }]);
+    let mut north = fp_int(0);
+    for _ in 0..600 {
+        world.advance_tick(&[]);
+        north = north.max(world.unit_position(bomber).unwrap().y);
+        if world.unit_health(interceptor).is_none() {
+            break;
+        }
+    }
+    assert!(world.unit_health(interceptor).is_none(), "it shot the interceptor down");
+    assert!(north > fp_int(2_500), "after chasing it north, as far as {north:?}");
+    let mut back = false;
+    for _ in 0..600 {
+        world.advance_tick(&[]);
+        back |= world.unit_position(bomber).unwrap().y < fp_int(1_700);
+    }
+    let entity = world.unit_entity(bomber).unwrap();
+    assert!(world.ecs.get::<&sim_engine::sim::components::Patrol>(entity).is_ok(), "still on patrol");
+    assert!(back, "and back on its patrol line");
+}
+
+#[test]
 fn gunships_hover_over_what_they_attack() {
     let mut world = world();
     let generator = world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, 150, 125).unwrap();
@@ -408,6 +611,43 @@ fn gunships_hover_over_what_they_attack() {
     assert!(hovered, "it should stop in the air within range");
     assert!(world.unit_health(generator).is_none(), "and shoot the generator to pieces");
     assert!(flight(&world, gunship).airborne());
+}
+
+/// Hovering over its work, a gunship drifts back and forth about where it stopped, never far, and
+/// its turret keeps on the target: it lands every shot its reload allows (the design owner,
+/// 2026-11-27).
+#[test]
+fn hovering_gunships_bob_and_keep_firing() {
+    for key in ["t2_gunship", "t3_heavy_gunship"] {
+        let mut world = world();
+        let at = point(2_560, 2_560);
+        let target = spawn(&mut world, "t1_engineer", Team::Red, at);
+        let entity = world.unit_entity(target).unwrap();
+        let mut health = world.ecs.get::<&mut sim_engine::sim::components::Health>(entity).unwrap();
+        (health.max, health.current) = (fp_int(1_000_000), fp_int(1_000_000));
+        drop(health);
+        world.ecs.get::<&mut sim_engine::sim::components::Combat>(entity).unwrap().enabled = false;
+        let gunship = spawn(&mut world, key, Team::Blue, point(1_200, 2_560));
+        world.advance_tick(&[SimCommand::Attack { units: vec![gunship], target }]);
+        let weapon = world.blueprints.get(world.blueprints.id(key)).weapon.expect("a gunship has a gun");
+        let stopped = (0..600).find(|_| {
+            world.advance_tick(&[]);
+            flight(&world, gunship).hovering_since != u32::MAX
+        });
+        assert!(stopped.is_some(), "{key} should come to hover over its target");
+        run(&mut world, 60);
+        let before = world.unit_health(target).unwrap();
+        let start = world.unit_position(gunship).unwrap().xy();
+        let (mut farthest, ticks) = (0, 300);
+        for _ in 0..ticks {
+            world.advance_tick(&[]);
+            farthest = farthest.max(distance(&world, gunship, start));
+        }
+        assert!(farthest > 20 && farthest < 200, "{key} should drift a little about where it hovers, not {farthest}");
+        let dealt = (before - world.unit_health(target).unwrap()).to_num::<f64>();
+        let most = f64::from(ticks) / f64::from(weapon.reload_ticks) * weapon.damage.to_num::<f64>();
+        assert!(dealt >= most * 0.95, "{key} should land every shot as it drifts: {dealt:.0} of {most:.0}");
+    }
 }
 
 #[test]
@@ -555,7 +795,8 @@ fn a_fighter_bomber_fights_an_aircraft_from_its_tail() {
         }
     }
     let per_second = dealt / (f64::from(ticks) / 10.0);
-    assert!(per_second > 0.9 * 174.0, "it lands nearly all of its 174 a second: {per_second:.0}");
+    // Its guns are fixed to its nose (2026-11-27), so it lands less than all: about 0.87.
+    assert!(per_second > 0.8 * 174.0, "it lands most of its 174 a second: {per_second:.0}");
     assert!(farthest <= 600, "and keeps within its gun's reach once firing: {farthest}");
 }
 
@@ -607,24 +848,91 @@ fn a_fighter_bomber_bombs_under_fog_of_war_on_attack_and_attack_move() {
     }
 }
 
-/// Aircraft in flight keep apart: two sent the same way from the same spot spread out instead
-/// of flying as one.
+/// In the air, aircraft do nothing to keep apart: two sent the same way from the same spot fly
+/// as one, overlapping as their routes happen to make them (the design owner, 2026-11-27).
 #[test]
-fn aircraft_in_flight_keep_apart() {
+fn aircraft_in_flight_fly_through_one_another() {
     let mut world = world();
     let first = spawn(&mut world, "t1_interceptor", Team::Blue, point(1_000, 1_000));
     let second = spawn(&mut world, "t1_interceptor", Team::Blue, point(1_002, 1_000));
-    world.advance_tick(&[SimCommand::Move { units: vec![first, second], goal: point(4_000, 3_000) }]);
-    let mut closest = i64::MAX;
-    for tick in 0..200 {
+    // Two orders of their own, so that each flies for the goal itself.
+    let goal = point(4_000, 3_000);
+    world.advance_tick(&[SimCommand::Move { units: vec![first], goal }, SimCommand::Move { units: vec![second], goal }]);
+    for _ in 0..200 {
         world.advance_tick(&[]);
-        if tick > 60 {
-            let (a, b) = (world.unit_position(first).unwrap().xy(), world.unit_position(second).unwrap().xy());
-            closest = closest.min(sim_engine::math::fp::sqrt_wide(a.distance_squared(&b)).to_num::<i64>());
+        if distance(&world, first, goal) < 1_000 {
+            // Coming down, each takes a spot of its own.
+            break;
+        }
+        let (a, b) = (world.unit_position(first).unwrap().xy(), world.unit_position(second).unwrap().xy());
+        assert!(a.distance_squared(&b) < fp_int(3) * fp_int(3), "they are not pushed apart: {a:?} and {b:?}");
+    }
+}
+
+/// Every aircraft resting on the ground, and of those that are, whether any two overlap.
+fn landed_overlaps(world: &SimWorld, ids: &[SimId]) -> (bool, Vec<(SimId, SimId)>) {
+    let all_down = ids.iter().all(|&id| !flight(world, id).airborne() && flight(world, id).speed == Fp::ZERO);
+    let mut overlaps = Vec::new();
+    for (index, &a) in ids.iter().enumerate() {
+        for &b in &ids[index + 1..] {
+            let (at_a, at_b) = (world.unit_position(a).unwrap().xy(), world.unit_position(b).unwrap().xy());
+            let radius = |id: SimId| *world.ecs.get::<&sim_engine::sim::components::UnitStats>(world.unit_entity(id).unwrap()).unwrap();
+            let radius = |id: SimId| radius(id).radius;
+            let contact = radius(a) + radius(b);
+            if at_a.distance_squared(&at_b) < sim_engine::math::fp::wide_mul(contact, contact) {
+                overlaps.push((a, b));
+            }
         }
     }
-    let radius = world.blueprints.get(world.blueprints.id("t1_interceptor")).radius.to_num::<i64>();
-    assert!(closest >= radius * 2, "they stay at least their width apart, not {closest}");
+    (all_down, overlaps)
+}
+
+/// A group ordered to a place lands in a grid there, each aircraft on its own spot, three
+/// radii from the next, all within a few spots of the goal.
+#[test]
+fn aircraft_ordered_somewhere_together_land_in_a_grid() {
+    let mut world = world();
+    let group: Vec<SimId> = (0..9).map(|index| spawn(&mut world, "t1_interceptor", Team::Blue, point(1_000 + index % 3 * 6, 1_000 + index / 3 * 6))).collect();
+    let goal = point(3_000, 2_600);
+    world.advance_tick(&[SimCommand::Move { units: group.clone(), goal }]);
+    run(&mut world, 900);
+    let (all_down, overlaps) = landed_overlaps(&world, &group);
+    assert!(all_down, "they have all landed");
+    assert!(overlaps.is_empty(), "none overlap: {overlaps:?}");
+    let spacing = world.blueprints.get(world.blueprints.id("t1_interceptor")).radius.to_num::<i64>() * 3;
+    for &id in &group {
+        let at = world.unit_position(id).unwrap().xy();
+        // Nine take a grid five wide, so the corners are two and a half spots out.
+        assert!(distance(&world, id, goal) <= spacing * 3, "{id:?} landed at {at:?}, {} from the goal", distance(&world, id, goal));
+        // Its nearest neighbor is one spot away: a grid, not a heap.
+        let nearest = group.iter().filter(|&&other| other != id).map(|&other| distance(&world, other, at)).min().unwrap();
+        assert!((nearest - spacing).abs() <= 2, "{id:?}'s nearest neighbor is {nearest} away, not {spacing}");
+    }
+}
+
+/// Aircraft that come down at the same place on orders of their own, or with nothing to do,
+/// still never land on one another.
+#[test]
+fn aircraft_never_overlap_on_the_ground() {
+    let mut world = world();
+    let kinds = ["t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t3_strategic_bomber", "t3_heavy_gunship", "t1_air_scout", "t2_transport"];
+    let goal = point(2_500, 2_500);
+    let mut ids = Vec::new();
+    let mut orders = Vec::new();
+    for (index, kind) in kinds.iter().enumerate() {
+        let id = spawn(&mut world, kind, Team::Blue, point(800 + index as i32 * 50, 900));
+        orders.push(SimCommand::Move { units: vec![id], goal });
+        ids.push(id);
+    }
+    // And three with no orders, made at one spot, which land where they come to a stop.
+    for _ in 0..3 {
+        ids.push(spawn(&mut world, "t1_bomber", Team::Blue, point(3_600, 3_600)));
+    }
+    world.advance_tick(&orders);
+    run(&mut world, 1_500);
+    let (all_down, overlaps) = landed_overlaps(&world, &ids);
+    assert!(all_down, "they have all landed");
+    assert!(overlaps.is_empty(), "none overlap: {overlaps:?}");
 }
 
 /// Aircraft exactly together part side by side, across the way they face, so that a group and
@@ -721,5 +1029,500 @@ fn aircraft_obey_orders_over_open_sea() {
     for id in [gunship, fighter] {
         let x = world.unit_position(id).expect("still flying").x.to_num::<i32>();
         assert!(x > 3_000, "it should fly out over the sea, not stay at {x}");
+    }
+}
+
+fn on_map(at: Vec2Fp) -> bool {
+    [at.x, at.y].iter().all(|&value| value >= Fp::ZERO && value < fp_int(5_120))
+}
+
+/// Aircraft fly on past the map's edge after a pass and turn back of themselves (the design
+/// owner, 2026-11-27, after bombers stayed stuck on the edge): bombing ground close to the east
+/// edge, a Strategic Bomber goes out past it and keeps coming back over the ground, never far out.
+#[test]
+fn a_bomber_flies_on_past_the_map_edge_after_a_pass_and_comes_back() {
+    for x in [4_700, 4_850, 5_000, 5_100] {
+        let target = point(x, 2_560);
+        let mut world = world();
+        let bomber = spawn(&mut world, "t3_strategic_bomber", Team::Blue, point(2_000, 2_560));
+        world.advance_tick(&[SimCommand::AttackGround { units: vec![bomber], point: target }]);
+        let (mut off, mut longest, mut ever_off, mut farthest, mut passes, mut was_near) = (0u32, 0u32, false, 0i64, 0u32, false);
+        for _ in 0..3_000 {
+            world.advance_tick(&[]);
+            let at = world.unit_position(bomber).unwrap().xy();
+            off = if on_map(at) { 0 } else { off + 1 };
+            (longest, ever_off) = (longest.max(off), ever_off || off > 0);
+            farthest = farthest.max(i64::from(at.x.to_num::<i32>()) - 5_120);
+            let near = distance(&world, bomber, target) < 300;
+            passes += u32::from(near && !was_near);
+            was_near = near;
+        }
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Attack, "by {x} it keeps its order");
+        assert!(passes >= 3, "by {x} it should keep making passes over the ground, made {passes}");
+        assert!(longest < 200, "by {x} it should turn back from past the edge, was out for {longest} ticks");
+        assert!(farthest < 2_500, "by {x} it should turn back short of the outer limit, went {farthest} units");
+        if x >= 5_000 {
+            assert!(ever_off, "by {x} its passes take it past the edge");
+        }
+    }
+}
+
+/// An aircraft past the map's edge with nothing to do comes back and lands just inside it.
+#[test]
+fn an_aircraft_left_past_the_map_edge_with_no_order_lands_just_inside_it() {
+    let mut world = world();
+    let bomber = spawn(&mut world, "t3_strategic_bomber", Team::Blue, point(2_000, 2_560));
+    world.advance_tick(&[SimCommand::AttackGround { units: vec![bomber], point: point(5_100, 2_560) }]);
+    let out = (0..1_000).find(|_| {
+        world.advance_tick(&[]);
+        !on_map(world.unit_position(bomber).unwrap().xy())
+    });
+    assert!(out.is_some(), "its pass takes it past the edge");
+    world.advance_tick(&[SimCommand::Stop { units: vec![bomber] }]);
+    run(&mut world, 1_000);
+    let at = world.unit_position(bomber).unwrap().xy();
+    assert!(on_map(at), "it comes back onto the map, at {at:?}");
+    assert!(!flight(&world, bomber).airborne(), "and lands");
+    assert!(at.x > fp_int(4_500), "just inside the edge it flew out over, at {at:?}");
+}
+
+/// No order sends a unit off the map: a place past the edge is taken as the nearest on it.
+#[test]
+fn an_order_past_the_map_edge_goes_to_the_nearest_point_on_it() {
+    let mut world = world();
+    let scout = spawn(&mut world, "t1_air_scout", Team::Blue, point(4_000, 2_560));
+    let tank = spawn(&mut world, "t1_light_walker", Team::Blue, point(4_600, 1_000));
+    world.advance_tick(&[SimCommand::Move { units: vec![scout, tank], goal: point(7_000, 2_560) }]);
+    for _ in 0..1_500 {
+        world.advance_tick(&[]);
+        assert!(on_map(world.unit_position(tank).unwrap().xy()), "the tank stays on the map");
+    }
+    let at = world.unit_position(scout).unwrap().xy();
+    assert!(on_map(at) && at.x > fp_int(4_400), "the scout lands within a glide of the east edge, at {at:?}");
+}
+
+/// New shots from `source` this tick, among the projectiles now in flight.
+fn new_shots(world: &SimWorld, source: SimId, seen: &mut Vec<SimId>) -> usize {
+    use sim_engine::sim::components::Projectile;
+    let now: Vec<SimId> = world.projectiles.iter().filter(|&&(_, entity)| world.ecs.get::<&Projectile>(entity).is_ok_and(|projectile| projectile.source == source)).map(|&(id, _)| id).collect();
+    let fresh = now.iter().filter(|id| !seen.contains(id)).count();
+    *seen = now;
+    fresh
+}
+
+/// No aircraft fires any weapon on the ground, with no exceptions (the design owner,
+/// 2026-11-27): each armed aircraft, landed beside what it can hit, takes off and climbs to its
+/// height before its first shot, and every shot after leaves it at that height.
+#[test]
+fn no_aircraft_fires_on_the_ground() {
+    let armed: Vec<String> = {
+        let world = world();
+        world.blueprints.iter().filter(|unit| unit.flight.is_some() && (unit.weapon.is_some() || !unit.extra_weapons.is_empty())).map(|unit| unit.key.clone()).collect()
+    };
+    assert!(armed.len() >= 8, "every armed aircraft: {armed:?}");
+    for key in &armed {
+        let mut world = world();
+        let plane = spawn(&mut world, key, Team::Blue, point(2_500, 2_500));
+        run(&mut world, 80);
+        assert_eq!(flight(&world, plane).altitude, Fp::ZERO, "{key} lands with nothing to do");
+        // Beside it, something of each kind it could hit: a tank, a ship, and an aircraft flying by.
+        let landed = world.unit_position(plane).unwrap().xy();
+        let tank = spawn(&mut world, "t1_medium_tank", Team::Red, landed + point(250, 0));
+        let scout = spawn(&mut world, "t1_air_scout", Team::Red, landed + point(-200, 0));
+        world.advance_tick(&[SimCommand::Move { units: vec![scout], goal: landed + point(-200, 2_000) }]);
+        world.advance_tick(&[SimCommand::Move { units: vec![tank], goal: landed + point(250, 2_000) }]);
+        let mut seen = Vec::new();
+        let mut fired = 0;
+        for _ in 0..300 {
+            world.advance_tick(&[]);
+            let Some(entity) = world.unit_entity(plane) else { break };
+            let shots = new_shots(&world, plane, &mut seen);
+            let flight = *world.ecs.get::<&sim_engine::sim::components::Flight>(entity).unwrap();
+            assert!(shots == 0 || flight.altitude >= flight.cruising_height(), "{key} fired {shots} at altitude {} of {}", flight.altitude, flight.cruising_height());
+            fired += shots;
+        }
+        let _ = fired;
+    }
+}
+
+/// An idle fighter, landed, takes off after an enemy aircraft that passes within its gun's reach,
+/// as if told to attack it, keeps after it beyond that reach, and shoots it down (the design
+/// owner, 2026-11-27). Each of the three fighters.
+#[test]
+fn idle_fighters_take_off_after_aircraft_that_pass_by() {
+    for key in ["t1_interceptor", "t2_fighter_bomber", "t3_air_superiority"] {
+        let mut world = world();
+        let fighter = spawn(&mut world, key, Team::Blue, point(2_000, 1_000));
+        run(&mut world, 80);
+        assert_eq!(flight(&world, fighter).altitude, Fp::ZERO, "{key} lands with nothing to do");
+        let landed = world.unit_position(fighter).unwrap().xy();
+        // A bomber flying by, a little to one side, on its way across the map.
+        let bomber = spawn(&mut world, "t1_bomber", Team::Red, landed + point(-1_400, 300));
+        world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal: landed + point(2_800, 300) }]);
+        let scrambled = (0..300).find(|_| {
+            world.advance_tick(&[]);
+            world.unit_order(fighter).unwrap().kind == OrderKind::Attack
+        });
+        assert!(scrambled.is_some(), "{key} goes after the bomber");
+        let down = (0..900).find(|_| {
+            world.advance_tick(&[]);
+            world.unit_health(bomber).is_none()
+        });
+        assert!(down.is_some(), "{key} shoots the bomber down");
+        // And with nothing more to do, it lands again.
+        run(&mut world, 300);
+        assert_eq!(world.unit_order(fighter).unwrap().kind, OrderKind::Idle, "{key} is idle again");
+    }
+}
+
+/// A fighter gives up an aircraft it went after by itself once its team loses sight of it.
+#[test]
+fn a_fighter_gives_up_an_aircraft_its_team_cannot_see() {
+    let config = SimConfig { map_units: 5_120, terrain: TerrainStyle::Flat, fog_of_war: true, ..SimConfig::default() };
+    let mut world = SimWorld::new(config, 1);
+    let fighter = spawn(&mut world, "t1_interceptor", Team::Blue, point(1_000, 1_000));
+    run(&mut world, 80);
+    let landed = world.unit_position(fighter).unwrap().xy();
+    // A spy plane is far faster than an interceptor, and soon out of its sight.
+    let spy = spawn(&mut world, "t3_spy_plane", Team::Red, landed + point(-300, 200));
+    world.advance_tick(&[SimCommand::Move { units: vec![spy], goal: point(5_000, 5_000) }]);
+    let scrambled = (0..100).any(|_| {
+        world.advance_tick(&[]);
+        world.unit_order(fighter).unwrap().kind == OrderKind::Attack
+    });
+    assert!(scrambled, "it goes after the spy plane");
+    let gave_up = (0..400).any(|_| {
+        world.advance_tick(&[]);
+        world.unit_order(fighter).unwrap().kind == OrderKind::Idle
+    });
+    assert!(gave_up, "and gives up once it cannot see it");
+}
+
+/// Fighters' guns are fixed to their noses: every shot leaves at an aircraft within the gun's
+/// arc of straight ahead, never to the side or behind (the design owner, 2026-11-27). Each
+/// fighter chases a bomber with an interceptor on its own tail.
+#[test]
+fn fighters_fire_only_within_their_nose_arc() {
+    use sim_engine::sim::components::{Health, Turning};
+    let generator_at = (40, 40);
+    for (key, arc_degrees) in [("t1_interceptor", 30.0f64), ("t2_fighter_bomber", 35.0), ("t3_air_superiority", 40.0)] {
+        let mut world = world();
+        // Slow shots, so that each is seen in flight: right on a bomber's tail, nothing pushing
+        // it about, a fighter's shots land the tick they are fired.
+        let id = world.blueprints.id(key);
+        world.blueprints = std::sync::Arc::new(world.blueprints.with_unit(id, |unit| {
+            for weapon in unit.weapon.iter_mut().chain(unit.extra_weapons.iter_mut()).filter(|weapon| weapon.projectile_speed == fp_int(180)) {
+                weapon.projectile_speed = fp_int(20);
+            }
+        }));
+        let generator = world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Blue, generator_at.0, generator_at.1).unwrap();
+        let bomber = spawn(&mut world, "t1_bomber", Team::Red, point(2_500, 2_500));
+        let fighter = spawn(&mut world, key, Team::Blue, point(1_800, 2_300));
+        let tail = spawn(&mut world, "t1_interceptor", Team::Red, point(1_500, 2_300));
+        world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target: generator }, SimCommand::Attack { units: vec![fighter], target: bomber }, SimCommand::Follow { units: vec![tail], target: fighter }]);
+        let mut seen = Vec::new();
+        let mut fired = 0;
+        for _ in 0..600 {
+            // All kept alive, so that the fight goes on.
+            for id in [bomber, fighter, tail, generator] {
+                world.ecs.get::<&mut Health>(world.unit_entity(id).unwrap()).unwrap().current = fp_int(30_000);
+            }
+            world.advance_tick(&[]);
+            // A shot fired from close behind can land the tick it is fired, and is gone before
+            // it is seen, so a hit on either enemy counts too: nothing else here hits them.
+            let hit = [bomber, tail].iter().any(|&id| world.ecs.get::<&Health>(world.unit_entity(id).unwrap()).unwrap().current < fp_int(30_000));
+            if new_shots(&world, fighter, &mut seen) == 0 && !hit {
+                continue;
+            }
+            fired += 1;
+            let facing = world.ecs.get::<&Turning>(world.unit_entity(fighter).unwrap()).unwrap().facing;
+            let at = world.unit_position(fighter).unwrap();
+            let off = |enemy: SimId| {
+                let target = world.unit_position(enemy).unwrap();
+                let (dx, dy) = ((target.x - at.x).to_num::<f64>(), (target.y - at.y).to_num::<f64>());
+                let cos = (facing.x.to_num::<f64>() * dx + facing.y.to_num::<f64>() * dy) / (dx * dx + dy * dy).sqrt();
+                cos.clamp(-1.0, 1.0).acos().to_degrees()
+            };
+            let nearest = off(bomber).min(off(tail));
+            assert!(nearest <= arc_degrees + 1.0, "{key} fired {nearest:.0} degrees off its nose");
+        }
+        assert!(fired >= 3, "{key} fired {fired} shots");
+    }
+}
+
+/// An automatically acquired ground target is a real attack order. A replacement move
+/// must not resume that attack when it arrives, even with fog disabled.
+#[test]
+fn a_move_cancels_an_automatic_bomber_attack_past_arrival() {
+    for key in ["t1_bomber", "t3_strategic_bomber", "t2_gunship"] {
+        let mut world = world();
+        let plane = spawn(&mut world, key, Team::Blue, point(1_000, 1_000));
+        let target = spawn(&mut world, "t1_medium_tank", Team::Red, point(1_250, 1_000));
+        let entity = world.unit_entity(plane).unwrap();
+        let enemy = world.unit_entity(target).unwrap();
+        world.ecs.get::<&mut sim_engine::sim::components::Combat>(enemy).unwrap().range = Fp::ZERO;
+        let acquired = (0..100).any(|_| {
+            world.advance_tick(&[]);
+            world.unit_order(plane).unwrap().kind == OrderKind::Attack
+        });
+        assert!(acquired, "{key} should receive a real attack order");
+        assert_eq!(world.ecs.get::<&sim_engine::sim::components::Combat>(entity).unwrap().forced_target, Some(target));
+
+        let goal = point(4_500, 4_500);
+        world.advance_tick(&[SimCommand::Move { units: vec![plane], goal }]);
+        assert_eq!(world.unit_order(plane).unwrap().kind, OrderKind::Move);
+        assert_eq!(world.ecs.get::<&sim_engine::sim::components::Combat>(entity).unwrap().forced_target, None);
+        let arrived = (0..1_500).any(|_| {
+            world.advance_tick(&[]);
+            world.unit_order(plane).unwrap().kind == OrderKind::Idle
+        });
+        assert!(arrived, "{key} should finish the retreat");
+        for _ in 0..500 {
+            world.advance_tick(&[]);
+            assert_eq!(world.unit_order(plane).unwrap().kind, OrderKind::Idle, "{key} must not resume the cancelled attack");
+            let combat = world.ecs.get::<&sim_engine::sim::components::Combat>(entity).unwrap();
+            assert_eq!(combat.forced_target, None);
+            assert_eq!(combat.target, None);
+        }
+        assert!(world.unit_health(target).is_some(), "the original enemy still exists");
+        assert!(distance(&world, plane, goal) < 250, "{key} stays near the ordered destination");
+    }
+}
+
+/// Shift-move lets the current automatic attack finish; plain move replaces both the
+/// attack and its queued destination. Exercise both paths through player commands.
+#[test]
+fn a_bomber_obeys_the_queue_when_an_automatic_attack_ends_or_is_replaced() {
+    for replace in [false, true] {
+        let mut world = world();
+        let bomber = spawn(&mut world, "t1_bomber", Team::Blue, point(1_000, 1_000));
+        let target = spawn(&mut world, "t1_medium_tank", Team::Red, point(1_250, 1_000));
+        let enemy = world.unit_entity(target).unwrap();
+        world.ecs.get::<&mut Combat>(enemy).unwrap().range = Fp::ZERO;
+        world.ecs.get::<&mut sim_engine::sim::components::Health>(enemy).unwrap().current = Fp::ONE;
+        assert!((0..100).any(|_| {
+            world.advance_tick(&[]);
+            world.unit_order(bomber).unwrap().kind == OrderKind::Attack
+        }));
+        let queued = point(4_000, 1_000);
+        world.advance_tick(&[SimCommand::QueueMove { units: vec![bomber], goal: queued, attack: false }]);
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Attack);
+        let destination = if replace {
+            let goal = point(1_000, 4_000);
+            world.advance_tick(&[SimCommand::Move { units: vec![bomber], goal }]);
+            assert!(world.order_queues.is_empty());
+            goal
+        } else {
+            queued
+        };
+        run(&mut world, 1_500);
+        assert_eq!(world.unit_position(bomber).unwrap().xy(), destination);
+        assert!(!flight(&world, bomber).airborne());
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Idle);
+        assert!(world.order_queues.is_empty());
+        assert_eq!(world.unit_health(target).is_some(), replace);
+    }
+}
+
+/// The three bomb-dropping aircraft turn back on a compact leg and still land repeated hits.
+/// Use a durable, stationary target well away from map edges so neither a kill nor the outer
+/// flight limit can make a long pass appear short.
+#[test]
+fn bombers_make_compact_repeated_damage_dealing_passes() {
+    use sim_engine::sim::components::Health;
+    for (key, max_outbound) in [("t1_bomber", 750), ("t2_fighter_bomber", 1_250), ("t3_strategic_bomber", 1_800)] {
+        let mut world = world();
+        let target = world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, 128, 128).unwrap();
+        let target_entity = world.unit_entity(target).unwrap();
+        let center = world.unit_position(target).unwrap().xy();
+        let bomber = spawn(&mut world, key, Team::Blue, point(500, 2_560));
+        let full = fp_int(30_000);
+        {
+            let mut health = world.ecs.get::<&mut Health>(target_entity).unwrap();
+            health.max = full;
+            health.current = full;
+        }
+        world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target }]);
+        let (mut hits, mut legs, mut peak) = (0, 0, 0);
+        let mut was_breaking_off = false;
+        for _ in 0..1_600 {
+            world.ecs.get::<&mut Health>(target_entity).unwrap().current = full;
+            world.advance_tick(&[]);
+            if world.unit_health(target).unwrap() < full {
+                hits += 1;
+            }
+            let breaking_off = flight(&world, bomber).breaking_off;
+            if breaking_off || was_breaking_off {
+                peak = peak.max(distance(&world, bomber, center));
+            }
+            if was_breaking_off && !breaking_off {
+                legs += 1;
+            }
+            was_breaking_off = breaking_off;
+        }
+        assert!(hits >= 3, "{key} must hit on repeated runs, got {hits}");
+        assert!(legs >= 3, "{key} must finish repeated outbound legs, got {legs}");
+        assert!(peak <= max_outbound, "{key} outbound distance {peak} exceeds {max_outbound}");
+        assert_eq!(world.unit_order(bomber).unwrap().kind, OrderKind::Attack);
+    }
+}
+
+#[test]
+fn bomber_weapon_reload_times_match_the_requested_cadence() {
+    let db = sim_engine::sim::blueprints::BlueprintDb::standard();
+    for (key, ticks) in [("t1_bomber", 50), ("t2_fighter_bomber", 100), ("t2_torpedo_bomber", 100), ("t3_strategic_bomber", 80)] {
+        assert_eq!(db.get(db.id(key)).weapon.expect("bomber has a weapon").reload_ticks, ticks, "{key}");
+    }
+}
+
+/// Four targets in a straight line, spaced one flight tick beyond the weapon's reload
+/// distance. Time from the first release to the last (three reload intervals), excluding
+/// the approach to the first target and the last projectile's flight. Queue the real
+/// attack orders rather than retargeting from the test after a shot.
+#[test]
+fn bombers_clear_a_line_of_targets_at_reload_cadence() {
+    use sim_engine::sim::components::Health;
+    use sim_engine::sim::config::TERRAIN_CELL_UNITS;
+    use sim_engine::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
+
+    const TARGETS: usize = 4;
+    const MAP: i32 = 15_360;
+    for key in ["t1_bomber", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_strategic_bomber"] {
+        let torpedo = key == "t2_torpedo_bomber";
+        let config = SimConfig { map_units: MAP, terrain: TerrainStyle::Flat, fog_of_war: false, ..SimConfig::default() };
+        let mut world = if torpedo {
+            let cells = (MAP / TERRAIN_CELL_UNITS) as usize;
+            let heights = vec![(50 << HEIGHT_FRAC_BITS) as i16; (cells + 1) * (cells + 1)];
+            let terrain = Terrain::from_heights(MAP, heights, &vec![true; cells * cells], fp_int(100));
+            SimWorld::with_terrain(config, 1, terrain)
+        } else {
+            SimWorld::new(config, 1)
+        };
+        world.prepare_map();
+        let blueprint = world.blueprints.get(world.blueprints.id(key));
+        let speed = blueprint.speed.to_num::<i32>();
+        let weapon = blueprint.weapon.expect("bomber has a weapon");
+        let reload = weapon.reload_ticks;
+        let shots_per_target = if torpedo { 5 } else { 1 };
+        // Round up to whole terrain cells so structure centers stay evenly spaced.
+        let spacing = (speed * (reload as i32 + 1) + TERRAIN_CELL_UNITS - 1) / TERRAIN_CELL_UNITS * TERRAIN_CELL_UNITS;
+        assert!(spacing > speed * reload as i32);
+        // A single torpedo salvo (all five shots), or a single bomb, destroys its target.
+        let target_health = if torpedo { weapon.damage * 4 + Fp::ONE } else { Fp::ONE };
+        let mut targets = Vec::new();
+        for i in 0..TARGETS {
+            let x = 4_000 + i as i32 * spacing;
+            let target = if torpedo {
+                let ship = spawn(&mut world, "t1_frigate", Team::Red, point(x, 2_560));
+                let entity = world.unit_entity(ship).unwrap();
+                world.ecs.get::<&mut Combat>(entity).unwrap().range = Fp::ZERO;
+                world.ecs.get::<&mut sim_engine::sim::components::ExtraWeapons>(entity).unwrap().0.clear();
+                ship
+            } else {
+                world.spawn_finished_structure(world.blueprints.id("power_generator"), Team::Red, u32::try_from(x / TERRAIN_CELL_UNITS).expect("positive target cell"), 128).unwrap()
+            };
+            {
+                let mut health = world.ecs.get::<&mut Health>(world.unit_entity(target).unwrap()).unwrap();
+                health.max = target_health;
+                health.current = target_health;
+            }
+            targets.push(target);
+        }
+        let y = world.unit_position(targets[0]).unwrap().y;
+        let bomber = spawn(&mut world, key, Team::Blue, Vec2Fp::new(fp_int(500), y));
+        let entity = world.unit_entity(bomber).unwrap();
+        world.ecs.get::<&mut Turning>(entity).unwrap().facing = Vec2Fp::new(Fp::ONE, Fp::ZERO);
+        let mut orders = vec![SimCommand::Attack { units: vec![bomber], target: targets[0] }];
+        orders.extend(targets[1..].iter().map(|&target| SimCommand::QueueAttack { units: vec![bomber], target }));
+        let mut seen = Vec::new();
+        let mut release_ticks = Vec::new();
+        let mut shot_count = 0;
+        let mut last_shot = None;
+        // A bounded run also catches a bomber that circles or never acquires a target.
+        for tick in 0..(400 + TARGETS as u32 * reload) {
+            world.advance_tick(if tick == 0 { &orders } else { &[] });
+            let fresh = new_shots(&world, bomber, &mut seen);
+            if fresh > 0 {
+                if last_shot.is_none_or(|last| tick - last > 10) {
+                    release_ticks.push(tick);
+                }
+                last_shot = Some(tick);
+                shot_count += fresh;
+            }
+            if targets.iter().all(|&id| world.unit_health(id).is_none()) {
+                break;
+            }
+        }
+        assert!(targets.iter().all(|&id| world.unit_health(id).is_none()), "{key} must destroy every queued target: releases {release_ticks:?}");
+        assert_eq!(shot_count, TARGETS * shots_per_target, "{key} must use exactly one bomb or full salvo per target");
+        assert_eq!(release_ticks.len(), TARGETS, "{key} must make one release per target: {release_ticks:?}");
+        let elapsed = release_ticks[TARGETS - 1] - release_ticks[0];
+        let ideal = (TARGETS as u32 - 1) * reload;
+        let budget = (ideal * 105).div_ceil(100);
+        assert!(elapsed >= ideal && elapsed <= budget, "{key}: {elapsed} ticks, expected {ideal}..={budget}; releases {release_ticks:?}");
+    }
+}
+
+/// Run with `cargo test --test air_test report_strategic_bomber_passes -- --ignored --nocapture`.
+/// Fixed geometry and player attack orders; re-run this probe on both revisions for a balance review.
+#[test]
+#[ignore = "prints comparative playtest measurements"]
+fn report_strategic_bomber_passes() {
+    use sim_engine::sim::components::Health;
+    const BOMBER: &str = "t3_strategic_bomber";
+    const FLAK: &str = "t2_mobile_flak";
+    const MINUTE: u32 = 600;
+
+    let mut world = world();
+    world.prepare_map();
+    let generator = world.blueprints.id("power_generator");
+    let target = world.spawn_finished_structure(generator, Team::Red, 128, 128).unwrap();
+    let entity = world.unit_entity(target).unwrap();
+    let full = fp_int(30_000);
+    world.ecs.get::<&mut Health>(entity).unwrap().max = full;
+    let bomber = spawn(&mut world, BOMBER, Team::Blue, point(500, 2_560));
+    let mut release_ticks = Vec::new();
+    let mut seen = Vec::new();
+    let mut dropped = false;
+    let mut dry = 0;
+    let mut passes = 0;
+    for tick in 0..MINUTE {
+        world.ecs.get::<&mut Health>(entity).unwrap().current = full;
+        let outbound = flight(&world, bomber).breaking_off;
+        let orders = [SimCommand::Attack { units: vec![bomber], target }];
+        world.advance_tick(if tick == 0 { &orders } else { &[] });
+        if new_shots(&world, bomber, &mut seen) > 0 {
+            release_ticks.push(tick);
+            dropped = true;
+        }
+        if !outbound && flight(&world, bomber).breaking_off {
+            passes += 1;
+            dry += u32::from(!dropped);
+            dropped = false;
+        }
+    }
+    let intervals: Vec<_> = release_ticks.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    println!("durable target: release ticks {release_ticks:?}, intervals {intervals:?}, dry passes {dry}/{passes}");
+
+    for guarded in [false, true] {
+        let mut arena = self::world();
+        arena.prepare_map();
+        let bomber_mass = arena.blueprints.get(arena.blueprints.id(BOMBER)).mass.to_num::<i32>();
+        let flak_mass = arena.blueprints.get(arena.blueprints.id(FLAK)).mass.to_num::<i32>();
+        let guards = if guarded { (bomber_mass + flak_mass / 2) / flak_mass } else { 0 };
+        for i in 0..guards {
+            spawn(&mut arena, FLAK, Team::Red, point(2_000 + i * 50, 2_700));
+        }
+        let plane = spawn(&mut arena, BOMBER, Team::Blue, point(500, 2_560));
+        let targets: Vec<_> = (0..8).map(|i| {
+            arena.spawn_finished_structure(generator, Team::Red, 75 + i * 19, 128).unwrap()
+        }).collect();
+        let mut orders = vec![SimCommand::Attack { units: vec![plane], target: targets[0] }];
+        orders.extend(targets[1..].iter().map(|&target| SimCommand::QueueAttack { units: vec![plane], target }));
+        arena.advance_tick(&orders);
+        run(&mut arena, MINUTE - 1);
+        let destroyed = targets.iter().filter(|&&id| arena.unit_health(id).is_none()).count();
+        println!("flak {guards} ({} mass vs {bomber_mass}), generators destroyed {destroyed}/8, bomber lost {}",
+            guards * flak_mass, arena.unit_health(plane).is_none());
     }
 }

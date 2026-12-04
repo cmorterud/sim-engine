@@ -123,7 +123,7 @@ try = "Attack-move in once. Then go for the cruisers first with everything, from
 blue = [
     { unit = "t1_interceptor", count = 24, at = [1_300, 2_560], columns = 8 },
     { unit = "t2_fighter_bomber", count = 16, at = [1_180, 2_560], columns = 8 },
-    { unit = "t2_gunship", count = 32, at = [1_080, 2_560], columns = 8 },
+    { unit = "t2_gunship", count = 44, at = [1_080, 2_560], columns = 8 },
 ]
 red = [
     { unit = "t2_destroyer", count = 4, at = [3_000, 2_560], columns = 4 },
@@ -139,7 +139,7 @@ target = "domains.cells.torpedo_bombers_to_break_fleet_t2"
 blue_over_red = 2.0
 shows = "Torpedo bombers worth twice the fleet. Torpedoes go under the corvettes' shields, but the destroyers' and corvettes' anti-torpedo charges stop some, and the cruisers shoot the bombers down as they come. At twice its cost they come out about even with it: it takes overwhelming numbers."
 try = "Send them all at once. Then try waves, and try going for the cruisers first, which carry the fleet's anti-air."
-blue = [{ unit = "t2_torpedo_bomber", count = 117, at = [1_200, 2_560], columns = 13 }]
+blue = [{ unit = "t2_torpedo_bomber", count = 250, at = [1_200, 2_560], columns = 14 }]
 red = [
     { unit = "t2_destroyer", count = 4, at = [3_000, 2_560], columns = 4 },
     { unit = "t2_escort_corvette", count = 2, at = [3_060, 2_560], columns = 2 },
@@ -153,7 +153,7 @@ ground = "water"
 target = "domains.cells.fleet_without_anti_air_loses_to_torpedo_bombers"
 shows = "Destroyers with no cruisers or corvettes, against an equal cost of torpedo bombers. Their anti-torpedo charges stop only a few of the torpedoes a wing drops, and they have next to no anti-air: the bombers win easily. A fleet that skips anti-air loses to the air."
 try = "Attack-move in, and compare with the T2 fleet against twice its cost in torpedo bombers."
-blue = [{ unit = "t2_torpedo_bomber", count = 50, at = [1_200, 2_560], columns = 10 }]
+blue = [{ unit = "t2_torpedo_bomber", count = 101, at = [1_200, 2_560], columns = 13 }]
 red = [{ unit = "t2_destroyer", count = 8, at = [3_000, 2_560], columns = 4 }]
 
 [[scenario]]
@@ -164,7 +164,7 @@ target = "domains.cells.submarines_beat_fleet_without_anti_submarine"
 blue_over_red = 1.00
 shows = "Attack Submarines against cruisers and shield corvettes, a fleet with nothing that reaches under the water. The submarines win without loss, though slowly. The submarines are about the fleet's cost."
 try = "Attack-move in. Then go for the corvettes first, and see whether it is any faster."
-blue = [{ unit = "t1_attack_sub", count = 24, at = [1_400, 2_560], columns = 6 }]
+blue = [{ unit = "t1_attack_sub", count = 30, at = [1_400, 2_560], columns = 6 }]
 red = [
     { unit = "t2_escort_corvette", count = 2, at = [3_000, 2_560], columns = 2 },
     { unit = "t2_cruiser", count = 4, at = [3_060, 2_560], columns = 4 },
@@ -187,7 +187,7 @@ ground = "water"
 target = "domains.cells.hovercraft_loses_to_fleet"
 shows = "Assault Hovercraft cross water that tanks cannot, and pay for it: on the sea, against an equal cost of a T2 fleet, they lose clearly. The cruisers' missiles reach them long before they reach the fleet."
 try = "Attack-move in. Then rush the destroyers in a spread, as fast as they go."
-blue = [{ unit = "t2_assault_hovercraft", count = 60, at = [1_400, 2_560], columns = 10 }]
+blue = [{ unit = "t2_assault_hovercraft", count = 67, at = [1_400, 2_560], columns = 10 }]
 red = [
     { unit = "t2_destroyer", count = 4, at = [3_000, 2_560], columns = 4 },
     { unit = "t2_escort_corvette", count = 2, at = [3_060, 2_560], columns = 2 },
@@ -199,7 +199,7 @@ id = "navy_cruiser_against_a_coast"
 title = "From the sea: two Cruisers against a coastal T2 position"
 ground = "shore"
 target = "domains.cells.coastal_seconds_max"
-blue_over_red = 1.48
+blue_over_red = 1.91
 shows = "Two Cruisers at sea against point defenses under a shield, ashore. Their cruise missiles outrange the point defenses three times over, so they break the position without loss, in about a minute. It takes two: the shield heals as fast as one cruiser's missiles strike it, so one alone never gets through. Inland, beyond their reach, is safe from ships: that is navy's limit."
 try = "Attack-move at the position and time it. Then send one cruiser alone and watch the shield hold. Then sail in within the point defenses' reach."
 blue = [{ unit = "t2_cruiser", count = 2, at = [600, 2_560], columns = 2 }]
@@ -215,7 +215,7 @@ id = "navy_destroyer_against_torpedo_launchers"
 title = "Defending a coast: a Destroyer closing on T2 torpedo launchers"
 ground = "shore"
 target = "domains.cells.destroyers_break_torpedo_launchers"
-blue_over_red = 0.62
+blue_over_red = 0.63
 shows = "Torpedo launchers are the coast's answer to ships. A Destroyer, which must close to fight, sails in on three of them: its anti-torpedo charge stops one torpedo at a time, and each launcher fires four at once, so it is sunk before it breaks them. One destroyer is about three-fifths of their cost, as the harness buys whole ships."
 try = "Attack-move in. Then try to pick off one launcher from the edge of the others' reach."
 blue = [{ unit = "t2_destroyer", count = 1, at = [600, 2_560] }]
@@ -230,9 +230,10 @@ id = "navy_frigates_against_torpedo_launchers"
 title = "Defending a coast at T1: Frigates closing on T1 torpedo launchers"
 ground = "shore"
 target = "domains.cells.frigates_break_t1_torpedo_launchers"
-shows = "Frigates against about an equal cost of T1 torpedo launchers. Frigates cannot hurt anything under the water from range, and the launchers sink them as they close."
-try = "Attack-move in, then try to rush one launcher with every frigate at once."
-blue = [{ unit = "t1_frigate", count = 3, at = [600, 2_560], columns = 3 }]
+blue_over_red = 0.87
+shows = "Two Frigates against about an equal cost of T1 torpedo launchers, as the harness buys whole ships. Frigates cannot hurt anything under the water from range, and the launchers sink them as they close."
+try = "Attack-move in, then try to rush one launcher with both frigates at once."
+blue = [{ unit = "t1_frigate", count = 2, at = [600, 2_560], columns = 2 }]
 red = [
     { unit = "t1_torpedo_launcher", cell = [107, 124] },
     { unit = "t1_torpedo_launcher", cell = [107, 131] },
@@ -244,7 +245,7 @@ id = "navy_frigates_against_t1_bombers"
 title = "T1 at sea: six T1 bombers against a Frigate"
 ground = "water"
 target = "kill_times.six_t1_bombers_sink_a_frigate_passes"
-blue_over_red = 3.77
+blue_over_red = 4.74
 shows = "Six Attack Bombers sink a Frigate in two passes and lose none: it outlives one pass's six bombs, not two. Its anti-air needs about 21 seconds for one bomber, so a lone frigate is prey, and frigates are safe from bombers only in numbers or under an air force."
 try = "Bring two or three frigates together, and count the passes it takes."
 blue = [{ unit = "t1_bomber", count = 6, at = [600, 2_560] }]
@@ -258,8 +259,8 @@ target = "domains.cells.fleet_beats_air_force_t3"
 shows = "A massed T3 fleet, a Battleship and a Battlecruiser with cruisers, destroyers, and shield corvettes seven-tenths of its cost, against an equal cost of the T3 air force: air superiority fighters and heavy gunships. The escorts keep the air off the capital ships, and the fleet keeps nearly all of itself."
 try = "Attack-move in. Then send the heavy gunships at the cruisers, one at a time, before going for the battleship."
 blue = [
-    { unit = "t3_air_superiority", count = 21, at = [1_300, 2_560], columns = 7 },
-    { unit = "t3_heavy_gunship", count = 28, at = [1_220, 2_560], columns = 14 },
+    { unit = "t3_air_superiority", count = 18, at = [1_300, 2_560], columns = 6 },
+    { unit = "t3_heavy_gunship", count = 24, at = [1_220, 2_560], columns = 12 },
 ]
 red = [
     { unit = "t2_destroyer", count = 4, at = [3_000, 2_560], columns = 4 },
@@ -277,7 +278,7 @@ target = "domains.cells.torpedo_bombers_to_break_fleet_t3"
 blue_over_red = 2.0
 shows = "Torpedo bombers worth twice the massed T3 fleet, hundreds of them. The fleet's escorts carry its defense: the cruisers' anti-air bursts over the swarm and the destroyers' charges stop torpedoes, while the capital ships, with next to no anti-air and no anti-torpedo charge of their own, soak up what gets through. It comes out about even: a massed, escorted fleet takes overwhelming air to break."
 try = "Send them all at once. Then go for the cruisers first, and see how much sooner the battleship goes once they are gone."
-blue = [{ unit = "t2_torpedo_bomber", count = 328, at = [1_200, 2_560], columns = 20 }]
+blue = [{ unit = "t2_torpedo_bomber", count = 695, at = [1_200, 2_560], columns = 26 }]
 red = [
     { unit = "t2_destroyer", count = 4, at = [3_000, 2_560], columns = 4 },
     { unit = "t2_cruiser", count = 12, at = [3_080, 2_560], columns = 6 },
@@ -293,7 +294,7 @@ ground = "water"
 target = "domains.cells.battleship_heavy_fleet_breaks_to_torpedo_bombers_at_most"
 shows = "Battleships and battlecruisers with one each of the escorts for every pair, three-quarters of the fleet's cost in capital ships, against an equal cost of torpedo bombers. Without enough cruisers and destroyers, the capital ships are prey: the bombers break the fleet for far less than its cost. This is the counterplay to skimping on escorts."
 try = "Attack-move in, and compare with the massed fleet against twice its cost."
-blue = [{ unit = "t2_torpedo_bomber", count = 119, at = [1_200, 2_560], columns = 12 }]
+blue = [{ unit = "t2_torpedo_bomber", count = 266, at = [1_200, 2_560], columns = 14 }]
 red = [
     { unit = "t2_destroyer", count = 2, at = [3_000, 2_560], columns = 2 },
     { unit = "t2_cruiser", count = 2, at = [3_060, 2_560], columns = 2 },
@@ -307,7 +308,7 @@ id = "navy_battleship_against_a_coast"
 title = "From the sea at T3: two Battleships against a coastal T3 position"
 ground = "shore"
 target = "domains.cells.coastal_seconds_max"
-blue_over_red = 1.20
+blue_over_red = 1.94
 shows = "Two Battleships at sea against heavy point defenses under a heavy shield, ashore. They outrange them twice over and break the position without loss, in under a minute and a half. It takes two: the heavy shield heals faster than one battleship's guns strike it."
 try = "Attack-move at the position and time it. Then send one battleship alone and watch the shield hold. Then sail in within the heavy point defenses' reach."
 blue = [{ unit = "t3_battleship", count = 2, at = [600, 2_560], columns = 2 }]
@@ -320,15 +321,14 @@ red = [
 
 [[scenario]]
 id = "air_t2_against_a_land_army"
-title = "Air against land at T2: the T2 air force against an army a fifth anti-air"
+title = "Air against land at T2: strike aircraft against the standard T2 army"
 ground = "land"
-target = "domains.cells.air_force_against_land_army_t2_even"
-shows = "The T2 air force against an equal cost of a T2 land army with a fifth of it in Mobile Flak, as the anti-air rule has it. About even: an army that brings its anti-air holds off the air, and one that skips it does not."
+target = "air.escort_efficiency"
+shows = "The T2 strike aircraft, Gunships and Fighter-Bombers, against an equal cost of the standard T2 land army, about a third of it in Mobile Flak. About even, the escort rule that sets the flak's gun: an army that brings its anti-air holds off the air, and one that skips it does not."
 try = "Attack-move in. Then go for the flak first with the fighter-bombers, and bring the gunships in after."
 blue = [
-    { unit = "t1_interceptor", count = 6, at = [1_300, 2_560], columns = 6 },
     { unit = "t2_fighter_bomber", count = 4, at = [1_250, 2_560], columns = 4 },
-    { unit = "t2_gunship", count = 8, at = [1_190, 2_560], columns = 8 },
+    { unit = "t2_gunship", count = 9, at = [1_190, 2_560], columns = 9 },
 ]
 red = [
     { unit = "t2_heavy_tank", count = 8, at = [3_000, 2_560], columns = 8 },
@@ -347,17 +347,17 @@ try = "Fight it straight, then use the hovercraft's speed to flank."
 blue = [{ unit = "t2_assault_hovercraft", count = 10, at = [1_400, 2_560] }]
 red = [{ unit = "t2_heavy_tank", count = 20, at = [3_200, 2_560], columns = 10, order = "attack" }]
 
-# What cannot move is worth more for its cost (`[premiums]`, 2026-11-25): point defenses hold
-# against half again their cost in the line unit of their tier.
+# Point defenses against half again their cost in the line unit of their tier: the hold rule
+# until 2026-12-03, when the design owner's [point_defenses] targets set them instead.
 
 [[scenario]]
 id = "defense_t1_point_defenses_against_tanks"
-title = "Immobile: three T1 point defenses against half again their cost in tanks"
+title = "Three T1 point defenses against half again their cost in tanks"
 target = "premiums.point_defense_holds_against_line_units"
 blue_over_red = 1.5
-shows = "A point defense cannot move, so it is worth more for its cost than the tank it stands in for. Three of them hold against half again their cost in Medium Tanks attack-moving in: the tanks are cut down before they break them."
-try = "Attack-move in, then try spreading out and rushing one point defense from the side. It should take about twice their cost in tanks to break them."
-blue = [{ unit = "t1_medium_tank", count = 37, at = [1_000, 2_560], columns = 8 }]
+shows = "Three T1 point defenses, each about five Medium Tanks' cost, against half again their cost in Medium Tanks attack-moving in. Each destroys a tank in under two seconds, but the tanks get through: the point defenses no longer cost the most they can and still hold, since the design owner set what they cost and do."
+try = "Attack-move in, then try spreading out and rushing one point defense from the side."
+blue = [{ unit = "t1_medium_tank", count = 23, at = [1_000, 2_560], columns = 8 }]
 red = [
     { unit = "t1_point_defense", cell = [124, 128] },
     { unit = "t1_point_defense", cell = [132, 128] },
@@ -366,12 +366,12 @@ red = [
 
 [[scenario]]
 id = "defense_t3_point_defenses_against_walkers"
-title = "Immobile: three T3 point defenses against half again their cost in Heavy Walkers"
+title = "Three T3 point defenses against half again their cost in Heavy Walkers"
 target = "premiums.point_defense_holds_against_line_units"
 blue_over_red = 1.5
-shows = "Three heavy point defenses hold against half again their cost in Heavy Walkers walking into them. Artillery, which outranges them, is still what breaks them: see the T3 siege."
+shows = "Three heavy point defenses, each about four T2 ones' cost, against half again their cost in Heavy Walkers walking into them. Artillery, which outranges them, is still what breaks them best: see the T3 siege."
 try = "Attack-move in, then try closing from several sides at once."
-blue = [{ unit = "t3_heavy_walker", count = 26, at = [1_000, 2_560], columns = 7 }]
+blue = [{ unit = "t3_heavy_walker", count = 20, at = [1_000, 2_560], columns = 7 }]
 red = [
     { unit = "t3_heavy_point_defense", cell = [124, 128] },
     { unit = "t3_heavy_point_defense", cell = [132, 128] },
@@ -592,4 +592,29 @@ blue = [{ unit = "t3_heavy_gunship", count = 8, at = [1_200, 2_560], columns = 8
 red = [
     { unit = "t3_heavy_walker", count = 13, at = [3_200, 2_560], columns = 7 },
     { unit = "t2_mobile_flak", count = 8, at = [3_300, 2_560], columns = 4 },
+]
+
+[[scenario]]
+id = "coastal_base_under_attack"
+title = "Coastal base under attack"
+ground = "shore"
+shows = "A coastal factory and power station come under fire from ships and strike aircraft. Shore batteries, flak, and a shield cover the approach."
+try = "Watch the opening attack over the shoreline, or send the tanks and walkers to reinforce the shore batteries."
+blue = [
+    { unit = "t1_medium_tank", count = 9, at = [2_390, 2_560], columns = 3 },
+    { unit = "t3_heavy_walker", count = 3, at = [2_400, 2_690], columns = 3 },
+    { unit = "land_factory_t3", cell = [124, 131] },
+    { unit = "power_generator_t3", cell = [126, 122] },
+    { unit = "air_factory_t2", cell = [131, 128] },
+    { unit = "t3_heavy_shield", cell = [123, 126] },
+    { unit = "t2_point_defense", cell = [115, 122] },
+    { unit = "t2_point_defense", cell = [116, 131] },
+    { unit = "t2_flak", cell = [117, 125] },
+    { unit = "t2_flak", cell = [122, 134] },
+]
+red = [
+    { unit = "t3_battleship", at = [2_050, 2_550], order = "attack" },
+    { unit = "t2_cruiser", count = 2, at = [2_120, 2_410], columns = 2, order = "attack" },
+    { unit = "t2_fighter_bomber", count = 8, at = [1_820, 2_540], columns = 4, order = "attack" },
+    { unit = "t2_gunship", count = 5, at = [1_940, 2_750], columns = 5, order = "attack" },
 ]

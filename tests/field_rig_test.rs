@@ -7,6 +7,8 @@ use sim_engine::sim::components::{Builder, Combat, Factory, Intel, SimId, Team, 
 use sim_engine::sim::config::{SimConfig, TerrainStyle};
 use sim_engine::sim::world::SimWorld;
 
+mod common;
+
 fn point(x: i32, y: i32) -> Vec2Fp {
     Vec2Fp::new(fp_int(x), fp_int(y))
 }
@@ -14,6 +16,8 @@ fn point(x: i32, y: i32) -> Vec2Fp {
 fn world_with(fog_of_war: bool) -> SimWorld {
     let config = SimConfig { map_units: 5_120, terrain: TerrainStyle::Flat, fog_of_war, ..SimConfig::default() };
     let mut world = SimWorld::new(config, 1);
+    // The Radar Jammer and Orbital Redeploy are out of the roster; their mechanics are tested here.
+    common::retire_into(&mut world);
     for economy in &mut world.economies {
         for value in [&mut economy.base_mass_capacity, &mut economy.mass_capacity, &mut economy.mass] {
             *value = Res::from_num(100_000);
@@ -70,14 +74,16 @@ fn a_gateway_builds_a_field_rig_with_heavy_armor_and_build_power() {
     let gateway = world.spawn_finished_structure(world.blueprints.id("rig_yard"), Team::Blue, 50, 50).unwrap();
     let support = world.blueprints.id("field_rig");
     world.advance_tick(&[SimCommand::QueueUnit { factory: gateway, blueprint: support, count: 1 }]);
-    // 14,400 build time at the gateway's 120 build power is 120 seconds.
-    run(&mut world, 1_190);
+    // Its build time at the gateway's build power: 11,033 at 120 is about 92 seconds.
+    let power = world.blueprints.get(world.blueprints.id("rig_yard")).build_power.to_num::<f64>();
+    let ticks = (world.blueprints.get(support).build_time.to_num::<f64>() / power * 10.0).ceil() as u32;
+    run(&mut world, ticks - 10);
     let made = |world: &SimWorld| world.units.iter().find(|&&(id, _)| key_of(world, id) == "field_rig").map(|unit| unit.0);
-    assert!(made(&world).is_none(), "not before 120 seconds");
+    assert!(made(&world).is_none(), "not before {ticks} ticks");
     run(&mut world, 20);
-    let unit = made(&world).expect("a field rig after 120 seconds");
+    let unit = made(&world).expect("a field rig after its build time");
     let entity = world.unit_entity(unit).unwrap();
-    assert_eq!(world.unit_health(unit), Some(fp_int(16_000)));
+    assert_eq!(world.unit_health(unit), Some(world.blueprints.get(world.blueprints.id("field_rig")).health), "at its full health");
     assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(56));
     assert_eq!(world.commanders[0], None, "it is not the commander");
     let _ = world.ecs.get::<&Factory>(world.unit_entity(gateway).unwrap()).unwrap();
@@ -140,9 +146,9 @@ fn field_rig_enhancements_change_its_gun_building_and_sensors() {
     assert_eq!((combat.range, combat.projectile_splash, combat.reload_ticks), (fp_int(500), Fp::ZERO, 5));
 
     install(&mut world, support, "rapid_fabricator");
-    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(98));
+    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(90));
     install(&mut world, support, "sensor_mast");
-    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(98), "the sensor mast goes in the systems bay, beside the fabricator");
+    assert_eq!(world.ecs.get::<&Builder>(entity).unwrap().power, fp_int(90), "the sensor mast goes in the systems bay, beside the fabricator");
     assert_eq!(world.ecs.get::<&UnitStats>(entity).unwrap().vision, fp_int(900));
     run(&mut world, 2);
     let sensors = world.snapshot_for(Some(Team::Blue)).sensor_ranges;

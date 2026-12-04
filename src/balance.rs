@@ -80,7 +80,13 @@ pub enum Tactics {
     Micro,
     /// No orders: it stays where it is and fights what comes, as a commander caught in its base.
     Hold,
+    /// What a player does with faster units that outrange the enemy: attack-move, and back
+    /// away from any enemy inside `KITE_SHARE` of its reach, firing on the way.
+    Kite,
 }
+
+/// How close a kiting unit (`Tactics::Kite`) lets the nearest enemy come, as a share of its reach.
+const KITE_SHARE: f64 = 0.8;
 
 /// How far off the straight line a micro unit weaves as it closes, as the tangent of the angle.
 /// None: weaving every second at 14 to 35 degrees slowed the approach more than it dodged
@@ -151,6 +157,9 @@ fn duel_in(db: &Arc<BlueprintDb>, field: Field, blue: &[Side], red: &[Side], hea
                     if side.tactics == Tactics::Micro {
                         micro(&world, ids, enemies, home, &mut orders);
                     }
+                    if side.tactics == Tactics::Kite {
+                        kite(&world, side, ids, enemies, &mut orders);
+                    }
                     reengage_aircraft(&world, ids, enemies, &mut orders);
                 }
             }
@@ -197,6 +206,50 @@ fn reengage_aircraft(world: &SimWorld, ids: &[SimId], enemies: &[SimId], orders:
     orders.push(SimCommand::AttackMove { units: idle, goal: Vec2Fp::new(fp_int(x), fp_int(y)) });
 }
 
+/// This second's orders for a kiting side (`Tactics::Kite`): each unit with an enemy inside
+/// `KITE_SHARE` of its reach steps back from the nearest, along the map's edge when it is there,
+/// and the rest attack-move on the enemy's middle.
+fn kite(world: &SimWorld, side: &Side, ids: &[SimId], enemies: &[SimId], orders: &mut Vec<SimCommand>) {
+    let positions: Vec<(f64, f64)> = enemies.iter().filter_map(|&id| world.unit_position(id)).map(|at| (at.x.to_num::<f64>(), at.y.to_num::<f64>())).collect();
+    if positions.is_empty() {
+        return;
+    }
+    let unit = world.blueprints.get(side.unit);
+    let reach = unit.weapon.iter().chain(unit.extra_weapons.iter()).filter(|weapon| matches!(weapon.targets, crate::sim::blueprints::Targets::Ground | crate::sim::blueprints::Targets::Both)).map(|weapon| weapon.range.to_num::<f64>()).fold(0.0, f64::max);
+    let keep = reach * KITE_SHARE;
+    let count = positions.len() as f64;
+    let middle = (positions.iter().map(|at| at.0).sum::<f64>() / count, positions.iter().map(|at| at.1).sum::<f64>() / count);
+    let (low, high) = (200.0, f64::from(MAP_UNITS) - 200.0);
+    let inside = |x: f64, y: f64| (low..=high).contains(&x) && (low..=high).contains(&y);
+    let mut advancing = Vec::new();
+    for &id in ids {
+        let Some(at) = world.unit_position(id).map(|at| (at.x.to_num::<f64>(), at.y.to_num::<f64>())) else { continue };
+        let nearest = positions.iter().copied().min_by(|a, b| (a.0 - at.0).hypot(a.1 - at.1).total_cmp(&(b.0 - at.0).hypot(b.1 - at.1))).expect("an enemy");
+        let distance = (nearest.0 - at.0).hypot(nearest.1 - at.1).max(1.0);
+        if distance >= keep {
+            advancing.push(id);
+            continue;
+        }
+        let away = ((at.0 - nearest.0) / distance, (at.1 - nearest.1) / distance);
+        let step = 400.0;
+        let choices = [away, (-away.1, away.0), (away.1, -away.0)];
+        let goal = choices
+            .iter()
+            .map(|dir| (at.0 + dir.0 * step, at.1 + dir.1 * step))
+            .filter(|&(x, y)| inside(x, y))
+            .max_by(|a, b| (a.0 - nearest.0).hypot(a.1 - nearest.1).total_cmp(&(b.0 - nearest.0).hypot(b.1 - nearest.1)))
+            .unwrap_or((at.0.clamp(low, high), at.1.clamp(low, high)));
+        orders.push(SimCommand::Move { units: vec![id], goal: Vec2Fp::new(Fp::from_num(goal.0), Fp::from_num(goal.1)) });
+    }
+    let idle: Vec<SimId> = advancing
+        .into_iter()
+        .filter(|&id| world.unit_entity(id).is_some_and(|entity| world.ecs.get::<&crate::sim::components::Order>(entity).is_ok_and(|order| order.kind != crate::sim::components::OrderKind::AttackMove)))
+        .collect();
+    if !idle.is_empty() {
+        orders.push(SimCommand::AttackMove { units: idle, goal: Vec2Fp::new(Fp::from_num(middle.0), Fp::from_num(middle.1)) });
+    }
+}
+
 /// This second's orders for a micro side (`Tactics::Micro`).
 fn micro(world: &SimWorld, ids: &[SimId], enemies: &[SimId], home: i32, orders: &mut Vec<SimCommand>) {
     let positions: Vec<Vec2Fp> = enemies.iter().filter_map(|&id| world.unit_position(id)).map(|at| at.xy()).collect();
@@ -236,6 +289,10 @@ pub fn damage_per_second(weapon: &WeaponDef) -> f64 {
     weapon.damage.to_num::<f64>() * f64::from(weapon.shots_per_reload()) * TICKS_PER_SECOND as f64 / f64::from(weapon.reload_ticks.max(1))
 }
 
+/// The highest tier the model has constants for: T4, the experimentals (2026-11-27). Each
+/// per-tier table in data/balance_targets.toml has an entry for each tier up to it.
+pub const MAX_TIER: u8 = 4;
+
 /// What a unit costs in a fight at this tier, in the materiel of a land unit of the same price:
 /// its mass and energy together, energy at the tier's rate (`[economy] energy_per_materiel`),
 /// measured so that a land unit, which spends the anchor's energy for each materiel, costs
@@ -256,7 +313,7 @@ pub fn cost_at(unit: &Blueprint, tier: u8) -> f64 {
             })
             .collect()
     });
-    let (rate, land_share) = rates[usize::from(tier.clamp(1, 3)) - 1];
+    let (rate, land_share) = rates[usize::from(tier.clamp(1, MAX_TIER)) - 1];
     (unit.mass.to_num::<f64>() + unit.energy.to_num::<f64>() / rate) / land_share
 }
 
@@ -287,16 +344,23 @@ fn spawn_team(world: &mut SimWorld, sides: &[Side], team: Team, x: i32, back: i3
 fn group_shape(world: &SimWorld, side: Side) -> (i32, i32) {
     let radius = world.blueprints.get(side.unit).radius.to_num::<i32>().max(4);
     let spacing = radius * if side.tactics == Tactics::Micro { 6 } else { 3 };
-    let columns = side.count.clamp(1, 5) as i32;
+    let columns = group_columns(side.count, spacing);
     let rows = (side.count as i32 + columns - 1) / columns;
     ((rows - 1) * spacing, spacing)
 }
 
-/// Spawns a group in a block of up to five abreast, facing the other group, centered on `x`.
+/// How many abreast a group stands: five, or as few more as keep it no deeper than half the map,
+/// so that a large group of cheap units still starts on it.
+fn group_columns(count: u32, spacing: i32) -> i32 {
+    let deepest = (MAP_UNITS / 2 / spacing.max(1)).max(1);
+    (count.max(1) as i32 + deepest - 1).div_euclid(deepest).max(count.clamp(1, 5) as i32)
+}
+
+/// Spawns a group in a block of five abreast (more for a very large group, `group_columns`), facing the other group, centered on `x`.
 /// `back` is the side away from the enemy, -1 for the west.
 fn spawn_group(world: &mut SimWorld, side: Side, team: Team, x: i32, back: i32, offset: i32) -> Vec<SimId> {
     let (_, spacing) = group_shape(world, side);
-    let columns = side.count.clamp(1, 5) as i32;
+    let columns = group_columns(side.count, spacing);
     let rows = (side.count as i32 + columns - 1) / columns;
     let middle = MAP_UNITS / 2 + offset;
     (0..side.count as i32)
@@ -647,6 +711,51 @@ pub enum Target {
 }
 
 /// A number in data/balance_targets.toml.
+/// A unit's blast against the ground by [splash] (the design owner, 2026-12-02): by a power
+/// generator's footprint, a tank's size, a little under a formation spacing, a third of its
+/// target's radius, kept, or none. Its tactical missiles are `tactical_missile_splash`'s and its
+/// anti-air `anti_air_splash`'s.
+pub fn splash_size(key: &str) -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let splash = &table["splash"];
+    let db = BlueprintDb::standard();
+    let number = |value: &toml::Value| value.as_float().or_else(|| value.as_integer().map(|value| value as f64)).expect("a number");
+    let slightly = number(&splash["slightly"]);
+    if let Some(size) = splash["by_power_generator"].get(key) {
+        let size = size.as_array().expect("[tier, steps]");
+        let generator = ["power_generator", "power_generator_t2", "power_generator_t3"][number(&size[0]) as usize - 1];
+        let half_width = f64::from(db.get(db.id(generator)).footprint) * f64::from(crate::sim::config::TERRAIN_CELL_UNITS) / 2.0;
+        return (half_width * (1.0 + slightly * number(&size[1]))).round();
+    }
+    if splash["tank_sized"].as_array().expect("a list").iter().any(|unit| unit.as_str() == Some(key)) {
+        return tactical_missile_splash();
+    }
+    if key == "t2_grenadier_walker" {
+        let grenadier = &splash["grenadier"];
+        let line = 11.0;
+        return ((number(&grenadier["reach_over_spacing"]) * 2.5 * line - line) * (1.0 + slightly * number(&grenadier["slightly"]))).round();
+    }
+    if let Some(target) = splash["very_small"].get(key) {
+        let radius = db.get(db.id(target.as_str().expect("a unit"))).radius.to_num::<f64>();
+        return (number(&splash["very_small_over_target_radius"]) * radius).round();
+    }
+    splash["kept_ground"].get(key).map_or(0.0, number)
+}
+
+/// Every tactical missile's blast: the radius of [splash] tank_size.
+pub fn tactical_missile_splash() -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let db = BlueprintDb::standard();
+    db.get(db.id(table["splash"]["tank_size"].as_str().expect("a unit"))).radius.to_num::<f64>()
+}
+
+/// A unit's anti-air burst: [splash] kept_anti_air, or none.
+pub fn anti_air_splash(key: &str) -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let value = table["splash"]["kept_anti_air"].get(key);
+    value.map_or(0.0, |value| value.as_float().or_else(|| value.as_integer().map(|value| value as f64)).expect("a number"))
+}
+
 pub fn target_number(section: &str, key: &str) -> f64 {
     let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
     let value = &table[section][key];
@@ -697,7 +806,7 @@ pub fn t1_land_roles() -> Vec<Role> {
             sight_over_range: 0.65,
             flight_seconds: 2.1,
             reload_seconds: 5.0,
-            splash: 16.0,
+            splash: splash_size("t1_light_artillery"),
             min_range: Some(0.5),
             spread: 20.0,
             target: Target::Score("t1_medium_tank", 0.5),
@@ -734,9 +843,6 @@ pub fn t2_land_roles() -> Vec<Role> {
         target: Target::Efficiency("t1_medium_tank", 1.07),
         strength: 1.07,
     };
-    // Splash weapons reach about one formation spacing ([splash]): splash plus a T2 target's
-    // radius, 11, is 1.1 times 2.5 radii.
-    let splash = 1.75 * 11.0;
     vec![
         line.clone(),
         // A skirmisher with grenades: outranges the line unit by a quarter, keeps up with it, and
@@ -752,7 +858,7 @@ pub fn t2_land_roles() -> Vec<Role> {
             sight_over_range: 1.05,
             flight_seconds: 1.2,
             reload_seconds: 2.0,
-            splash,
+            splash: splash_size("t2_grenadier_walker"),
             radius: 10.0,
             spread: 10.0,
             target: Target::Score("t2_heavy_tank", 0.45),
@@ -770,7 +876,7 @@ pub fn t2_land_roles() -> Vec<Role> {
             speed: 1.0,
             sight_over_range: 0.95,
             reload_seconds: 1.6,
-            splash: 10.0,
+            splash: splash_size("t2_assault_hovercraft"),
             radius: 13.0,
             spread: 4.0,
             target: Target::Efficiency("t2_heavy_tank", 0.79),
@@ -790,7 +896,7 @@ pub fn t2_land_roles() -> Vec<Role> {
             sight_over_range: 0.5,
             flight_seconds: 3.2,
             reload_seconds: 5.0,
-            splash: 10.0,
+            splash: tactical_missile_splash(),
             radius: 11.0,
             min_range: Some(0.2),
             spread: 0.0,
@@ -841,7 +947,7 @@ pub fn t3_land_roles() -> Vec<Role> {
             sight_over_range: 0.9,
             flight_seconds: 0.6,
             reload_seconds: 4.0,
-            splash: 12.0,
+            splash: splash_size("t3_siege_walker"),
             radius: 15.0,
             target: Target::Score("t3_heavy_walker", 0.0),
             ..line.clone()
@@ -1218,11 +1324,13 @@ pub fn escorted_army(db: &BlueprintDb, materiel: f64, share: f64) -> [Side; 2] {
     [bought(db, "t1_medium_tank", materiel * (1.0 - share)), bought(db, "t1_mobile_aa", materiel * share)]
 }
 
-/// T1 air from its rules (`[air]` and `[kills]`), against T1 land frozen. No strength is solved
-/// for: each rule sets one number, in order. The bomb is the biggest that destroys a T1 tank in two; Mobile
-/// Anti-Air takes two bombs, at the anchor's health per mass; a
-/// bomber lasts the rule's time under one interceptor's gun; and Mobile Anti-Air's gun is what
-/// brings an army a fifth anti-air even with an equal materiel of bombers.
+/// T1 air from its rules (`[air]`, `[kills]` and `[kill_times]`), against T1 land frozen. No
+/// strength is solved for: each rule sets one number, in order. The bomb is the biggest that
+/// destroys a T1 tank in two; Mobile Anti-Air takes two bombs, at the anchor's health per mass; a
+/// bomber lasts the rule's time under one interceptor's gun; Mobile Anti-Air's gun destroys a
+/// bomber in its `[kill_times]` time; and the bomber costs what brings an army a fifth anti-air
+/// even with an equal materiel of bombers (2026-11-27), which sets the T1 air base
+/// (`[price_list]`). Its mass, energy and build time scale together to that cost.
 pub fn derive_t1_air(base: &BlueprintDb) -> BlueprintDb {
     let anchor = Anchor::from_targets();
     let bomber = base.id("t1_bomber");
@@ -1242,21 +1350,239 @@ pub fn derive_t1_air(base: &BlueprintDb) -> BlueprintDb {
         unit.energy = Res::from_num(mass * anchor.energy / anchor.materiel);
         unit.build_time = Res::from_num((mass * build_per_mass).round());
     });
+    // The Interceptor: its size, √(health × damage a second), is the design owner's anchor for T1
+    // air's scale, [air] interceptor_size, since every T1 air number scales with it and no fight
+    // pins it (an equal cost of them clearing an equal cost of bombers in [air]
+    // interceptors_clear_bombers_seconds is checked by its fight). Its health over its damage a
+    // second is the [model] time to kill in air-to-air fights at T1.
+    let interceptor_id = db.id("t1_interceptor");
+    let interceptor = db.get(interceptor_id).weapon.expect("interceptors have a gun");
+    let size = target_number("air", "interceptor_size");
+    let air_to_air = model_time_to_kill(1, "air_to_air");
+    let reload_seconds = f64::from(interceptor.reload_ticks.max(1)) / TICKS_PER_SECOND as f64 / f64::from(interceptor.shots_per_reload());
+    db = db.with_unit(interceptor_id, |unit| {
+        unit.health = Fp::from_num((size * air_to_air.sqrt()).round());
+        unit.weapon.as_mut().expect("interceptors have a gun").damage = Fp::from_num((size / air_to_air.sqrt() * reload_seconds * 10.0).round() / 10.0);
+    });
     // The bomber: so many seconds of one interceptor's gun.
-    let interceptor = db.get(db.id("t1_interceptor")).weapon.expect("interceptors have a gun");
+    let interceptor = db.get(interceptor_id).weapon.expect("interceptors have a gun");
     let interceptor_dps = damage_per_second(&interceptor);
     let bomber_health = (interceptor_dps * target_number("air", "interceptor_seconds_per_bomber_t1")).round();
     db = db.with_unit(bomber, |unit| unit.health = Fp::from_num(bomber_health));
-    // Mobile Anti-Air's gun: an escorted army's score against bombers rises with it.
-    let gun = db.get(anti_air).weapon.expect("anti-air has a gun").damage.to_num::<f64>();
+    // Mobile Anti-Air's gun: one destroys a bomber in the middle of its [kill_times] time.
+    let (least, most) = target_number_range("kill_times", "mobile_aa_t1_bomber");
+    let aa_gun = db.get(anti_air).weapon.expect("anti-air has a gun");
+    let aa_reload_seconds = f64::from(aa_gun.reload_ticks.max(1)) / TICKS_PER_SECOND as f64 / f64::from(aa_gun.shots_per_reload());
+    let gun = (bomber_health / ((least + most) / 2.0) * aa_reload_seconds * 10.0).round() / 10.0;
+    db = db.with_unit(anti_air, |unit| unit.weapon.as_mut().expect("anti-air has a gun").damage = Fp::from_num(gun));
+    // The bomber's cost: where an army a fifth anti-air and an equal materiel of bombers break
+    // even. So many bombers, each costing the army's materiel over their number, break even where
+    // the army's health is scaled by `h`, at a cost of that times `h` (their cost counts in the
+    // fight through the veterancy their kills give). Whole bombers and whole bombs make one
+    // fight's answer jump by about a tenth from one count to the next, so it is the mean over a
+    // window five counts wide round the materiel's, recentred until it stays. The counts at the
+    // window's ends weigh by how much of them it covers, so that the mean moves smoothly with the
+    // cost: with whole counts only, it jumped by 4% where the materiel's count crossed a half
+    // (2026-11-28), and no cost came back to itself.
     let materiel = target_number("air", "check_materiel");
     let share = target_number("air", "anti_air_escort_share");
-    let gun_with = |db: &BlueprintDb, damage: f64| db.with_unit(anti_air, |unit| unit.weapon.as_mut().expect("anti-air has a gun").damage = Fp::from_num((damage * 10.0).round() / 10.0));
-    let multiple = nearest_strength(0.0, true, |multiple| {
-        let trial = Arc::new(gun_with(&db, gun * multiple));
-        mirrored_armies(&trial, &escorted_army(&trial, materiel, share), &[bought(&trial, "t1_bomber", materiel)], 1.0).score
-    });
-    gun_with(&db, gun * multiple)
+    let costing = |db: &BlueprintDb, cost: f64| {
+        let scale = cost / cost_at(db.get(bomber), 1);
+        db.with_unit(bomber, |unit| {
+            unit.mass = Res::from_num((unit.mass.to_num::<f64>() * scale).round());
+            unit.energy = Res::from_num((unit.energy.to_num::<f64>() * scale).round());
+            unit.build_time = Res::from_num((unit.build_time.to_num::<f64>() * scale).round());
+        })
+    };
+    let army = escorted_army(&db, materiel, share);
+    let army_materiel = force_materiel(&db, &army, 1);
+    let even_at = |count: u32| {
+        let each = army_materiel / f64::from(count);
+        let trial = Arc::new(costing(&db, each));
+        let bombers = Side { unit: bomber, count, tactics: Tactics::AttackMove };
+        each * break_even_forces(&trial, Field::LAND, &army, &[bombers]).health_factor
+    };
+    let window = |cost: f64| {
+        let middle = materiel / cost;
+        let (low, high) = (middle - 2.5, middle + 2.5);
+        let counts = (low.round() as u32).max(1)..=(high.round() as u32);
+        let weighed: Vec<(u32, f64)> = counts.map(|count| (count, (high.min(f64::from(count) + 0.5) - low.max(f64::from(count) - 0.5)).max(0.0))).filter(|&(_, weight)| weight > 1e-9).collect();
+        let total: f64 = weighed.iter().map(|&(_, weight)| weight).sum();
+        weighed.into_iter().map(|(count, weight)| even_at(count) * weight).sum::<f64>() / total
+    };
+    let mut cost = cost_at(db.get(bomber), 1);
+    for _ in 0..4 {
+        let next = window(cost);
+        let settled = (next / cost - 1.0).abs() < 0.005;
+        cost = next;
+        if settled {
+            break;
+        }
+    }
+    let db = costing(&db, cost);
+    // The T1 air base is what prices the bomber at that cost (`[price_list] domain_base air_t1`),
+    // and the Interceptor costs the list's price at it.
+    let base = t1_air_base(&db);
+    let listed = crate::price_list::price(&db, "t1_interceptor").expect("the list prices the interceptor").at_base(base);
+    scaled_to(&db, interceptor_id, 1, listed)
+}
+
+/// The T1 air base that prices the T1 Bomber at its cost, which the escort rule sets.
+pub fn t1_air_base(db: &BlueprintDb) -> f64 {
+    let bomber = crate::price_list::price(db, "t1_bomber").expect("the list prices the bomber");
+    bomber.base_for(bomber.actual)
+}
+
+/// The [model] time to kill at a tier, in a domain's fights (`time_to_kill_domain`).
+pub fn model_time_to_kill(tier: u8, domain: &str) -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let model = &table["model"];
+    let tiers = model["time_to_kill_tier"].as_array().expect("[model] time_to_kill_tier");
+    as_number(&model["time_to_kill_base_seconds"]) * as_number(&tiers[usize::from(tier.clamp(1, MAX_TIER)) - 1]) * as_number(&model["time_to_kill_domain"][domain])
+}
+
+/// The turret rule (the design owner, 2026-11-27): every gun that turns to its target turns fast
+/// enough to stay laid on anything it shoots at, wherever that is, so that waiting to be laid
+/// costs a shot only when it swings onto a new target. This is the least rate that does it, in
+/// whole degrees a second, rounded up, and at most the right angle a tick that anything can turn.
+/// Its hardest target is the one whose line of sight from the gun turns fastest: the quickest it
+/// shoots at, passing it as close as it can be hit, while the gun drives the other way at its own
+/// top speed. For a gun at aircraft, that is an aircraft flying straight over it at its height.
+/// For one at the ground, it is a surface unit at the gun's least range, or brushing past its
+/// hull where it has none.
+pub fn turret_follow(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> u32 {
+    use crate::sim::blueprints::{Targets, UnitClass};
+    use crate::sim::components::{MoveClass, MOST_DEGREES_A_SECOND};
+    let own = unit.speed.to_num::<f64>();
+    let mut radians_a_tick = 0.0_f64;
+    if matches!(weapon.targets, Targets::Air | Targets::Both) {
+        for aircraft in db.iter() {
+            if let Some(flight) = &aircraft.flight {
+                radians_a_tick = radians_a_tick.max((aircraft.speed.to_num::<f64>() + own) / flight.elevation.to_num::<f64>());
+            }
+        }
+    }
+    if matches!(weapon.targets, Targets::Ground | Targets::Both) {
+        let surface = db.iter().filter(|other| other.flight.is_none() && other.speed > Fp::ZERO && other.class != UnitClass::Ammo && other.movement != MoveClass::Submarine);
+        for target in surface {
+            let nearest = if weapon.min_range > Fp::ZERO { weapon.min_range } else { unit.radius + target.radius };
+            radians_a_tick = radians_a_tick.max((target.speed.to_num::<f64>() + own) / nearest.to_num::<f64>());
+        }
+    }
+    let degrees = (radians_a_tick.to_degrees() * TICKS_PER_SECOND as f64).ceil() as u32;
+    degrees.min(MOST_DEGREES_A_SECOND)
+}
+
+/// How fast a turret turns (`[turrets]`, 2026-11-28): a gun at the ground at the least rate that
+/// follows anything it shoots at (`turret_follow`), and a gun at aircraft at the design owner's
+/// anchor, `[turrets] anti_air_degrees_a_second`, which tests/stat_sources_test.rs checks is at
+/// least that.
+pub fn turret_swivel(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> u32 {
+    if matches!(weapon.targets, crate::sim::blueprints::Targets::Air) {
+        target_number("turrets", "anti_air_degrees_a_second") as u32
+    } else {
+        turret_follow(db, unit, weapon)
+    }
+}
+
+/// The sight of a unit that fights by closing on what it fires at (2026-11-28, the derivation
+/// plan's Pass 3), or None where something else sets it: a land role's own sight
+/// (`balance::t1_land_roles` and on), or a unit that fires past its own sight and leans on radar
+/// and spotters (ships, defenses, anti-air on the ground, bombers, torpedoes, artillery and
+/// missiles), whose sight is set with its radar and sonar (Pass 6, the design owner's pick).
+/// A mobile land unit whose guns all fire straight at the ground, and an aircraft whose weapons
+/// are all guns, see a little past their longest gun, as the land line does: that reach times the
+/// line role's sight over range (`balance::t1_land_roles`, inside `[ratios]
+/// sight_over_range_line`), to the nearest 5, as a role's sight is rounded.
+pub fn gun_sight(unit: &Blueprint) -> Option<f64> {
+    use crate::price_list::{domain_of, fighting_weapons, Domain};
+    use crate::sim::blueprints::{Targets, WeaponKind};
+    let roles = [t1_land_roles(), t2_land_roles(), t3_land_roles()];
+    if unit.is_structure() || roles.iter().flatten().any(|role| role.unit == unit.key) {
+        return None;
+    }
+    let weapons = fighting_weapons(unit);
+    let gun = |weapon: &WeaponDef| weapon.kind == WeaponKind::Shell && !weapon.artillery && !weapon.lobbed && weapon.targets != Targets::Naval;
+    let closes = match domain_of(unit) {
+        Domain::Air => unit.flight.is_some(),
+        Domain::Land => weapons.iter().all(|weapon| weapon.targets != Targets::Air),
+        Domain::Navy => false,
+    };
+    if weapons.is_empty() || !closes || !weapons.iter().all(gun) {
+        return None;
+    }
+    let line = t1_land_roles().into_iter().find(|role| role.role == "line").expect("T1 has a line role").sight_over_range;
+    let reach = weapons.iter().map(|weapon| weapon.range.to_num::<f64>()).fold(0.0, f64::max);
+    Some((reach * line / 5.0).round() * 5.0)
+}
+
+/// The sight of a unit that has no sight rule of its own (2026-11-28, the derivation plan's Pass
+/// 6, the design owner's pick): its tier's line unit's, in its domain (`[price_list] line`), so
+/// that a structure, a builder, a ship or a gun that reaches past it sees what the line beside it
+/// sees and leans on radar and sonar, which stay set by role, for the rest. None in the air,
+/// which has no line.
+pub fn tier_sight(db: &BlueprintDb, unit: &Blueprint) -> Option<f64> {
+    use crate::price_list::{domain_of, Domain};
+    let domain = match domain_of(unit) {
+        Domain::Land => "land",
+        Domain::Navy => "navy",
+        Domain::Air => return None,
+    };
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let keys = table["price_list"]["line"][domain].as_array().expect("[price_list] line lists a unit for each tier");
+    let key = keys[usize::from(unit.tier.clamp(1, 3)) - 1].as_str().expect("a unit key");
+    Some(db.get(db.id(key)).vision.to_num())
+}
+
+/// The speed a gun's shell flies at, in units a tick, by its family's rule (2026-11-28, the
+/// derivation plan's Pass 2), or None where something else sets it: a land role's own flight
+/// (`balance::t1_land_roles` and on), artillery, a lobbed broadside, a missile, a bomb, a laser.
+/// - A shell at the ground or the sea's surface from a ship flies at `[constants]
+///   ship_gun_speed`, and a torpedo at `[constants] torpedo_speed`.
+/// - Any other direct-fire gun at the ground reaches its full range in the anchor's flight time,
+///   `[anchor] range` over `[anchor] projectile_speed`, as a line weapon's shell does
+///   (`[micro] line_flight_seconds_max`).
+/// - A fighter's gun, fixed to its nose, flies at `[constants] fighter_gun_speed`; every other
+///   gun at aircraft at the `[shells] anti_air_speed` anchor, and a flak shell at the
+///   `[shells] flak_speed` anchor. Anti-air shells are anchored because the fights feel them:
+///   every one a quarter slower moved the T3 air base from 0.99 to 1.55.
+pub fn shell_speed(unit: &Blueprint, weapon: &WeaponDef) -> Option<f64> {
+    use crate::sim::blueprints::{Targets, WeaponKind};
+    let constant = |key: &str| target_number("constants", key);
+    let roles = [t1_land_roles(), t2_land_roles(), t3_land_roles()];
+    if roles.iter().flatten().any(|role| role.unit == unit.key) {
+        return None;
+    }
+    match weapon.kind {
+        WeaponKind::Flak => return Some(target_number("shells", "flak_speed")),
+        WeaponKind::Shell => {}
+        _ => return None,
+    }
+    if weapon.targets == Targets::Naval {
+        return Some(constant("torpedo_speed"));
+    }
+    if weapon.targets == Targets::Air {
+        let fighter = unit.flight.is_some() && weapon.arc.is_some();
+        return Some(if fighter { constant("fighter_gun_speed") } else { target_number("shells", "anti_air_speed") });
+    }
+    if weapon.artillery || weapon.lobbed {
+        return None;
+    }
+    if crate::price_list::domain_of(unit) == crate::price_list::Domain::Navy {
+        return Some(constant("ship_gun_speed"));
+    }
+    let anchor_flight_ticks = target_number("anchor", "range") / target_number("anchor", "projectile_speed");
+    Some((weapon.range.to_num::<f64>() / anchor_flight_ticks).round())
+}
+
+/// A copy with one unit's mass, energy and build time scaled together to a cost at a tier.
+pub fn scaled_to(db: &BlueprintDb, id: BlueprintId, tier: u8, cost: f64) -> BlueprintDb {
+    let scale = cost / cost_at(db.get(id), tier);
+    db.with_unit(id, |unit| {
+        unit.mass = Res::from_num((unit.mass.to_num::<f64>() * scale).round());
+        unit.energy = Res::from_num((unit.energy.to_num::<f64>() * scale).round());
+        unit.build_time = Res::from_num((unit.build_time.to_num::<f64>() * scale).round());
+    })
 }
 
 /// The `--balance-derive t1-air` report: T1 air's numbers from its rules, against T1 land frozen,
@@ -1270,6 +1596,7 @@ pub fn derive_t1_air_report() {
         println!("  {}", describe(unit));
         println!("             mass = {}, energy = {}, build_time = {}, health = {}, damage = {}", unit.mass, unit.energy, unit.build_time, unit.health, weapon.damage);
     }
+    println!("  the T1 air base that prices the bomber at its cost: {:.3} ([price_list] domain_base air_t1)", t1_air_base(&db));
     println!();
     print_t1_air_checks(&db);
 }
@@ -1296,8 +1623,699 @@ pub fn print_t1_air_checks(db: &Arc<BlueprintDb>) {
     let pure = mirrored(db, bought(db, "t1_mobile_aa", materiel), bought(db, "t1_bomber", materiel), 1.0);
     println!("  Mobile Anti-Air against bombers:      {:+.2} (anti-air keeps at least {:.1})", pure.score, target_number("air", "anti_air_keeps_min"));
     let caught_all = mirrored(db, bought(db, "t1_interceptor", materiel), bought(db, "t1_bomber", materiel), 1.0);
-    println!("  interceptors against bombers:         {:+.2} in {:.1} s", caught_all.score, caught_all.seconds);
+    let clear = target_number_range("air", "interceptors_clear_bombers_seconds");
+    println!("  interceptors against bombers:         {:+.2} in {:.1} s (targets: {:.0}-{:.0} s)", caught_all.score, caught_all.seconds, clear.0, clear.1);
     println!("  interceptors against interceptors:    {:+.2} (even)", mirrored(db, bought(db, "t1_interceptor", materiel), bought(db, "t1_interceptor", materiel), 1.0).score);
+}
+
+/// A force named in `[domains.forces]` in its proportions by cost, bought to about `materiel` at
+/// a tier's prices in whole units of each: so that it can match another force's materiel closely,
+/// which whole squadrons cannot.
+pub fn force_by_cost(db: &BlueprintDb, name: &str, materiel: f64, tier: u8) -> Vec<Side> {
+    let squadron = domain_force(db, name);
+    let one: f64 = squadron.iter().map(|&(unit, count)| f64::from(count) * cost_at(db.get(unit), tier)).sum();
+    squadron.iter().map(|&(unit, count)| Side { unit, count: (materiel * f64::from(count) / one).round().max(1.0) as u32, tactics: Tactics::AttackMove }).collect()
+}
+
+/// The escort rule at a tier (`[air] escort_forces`): the land army and the strike aircraft
+/// that are to break even at a tier.
+pub fn escort_forces(tier: u8) -> (String, String) {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let pair = table["air"]["escort_forces"][format!("t{tier}").as_str()].as_array().unwrap_or_else(|| panic!("[air] escort_forces has t{tier}"));
+    let name = |index: usize| pair[index].as_str().expect("a force's name").to_string();
+    (name(0), name(1))
+}
+
+/// Strike aircraft against an escorted army (`[air] escort_forces`): their break-even efficiency
+/// against the tier's land army, the mean over armies of `[air] escort_squadrons` squadrons, the
+/// aircraft bought by cost to each army's materiel. Above 1, the aircraft are the better buy. One
+/// fight's answer moves by about a tenth from one size to the next, as whole units and the
+/// aircraft's passes fall, so it is the mean.
+pub fn strike_against_army(db: &BlueprintDb, tier: u8) -> f64 {
+    let (army, strike) = escort_forces(tier);
+    let db = Arc::new(db.clone());
+    // Each unit marches in its own block, one behind another, as a player lines an army up: the
+    // shortest reach in front, and the escort behind the rest, as at T1 (`escorted_army`). Where
+    // each stands decides much of the fight, since aircraft strip the army of what they reach
+    // first.
+    let mut squadron = domain_force(&db, &army);
+    let is_anti_air = |unit: BlueprintId| db.get(unit).weapon.is_some_and(|weapon| weapon.targets == crate::sim::blueprints::Targets::Air);
+    let reach = |unit: BlueprintId| db.get(unit).weapon.map_or(0, |weapon| weapon.range.to_num::<i32>());
+    squadron.sort_by_key(|&(unit, _)| (is_anti_air(unit), reach(unit)));
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let range = table["air"]["escort_squadrons"][format!("t{tier}").as_str()].as_array().unwrap_or_else(|| panic!("[air] escort_squadrons has t{tier}"));
+    let sizes = (as_number(&range[0]) as u32)..=(as_number(&range[1]) as u32);
+    let count = sizes.clone().count() as f64;
+    sizes
+        .map(|size| {
+            let army: Vec<Side> = squadron.iter().map(|&(unit, each)| Side { unit, count: each * size, tactics: Tactics::AttackMove }).collect();
+            let air = force_by_cost(&db, &strike, force_materiel(&db, &army, tier), tier);
+            break_even_forces(&db, Field::new(Ground::Land, tier), &air, &army).efficiency
+        })
+        .sum::<f64>()
+        / count
+}
+
+// The battle line (2026-11-27, the design owner's pick): an army or fleet standing in fixed
+// ranks, and an equal cost of aircraft coming at it from the front, a flank, or the rear. Where
+// an army's units stand decided much of what aircraft did to it (Heavy Gunships 0.94 to 1.66
+// times the better buy by march order alone), so the ranks are set by rule, and the approaches
+// averaged over, rather than taken from any one march.
+
+/// Where aircraft come at a battle line from.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Approach {
+    Front,
+    Flank,
+    Rear,
+}
+
+/// Every approach a battle line is measured from, each counted alike.
+pub const APPROACHES: [Approach; 3] = [Approach::Front, Approach::Flank, Approach::Rear];
+
+/// How one battle-line fight starts: where the aircraft come from, which team holds the line,
+/// and the layout, `(extra gap, offset along the line's edge)`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct LineStart {
+    pub approach: Approach,
+    pub line_team: Team,
+    pub layout: (i32, i32),
+}
+
+/// A unit's rank in a battle line: 0 in front, 1 in the middle, 2 behind. Anti-air, whatever
+/// does more damage a second to aircraft than to the ground, and shields with no gun of their
+/// own stand in the middle, covered by the front and covering it; artillery and guns that lob
+/// stand behind, where their reach lets them; everything else is in front.
+pub fn battle_rank(unit: &Blueprint) -> u8 {
+    let (surface, _) = purpose_weapons(unit, Purpose::Surface);
+    let (air, _) = purpose_weapons(unit, Purpose::Air);
+    let lobs = unit.weapon.iter().chain(&unit.extra_weapons).any(|weapon| weapon.artillery || weapon.lobbed);
+    if (air > 0.0 && air >= surface) || (surface == 0.0 && unit.shield.is_some()) {
+        1
+    } else if lobs {
+        2
+    } else {
+        0
+    }
+}
+
+/// A force in its battle-line order, front to back: by rank, and in each rank the shortest
+/// surface reach first, so that what must close to fire is nearest the enemy.
+pub fn battle_order(db: &BlueprintDb, force: &[Side]) -> Vec<Side> {
+    let mut ordered = force.to_vec();
+    let key = |side: &Side| {
+        let unit = db.get(side.unit);
+        (battle_rank(unit), purpose_weapons(unit, Purpose::Surface).1.round() as i64, side.unit.0)
+    };
+    ordered.sort_by_key(key);
+    ordered
+}
+
+/// The battle line's ground: 10 km across, room for a massed T3 fleet and the aircraft that
+/// come at it from any side.
+const LINE_MAP_UNITS: i32 = 10_240;
+
+/// A block's columns for `count` units: at least five abreast, as `spawn_group` lays a group
+/// out, and square once there are more than 25, so that a massed rank is a line and not a
+/// column.
+fn block_columns(count: u32) -> i32 {
+    (f64::from(count).sqrt().ceil() as i32).max(5).min(count.max(1) as i32)
+}
+
+/// Spawns units in a block centered on `(x, y)`, `columns` abreast along y, each row behind
+/// the last towards `back` (-1 west, 1 east), `spacing` apart.
+fn spawn_block(world: &mut SimWorld, units: &[BlueprintId], team: Team, (x, y): (i32, i32), back: i32, columns: i32, spacing: i32) -> Vec<SimId> {
+    let rows = (units.len() as i32 + columns - 1) / columns;
+    units
+        .iter()
+        .enumerate()
+        .map(|(index, &unit)| {
+            let (row, column) = (index as i32 / columns, index as i32 % columns);
+            let along = y + (column * 2 - (columns - 1)) * spacing / 2;
+            let depth = x + back * (row * spacing - (rows - 1) * spacing / 2);
+            world.spawn_mobile(unit, team, Vec2Fp::new(fp_int(depth), fp_int(along)))
+        })
+        .collect()
+}
+
+/// The spacing a unit keeps in a block: three times its radius, as `group_shape`'s.
+fn block_spacing(db: &BlueprintDb, unit: BlueprintId) -> i32 {
+    db.get(unit).radius.to_num::<i32>().max(4) * 3
+}
+
+/// One battle-line fight: `line` standing in its ranks, facing west, with its health times
+/// `health[0]`, and `air` with its health times `health[1]`, in one block `START_GAP` and the
+/// layout's extra gap off the line's edge on the side the start's approach names, shifted along
+/// that edge by the layout's offset, attack-moving at its middle. The line holds: it fires at what comes,
+/// and nothing moves it. Each rank stands one behind another, at least five abreast and square
+/// once massed. `line_team` sides the teams, so that the two can be swapped; on a flank
+/// approach, the line's Blue comes from the north and its Red from the south. The score is the
+/// air's share of its materiel left less the line's.
+pub fn battle_line_fight(db: &Arc<BlueprintDb>, field: Field, line: &[Side], air: &[Side], health: [f64; 2], start: LineStart) -> DuelResult {
+    let LineStart { approach, line_team, layout } = start;
+    let config = SimConfig { map_units: LINE_MAP_UNITS, terrain: TerrainStyle::Flat, fog_of_war: false, ..SimConfig::default() };
+    let mut world = field.ground.world(config, 1);
+    if field.ground != Ground::Land {
+        world.prepare_map();
+    }
+    world.blueprints = Arc::clone(db);
+    let middle = LINE_MAP_UNITS / 2;
+    // Each rank's depth and spacing, front to back, then the whole centered on the map.
+    let ranks: Vec<(Side, i32, i32, i32)> = battle_order(db, line)
+        .into_iter()
+        .map(|side| {
+            let (columns, spacing) = (block_columns(side.count), block_spacing(db, side.unit));
+            let rows = (side.count as i32 + columns - 1) / columns;
+            (side, columns, spacing, (rows - 1) * spacing)
+        })
+        .collect();
+    let depth: i32 = ranks.windows(2).map(|pair| (pair[0].3 + pair[1].3) / 2 + pair[1].2).sum();
+    let mut center = middle - depth / 2;
+    let mut line_ids = Vec::new();
+    for (index, &(side, columns, spacing, rank_depth)) in ranks.iter().enumerate() {
+        if index > 0 {
+            center += (ranks[index - 1].3 + rank_depth) / 2 + spacing;
+        }
+        line_ids.extend(spawn_block(&mut world, &vec![side.unit; side.count as usize], line_team, (center, middle), 1, columns, spacing));
+    }
+    let positions: Vec<Vec2Fp> = line_ids.iter().filter_map(|&id| world.unit_position(id)).map(|at| at.xy()).collect();
+    let span = |pick: fn(&Vec2Fp) -> i32| (positions.iter().map(pick).min().unwrap_or(middle), positions.iter().map(pick).max().unwrap_or(middle));
+    let ((west, east), (south, north)) = (span(|at| at.x.to_num()), span(|at| at.y.to_num()));
+    // The aircraft in one block, by kind in turn, square.
+    let wing: Vec<BlueprintId> = air.iter().flat_map(|side| std::iter::repeat_n(side.unit, side.count as usize)).collect();
+    let spacing = air.iter().map(|side| block_spacing(db, side.unit)).max().unwrap_or(12);
+    let columns = (wing.len() as f64).sqrt().ceil().max(1.0) as i32;
+    let half = ((wing.len() as i32 + columns - 1) / columns - 1) * spacing / 2;
+    let (gap, along) = (START_GAP + layout.0 + half, layout.1);
+    let flank_north = line_team == Team::Blue;
+    let (x, y) = match approach {
+        Approach::Front => (west - gap, (south + north) / 2 + along),
+        Approach::Rear => (east + gap, (south + north) / 2 + along),
+        Approach::Flank => ((west + east) / 2 + along, if flank_north { north + gap } else { south - gap }),
+    };
+    let back = if approach == Approach::Rear { 1 } else { -1 };
+    let air_ids = spawn_block(&mut world, &wing, line_team.enemy(), (x, y), back, columns, spacing);
+    for (ids, scale) in [(&line_ids, health[0]), (&air_ids, health[1])] {
+        if scale == 1.0 {
+            continue;
+        }
+        for &id in ids {
+            let entity = world.unit_entity(id).expect("just spawned");
+            let mut health = world.ecs.get::<&mut Health>(entity).expect("units have health");
+            health.max = Fp::from_num(health.max.to_num::<f64>() * scale);
+            health.current = health.max;
+        }
+    }
+    let goal = Vec2Fp::new(fp_int((west + east) / 2), fp_int((south + north) / 2));
+    world.advance_tick(&[SimCommand::AttackMove { units: air_ids.clone(), goal }]);
+    let full = |world: &SimWorld, ids: &[SimId]| ids.iter().map(|&id| worth(world, id, field.tier)).sum::<f64>();
+    let (line_full, air_full) = (full(&world, &line_ids), full(&world, &air_ids));
+    let mut first_damage = None;
+    let mut finished = false;
+    while world.current_tick < MAX_TICKS {
+        let mut orders = Vec::new();
+        if world.current_tick.is_multiple_of(10) {
+            reengage_aircraft(&world, &air_ids, &line_ids, &mut orders);
+        }
+        world.advance_tick(&orders);
+        let (line_now, air_now) = (full(&world, &line_ids), full(&world, &air_ids));
+        if first_damage.is_none() && (line_now < line_full || air_now < air_full) {
+            first_damage = Some(world.current_tick);
+        }
+        if line_now == 0.0 || air_now == 0.0 {
+            finished = true;
+            break;
+        }
+    }
+    let score = full(&world, &air_ids) / air_full.max(f64::MIN_POSITIVE) - full(&world, &line_ids) / line_full.max(f64::MIN_POSITIVE);
+    let seconds = f64::from(world.current_tick - first_damage.unwrap_or(world.current_tick)) / 10.0;
+    DuelResult { score, seconds, finished }
+}
+
+/// The battle line's score at a health multiplier, `air`'s health times `h` and the line's over
+/// it: the mean over every approach and starting layout, with the teams each way round.
+pub fn battle_line_mean(db: &Arc<BlueprintDb>, field: Field, line: &[Side], air: &[Side], h: f64) -> DuelResult {
+    let (mut score, mut seconds, mut finished, mut runs) = (0.0, 0.0, true, 0.0);
+    for approach in APPROACHES {
+        for (line_team, layout) in [Team::Blue, Team::Red].into_iter().flat_map(|team| LAYOUTS.map(|layout| (team, layout))) {
+            let result = battle_line_fight(db, field, line, air, [1.0 / h, h], LineStart { approach, line_team, layout });
+            score += result.score;
+            seconds += result.seconds;
+            finished &= result.finished;
+            runs += 1.0;
+        }
+    }
+    DuelResult { score: score / runs, seconds: seconds / runs, finished }
+}
+
+/// Where aircraft and a battle line come out even, as `break_even_forces` finds for two forces
+/// meeting in the open: `efficiency` is the air's strength per materiel over the line's, so it
+/// is also how many times the air's cost of the line it takes to break the air.
+pub fn battle_line_break_even(db: &Arc<BlueprintDb>, field: Field, line: &[Side], air: &[Side]) -> BreakEven {
+    let (mut low, mut high) = (-4.0f64, 4.0f64);
+    let mut seconds = 0.0;
+    for _ in 0..BREAK_EVEN_STEPS {
+        let middle = (low + high) / 2.0;
+        let result = battle_line_mean(db, field, line, air, middle.exp2());
+        seconds = result.seconds;
+        if result.score == 0.0 {
+            (low, high) = (middle, middle);
+            break;
+        }
+        if result.score > 0.0 {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    let exponent = (low + high) / 2.0;
+    let health_factor = exponent.exp2();
+    let efficiency = (force_materiel(db, line, field.tier) / force_materiel(db, air, field.tier)) / health_factor;
+    BreakEven { health_factor, efficiency, seconds, at_limit: exponent.abs() > 3.99 }
+}
+
+/// A named force's battle-line efficiency against named aircraft at a tier, the mean over
+/// forces of each of `sizes` squadrons, the aircraft bought by cost to each force's materiel.
+/// Above 1, the aircraft are the better buy.
+pub fn air_against_battle_line(db: &BlueprintDb, ground: Ground, tier: u8, line: &str, air: &str, sizes: std::ops::RangeInclusive<u32>) -> f64 {
+    let db = Arc::new(db.clone());
+    let squadron = domain_force(&db, line);
+    let count = sizes.clone().count() as f64;
+    sizes
+        .map(|size| {
+            let force: Vec<Side> = squadron.iter().map(|&(unit, each)| Side { unit, count: each * size, tactics: Tactics::Hold }).collect();
+            let aircraft = force_by_cost(&db, air, force_materiel(&db, &force, tier), tier);
+            battle_line_break_even(&db, Field::new(ground, tier), &force, &aircraft).efficiency
+        })
+        .sum::<f64>()
+        / count
+}
+
+fn battle_line_table() -> toml::Value {
+    TARGETS.parse::<toml::Table>().expect("data/balance_targets.toml is valid").remove("battle_line").expect("[battle_line]")
+}
+
+/// The squadron sizes a force is measured at in the battle line (`[battle_line] squadrons`).
+pub fn battle_line_squadrons(force: &str) -> std::ops::RangeInclusive<u32> {
+    let table = battle_line_table();
+    let range = table["squadrons"].get(force).and_then(toml::Value::as_array).unwrap_or_else(|| panic!("[battle_line] squadrons has {force}"));
+    (as_number(&range[0]) as u32)..=(as_number(&range[1]) as u32)
+}
+
+/// A pair of force names in `[battle_line]`.
+fn battle_line_pair(key: &str) -> (String, String) {
+    let table = battle_line_table();
+    let pair = table[key].as_array().unwrap_or_else(|| panic!("[battle_line] {key} names two forces"));
+    let name = |index: usize| pair[index].as_str().expect("a force's name").to_string();
+    (name(0), name(1))
+}
+
+/// A named army's battle-line efficiency against named aircraft on land at a tier, over the
+/// army's `[battle_line] squadrons`: above 1, the aircraft are the better buy.
+pub fn aircraft_against_army(db: &BlueprintDb, tier: u8, pair: &str) -> f64 {
+    let (army, aircraft) = battle_line_pair(pair);
+    air_against_battle_line(db, Ground::Land, tier, &army, &aircraft, battle_line_squadrons(&army))
+}
+
+/// A named fleet's score in its battle line at sea against an equal cost of named aircraft, the
+/// mean over the fleet's `[battle_line] squadrons`, every approach and layout: the fleet's share
+/// of its materiel left less the aircraft's, as `[domains.cells]` scores a fight.
+pub fn fleet_against_aircraft(db: &BlueprintDb, tier: u8, pair: &str) -> f64 {
+    let (fleet, aircraft) = battle_line_pair(pair);
+    let db = Arc::new(db.clone());
+    let squadron = domain_force(&db, &fleet);
+    let sizes = battle_line_squadrons(&fleet);
+    let count = sizes.clone().count() as f64;
+    sizes
+        .map(|size| {
+            let force: Vec<Side> = squadron.iter().map(|&(unit, each)| Side { unit, count: each * size, tactics: Tactics::Hold }).collect();
+            let air = force_by_cost(&db, &aircraft, force_materiel(&db, &force, tier), tier);
+            -battle_line_mean(&db, Field::new(Ground::Water, tier), &force, &air, 1.0).score
+        })
+        .sum::<f64>()
+        / count
+}
+
+/// The units as they would be at another domain base: every unit the list prices at `base_key`
+/// and nothing holds, at its list price at `base`, and each dome whose group that changes priced
+/// again by its group, keeping its drift from the list.
+pub fn priced_at_base(db: &BlueprintDb, base_key: &str, base: f64) -> BlueprintDb {
+    let mut out = db.clone();
+    for unit in db.iter() {
+        if crate::price_list::held_reason(&unit.key).is_some() {
+            continue;
+        }
+        let Some(pricing) = crate::price_list::price(db, &unit.key) else { continue };
+        if crate::price_list::base_key(pricing.domain, pricing.tier) != base_key {
+            continue;
+        }
+        let id = out.id(&unit.key);
+        out = scaled_to(&out, id, pricing.tier, pricing.at_base(base));
+    }
+    for dome in crate::price_list::shield_group_domes() {
+        let (Some(before), Some(after)) = (crate::price_list::shield_price(db, &dome), crate::price_list::shield_price(&out, &dome)) else { continue };
+        if (after.list / before.list - 1.0).abs() > 1e-4 {
+            let id = out.id(&dome);
+            let tier = out.get(id).tier;
+            out = scaled_to(&out, id, tier, before.actual * after.list / before.list);
+        }
+    }
+    out
+}
+
+/// A domain base solved so that `measure`, of the units priced at it (`priced_at_base`), comes
+/// to `target`: secant steps on the logarithm of the base from `first`, until within
+/// `tolerance` or after five measures, the closest kept. Returns the units, the base, and the
+/// measure there.
+fn solve_base(db: &BlueprintDb, base_key: &str, start: f64, first: f64, target: f64, tolerance: f64, measure: impl Fn(&BlueprintDb) -> f64) -> (BlueprintDb, f64, f64) {
+    let at = |base: f64| {
+        let units = priced_at_base(db, base_key, base);
+        let value = measure(&units);
+        (units, base, value)
+    };
+    let mut tried = vec![at(start)];
+    let mut next = first;
+    for _ in 0..4 {
+        if (tried.last().expect("a trial").2 - target).abs() <= tolerance || tried.iter().any(|trial| (trial.1 - next).abs() < 1e-4) {
+            break;
+        }
+        tried.push(at(next));
+        let [(_, b0, m0), (_, b1, m1)] = [&tried[tried.len() - 2], &tried[tried.len() - 1]].map(|trial| (0, trial.1, trial.2));
+        let slope = (m1 - m0) / (b1.ln() - b0.ln());
+        next = if slope.abs() > 1e-9 { (b1.ln() + (target - m1) / slope).exp() } else { b1 };
+    }
+    tried.into_iter().min_by(|a, b| (a.2 - target).abs().total_cmp(&(b.2 - target).abs())).expect("a trial")
+}
+
+fn domain_base(key: &str) -> f64 {
+    as_number(&TARGETS.parse::<toml::Table>().expect("data/balance_targets.toml is valid")["price_list"]["domain_base"][key])
+}
+
+/// The T3 air base from the battle line (`[battle_line] t3_air`, the design owner's pick): the
+/// base at which the T3 strike aircraft, priced at it, are as good a buy against the standard T3
+/// army as the T2 strike aircraft against the standard T2 army (`t3_air_as`), both armies
+/// standing in their ranks. Returns the units, the base, the T3 efficiency and the T2 one.
+pub fn derive_t3_air_base(db: &BlueprintDb) -> (BlueprintDb, f64, f64, f64) {
+    let target = aircraft_against_army(db, 2, "t3_air_as");
+    let start = domain_base("air_t3");
+    let now = aircraft_against_army(&priced_at_base(db, "air_t3", start), 3, "t3_air");
+    // Strength per cost goes as one over the cost, which goes as one over the base.
+    let (units, base, efficiency) = solve_base(db, "air_t3", start, start * target / now, target, target * 0.005, |units| aircraft_against_army(units, 3, "t3_air"));
+    (units, base, efficiency, target)
+}
+
+/// The navy base from the battle line (`[battle_line] navy`): the base at which the T2 fleet,
+/// its ships priced at it, scores `navy_score` against an equal cost of the T2 air force at sea.
+/// Returns the units, the base and the score.
+pub fn derive_navy_base(db: &BlueprintDb) -> (BlueprintDb, f64, f64) {
+    let target = as_number(&battle_line_table()["navy_score"]);
+    let start = domain_base("navy");
+    let now = fleet_against_aircraft(&priced_at_base(db, "navy", start), 2, "navy");
+    let first = if now < target { start * 1.05 } else { start / 1.05 };
+    solve_base(db, "navy", start, first, target, 0.005, |units| fleet_against_aircraft(units, 2, "navy"))
+}
+
+/// The `--balance-derive battle-line` report: the T3 air base and the navy base from the
+/// battle line, and what they price.
+pub fn derive_battle_line_report() {
+    let db = BlueprintDb::standard();
+    let show = |units: &BlueprintDb, keys: &[&str]| {
+        for key in keys {
+            let unit = units.get(units.id(key));
+            println!("  {key}: {:.0} (from {:.0})", cost_at(unit, unit.tier), cost_at(db.get(db.id(key)), unit.tier));
+        }
+    };
+    let (units, base, efficiency, target) = derive_t3_air_base(&db);
+    println!("T3 air base {base:.3} (from {:.3}): T3 strike aircraft {efficiency:.3} against the T3 army, T2's {target:.3} against the T2 army", domain_base("air_t3"));
+    show(&units, &["t3_heavy_gunship", "t3_air_superiority", "t3_strategic_bomber", "t3_heavy_transport"]);
+    let (units, base, score) = derive_navy_base(&db);
+    println!("Navy base {base:.3} (from {:.3}): the T2 fleet scores {score:+.3} against the T2 air force", domain_base("navy"));
+    show(&units, &["t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t3_battleship", "t3_battlecruiser"]);
+    println!("  the T3 fleet scores {:+.3} against the T3 air force", fleet_against_aircraft(&units, 3, "navy_t3"));
+}
+
+/// The Mobile Flak's gun from the escort rule at T2: the damage a shell at which the T2 strike
+/// aircraft and the standard T2 army break even, with the aircraft as they are. Their efficiency
+/// goes about as the damage to a power, so each step solves for 1 on the line through the last
+/// two; it stops when a step changes the damage by under one.
+pub fn derive_t2_flak(base: &BlueprintDb) -> (BlueprintDb, f64) {
+    let flak = base.id("t2_mobile_flak");
+    let start = base.get(flak).weapon.expect("flak has a gun").damage.to_num::<f64>();
+    let with = |damage: f64| base.with_unit(flak, |unit| unit.weapon.as_mut().expect("flak has a gun").damage = Fp::from_num(damage));
+    let mut tried = vec![(start, strike_against_army(base, 2))];
+    // A first guess: efficiency as one over the damage to the power 1.3, as measured (2026-11-27).
+    let mut damage = (start * tried[0].1.powf(1.0 / 1.3)).round();
+    for _ in 0..4 {
+        if tried.iter().any(|&(tried_damage, _)| tried_damage == damage) {
+            break;
+        }
+        let efficiency = strike_against_army(&with(damage), 2);
+        tried.push((damage, efficiency));
+        let [(d0, e0), (d1, e1)] = [tried[tried.len() - 2], tried[tried.len() - 1]];
+        let slope = (e1.ln() - e0.ln()) / (d1.ln() - d0.ln());
+        damage = if slope < 0.0 { (d1.ln() - e1.ln() / slope).exp().round() } else { d1 };
+    }
+    let (damage, efficiency) = tried.iter().copied().min_by(|a, b| (a.1 - 1.0).abs().total_cmp(&(b.1 - 1.0).abs())).expect("a trial");
+    (with(damage), efficiency)
+}
+
+/// The `--balance-derive air-bases` report: the Mobile Flak's gun from the escort rule at T2.
+pub fn derive_air_bases_report() {
+    let base = BlueprintDb::standard();
+    let (army, strike) = escort_forces(2);
+    println!("T2 strike aircraft ({strike}) against the standard T2 army ({army}), as they are: efficiency {:.3}", strike_against_army(&base, 2));
+    let (db, efficiency) = derive_t2_flak(&base);
+    println!("  t2_mobile_flak: damage {} (efficiency at it {efficiency:.3})", db.get(db.id("t2_mobile_flak")).weapon.expect("flak has a gun").damage);
+}
+
+// Counters, priced by the duel they win ([counters] counter_squadrons, 2026-11-27).
+
+fn counters_table() -> toml::Value {
+    TARGETS.parse::<toml::Table>().expect("data/balance_targets.toml is valid").remove("counters").expect("[counters]")
+}
+
+/// `first`, at `squadrons_of_it` squadrons, against an equal cost of `second`, on a field: the
+/// score, as `[counters]` scores it.
+pub fn score_against(db: &Arc<BlueprintDb>, field: Field, first: &str, squadrons_of_it: f64, second: &str) -> f64 {
+    let squadron = domain_force(db, first);
+    let one = force_materiel(db, &squadrons(db, &squadron, 0.0, field.tier, Tactics::AttackMove), field.tier);
+    let a = squadrons(db, &squadron, one * squadrons_of_it, field.tier, Tactics::AttackMove);
+    let b = squadrons(db, &domain_force(db, second), force_materiel(db, &a, field.tier), field.tier, Tactics::AttackMove);
+    mirrored_on(db, field, &a, &b, 1.0).score
+}
+
+/// Torpedo Boats against an equal cost of submarines on T2 water: the mean score over fleets of
+/// `[counters] counter_squadrons` squadrons of them.
+pub fn torpedo_boats_against_submarines(db: &Arc<BlueprintDb>) -> f64 {
+    let sizes: Vec<f64> = counters_table()["counter_squadrons"].as_array().expect("[counters] counter_squadrons").iter().map(as_number).collect();
+    sizes.iter().map(|&n| score_against(db, Field::new(Ground::Water, 2), "t2_torpedo_boats", n, "t1_submarines")).sum::<f64>() / sizes.len() as f64
+}
+
+/// The torpedo bombers it takes to break `squadrons_of_it` squadrons of a fleet, as a multiple of
+/// its cost: the fleet's break-even against an equal cost of them, its efficiency over theirs.
+pub fn torpedo_bombers_to_break(db: &Arc<BlueprintDb>, fleet: &str, tier: u8, squadrons_of_it: f64) -> BreakEven {
+    let squadron = domain_force(db, fleet);
+    let one = force_materiel(db, &squadrons(db, &squadron, 0.0, tier, Tactics::AttackMove), tier);
+    let fleet = squadrons(db, &squadron, one * squadrons_of_it, tier, Tactics::AttackMove);
+    let bombers = squadrons(db, &domain_force(db, "t2_torpedo_bombers"), force_materiel(db, &fleet, tier), tier, Tactics::AttackMove);
+    break_even_forces(db, Field::new(Ground::Water, tier), &fleet, &bombers)
+}
+
+/// `torpedo_bombers_to_break`, the mean over the fleet sizes the battle line measures a fleet at
+/// (`[battle_line] squadrons`, 2026-11-28, the design owner's pick): at one size it swung from 1.6
+/// to 2.7 as the bomber's cost moved a few percent, rising and falling, so its cost followed the
+/// noise.
+fn torpedo_bombers_to_break_over_sizes(db: &Arc<BlueprintDb>, fleet: &str, tier: u8) -> f64 {
+    let sizes = battle_line_squadrons(fleet);
+    let count = sizes.clone().count() as f64;
+    sizes.map(|size| torpedo_bombers_to_break(db, fleet, tier, f64::from(size)).efficiency).sum::<f64>() / count
+}
+
+/// The torpedo bombers it takes to break the T2 fleet, as a multiple of its cost, over the battle
+/// line's T2 fleet sizes.
+pub fn torpedo_bombers_to_break_t2_fleet(db: &Arc<BlueprintDb>) -> f64 {
+    torpedo_bombers_to_break_over_sizes(db, "t2_fleet", 2)
+}
+
+/// The torpedo bombers it takes to break the massed T3 fleet, as a multiple of its cost, over the
+/// battle line's T3 fleet sizes.
+pub fn torpedo_bombers_to_break_t3_fleet(db: &Arc<BlueprintDb>) -> f64 {
+    torpedo_bombers_to_break_over_sizes(db, "t3_fleet", 3)
+}
+
+/// Bisects a unit's cost at T2, between a fifth under and a fifth over what it costs, for the
+/// edge where `meets` turns: the last cost that meets it when `meets_below` (it holds at low cost),
+/// else the first. Returns the copy at that cost and the measure there.
+fn bisect_cost(base: &BlueprintDb, key: &str, meets_below: bool, measure: impl Fn(&Arc<BlueprintDb>) -> f64, meets: impl Fn(f64) -> bool) -> (BlueprintDb, f64) {
+    bisect_cost_at(base, key, 2, meets_below, measure, meets)
+}
+
+/// `bisect_cost`, with costs at a tier's prices.
+fn bisect_cost_at(base: &BlueprintDb, key: &str, tier: u8, meets_below: bool, measure: impl Fn(&Arc<BlueprintDb>) -> f64, meets: impl Fn(f64) -> bool) -> (BlueprintDb, f64) {
+    let id = base.id(key);
+    let now = cost_at(base.get(id), tier);
+    let at = |cost: f64| {
+        let db = Arc::new(scaled_to(base, id, tier, cost));
+        let value = measure(&db);
+        (db, value)
+    };
+    let (mut low, mut high) = (now * 0.8, now * 1.2);
+    let (mut good, bad) = if meets_below { (at(low), at(high).1) } else { (at(high), at(low).1) };
+    assert!(meets(good.1) && !meets(bad), "{key}: the edge is not between {low:.0} and {high:.0} ({:.3}, {bad:.3})", good.1);
+    // To about a unit of mass: each step halves the range.
+    while high - low > now / 400.0 {
+        let middle = (low + high) / 2.0;
+        let trial = at(middle);
+        let met = meets(trial.1);
+        // The edge is above the middle when the middle is on the low end's side of it.
+        if met == meets_below {
+            low = middle;
+        } else {
+            high = middle;
+        }
+        if met {
+            good = trial;
+        }
+    }
+    (Arc::try_unwrap(good.0).unwrap_or_else(|db| (*db).clone()), good.1)
+}
+
+/// The Torpedo Boat's cost from the duel it wins: the most it can cost and still keep the top of
+/// `[counters] winner_survivors` against an equal cost of submarines, as the mean over fleet sizes.
+pub fn derive_torpedo_boat(base: &BlueprintDb) -> (BlueprintDb, f64) {
+    let top = counters_table()["winner_survivors"].as_array().expect("[counters] winner_survivors").iter().map(as_number).fold(f64::MIN, f64::max);
+    bisect_cost(base, "t2_torpedo_boat", true, torpedo_boats_against_submarines, |score| score >= top)
+}
+
+/// The Torpedo Bomber's cost from the duel it wins: the least it can cost and still need the
+/// least of `[domains.cells] torpedo_bombers_to_break_fleet_t2` times the T2 fleet's cost to break it,
+/// and the least of `torpedo_bombers_to_break_fleet_t3` times the massed T3 fleet's. The T2 fleet
+/// sets the edge; from there it costs a step of a two-hundredth more at a time until the T3 fleet
+/// holds too (2026-11-27: flying a bomber's runs, the T3 fleet's multiple hardly moves with its
+/// cost and sat a little under its floor at the T2 edge). Returns the T2 measure there.
+pub fn derive_torpedo_bomber(base: &BlueprintDb) -> (BlueprintDb, f64) {
+    let least = |cell: &str| domain_cell(cell).as_array().expect("a band").iter().map(as_number).fold(f64::MAX, f64::min);
+    let (t2, t3) = (least("torpedo_bombers_to_break_fleet_t2"), least("torpedo_bombers_to_break_fleet_t3"));
+    let (edge, measure) = bisect_cost(base, "t2_torpedo_bomber", false, torpedo_bombers_to_break_t2_fleet, |multiple| multiple >= t2);
+    let id = edge.id("t2_torpedo_bomber");
+    let from = cost_at(edge.get(id), 2);
+    for step in 0..=40 {
+        let db = Arc::new(scaled_to(&edge, id, 2, from * (1.0 + f64::from(step) / 200.0)));
+        if torpedo_bombers_to_break_t3_fleet(&db) >= t3 && (step == 0 || torpedo_bombers_to_break_t2_fleet(&db) >= t2) {
+            let measure = if step == 0 { measure } else { torpedo_bombers_to_break_t2_fleet(&db) };
+            return (Arc::try_unwrap(db).unwrap_or_else(|db| (*db).clone()), measure);
+        }
+    }
+    panic!("t2_torpedo_bomber: no cost within a fifth over the T2 fleet's edge, {from:.0}, keeps the massed T3 fleet at {t3} times its cost");
+}
+
+/// The `--balance-derive counters` report: the counters' costs from the duels they win.
+pub fn derive_counters_report() {
+    let base = BlueprintDb::standard();
+    let db = Arc::new(base.clone());
+    println!("Torpedo Boats against an equal cost of submarines, as they are: mean score {:+.3}", torpedo_boats_against_submarines(&db));
+    println!("Torpedo bombers to break the T2 fleet, as they are: {:.3} times its cost", torpedo_bombers_to_break_t2_fleet(&db));
+    for (key, (derived, measure)) in [("t2_torpedo_boat", derive_torpedo_boat(&base)), ("t2_torpedo_bomber", derive_torpedo_bomber(&base))] {
+        let unit = derived.get(derived.id(key));
+        println!("  {key}: cost {:.1}, from {:.1} (mass = {}, energy = {}, build_time = {}; the duel there {measure:.3})", cost_at(unit, 2), cost_at(base.get(base.id(key)), 2), unit.mass, unit.energy, unit.build_time);
+    }
+}
+
+fn point_defense_target(key: &str) -> toml::Value {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    table["point_defenses"][key].clone()
+}
+
+/// A point defense's cost (`[point_defenses]`, the design owner's, 2026-12-03): so many Medium
+/// Tanks' materiel at its tier, the Heavy's so many times the T2 one's.
+pub fn point_defense_cost(base: &BlueprintDb, tier: u8, key: &str) -> f64 {
+    let tanks = |key: &str| as_number(&point_defense_target("cost_in_t1_tanks")[key]) * cost_at(base.get(base.id("t1_medium_tank")), tier);
+    match point_defense_target("cost_in_t1_tanks").get(key) {
+        Some(_) => tanks(key),
+        None => as_number(&point_defense_target("heavy_over_t2_cost")) * tanks("t2_point_defense"),
+    }
+}
+
+/// A point defense's reach (`[point_defenses] reach_over_t1`): the T1 one's times its multiple.
+pub fn point_defense_reach(base: &BlueprintDb, key: &str) -> f64 {
+    let t1 = base.get(base.id("t1_point_defense")).weapon.expect("the T1 point defense has a gun").range.to_num::<f64>();
+    (t1 * as_number(&point_defense_target("reach_over_t1")[key])).round()
+}
+
+/// The seconds a gun of `damage` a shot, at `reload_ticks`, takes to destroy `health`: its shots
+/// come one reload apart.
+pub fn seconds_to_destroy(damage: f64, reload_ticks: u32, health: f64) -> f64 {
+    ((health / damage).ceil() - 1.0).max(0.0) * f64::from(reload_ticks) / TICKS_PER_SECOND as f64
+}
+
+/// A point defense's damage a shot (`[point_defenses]`): the middle of the damage at which its
+/// gun, at its reload, destroys a Medium Tank and a commander with no upgrades in the times the
+/// design owner set for it, to a tenth.
+pub fn point_defense_damage(base: &BlueprintDb, key: &str) -> f64 {
+    let reload = base.get(base.id(key)).weapon.expect("a point defense has a gun").reload_ticks;
+    let health = |key: &str| base.get(base.id(key)).health.to_num::<f64>();
+    let bands: Vec<(f64, f64, f64)> = [("t1_tank_seconds", "t1_medium_tank"), ("commander_seconds", "command_rig")]
+        .iter()
+        .filter_map(|&(table, target)| {
+            point_defense_target(table).get(key).map(|band| {
+                let band: Vec<f64> = band.as_array().expect("a band").iter().map(as_number).collect();
+                (health(target), band[0], band[1])
+            })
+        })
+        .collect();
+    let meets = |damage: f64| bands.iter().all(|&(health, low, high)| (low..=high).contains(&seconds_to_destroy(damage, reload, health)));
+    let met: Vec<f64> = (1..=100_000).map(|tenths| f64::from(tenths) / 10.0).filter(|&damage| meets(damage)).collect();
+    let (low, high) = (met.first().expect("some damage meets the point defense's times"), met.last().expect("some damage"));
+    ((low + high) / 2.0 * 10.0).round() / 10.0
+}
+
+/// `[price_list] structure_closing_share` (since 2026-12-03): the closing share at which the list
+/// prices the T2 Point Defense at the design owner's cost.
+pub fn derive_structure_closing_share(base: &BlueprintDb) -> f64 {
+    let wanted = point_defense_cost(base, 2, "t2_point_defense");
+    // Past where its reach is more than the line closes in a time to kill, the list cannot price it.
+    let list = |closing: f64| crate::price_list::price_at_structure_closing(base, "t2_point_defense", closing).map_or(f64::INFINITY, |pricing| pricing.list);
+    let (mut low, mut high) = (0.2, 0.95);
+    assert!(list(low) < wanted && list(high) > wanted, "the closing share is not between {low} and {high}");
+    while high - low > 1e-4 {
+        let middle = (low + high) / 2.0;
+        if list(middle) < wanted {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    (low + high) / 2.0
+}
+
+/// The `--balance-derive structures` report: the closing share, and each point defense's price
+/// by it, against its cost, and its cost: the list's, or the most it can cost and still hold.
+pub fn derive_structures_report() {
+    let base = BlueprintDb::standard();
+    let closing = derive_structure_closing_share(&base);
+    println!("structure_closing_share = {closing:.4} (the targets have {:.4})", as_number(&price_list_value("structure_closing_share")));
+    for (tier, key) in [(1u8, "t1_point_defense"), (2, "t2_point_defense"), (3, "t3_heavy_point_defense")] {
+        let pricing = crate::price_list::price_at_structure_closing(&base, key, closing).expect("the list prices point defenses");
+        let cost = point_defense_cost(&base, tier, key);
+        let db = scaled_to(&base, base.id(key), tier, cost);
+        let unit = db.get(db.id(key));
+        let reach = if key == "t1_point_defense" { unit.weapon.expect("a gun").range.to_num::<f64>() } else { point_defense_reach(&base, key) };
+        println!(
+            "  {key}: list {:.1}, cost {cost:.1}, from {:.1} ({:+.1}%): mass = {}, energy = {}, build_time = {}; damage {:.1}, reach {reach}",
+            pricing.list,
+            pricing.actual,
+            (cost / pricing.actual - 1.0) * 100.0,
+            unit.mass,
+            unit.energy,
+            unit.build_time,
+            point_defense_damage(&base, key)
+        );
+    }
+}
+
+fn price_list_value(key: &str) -> toml::Value {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    table["price_list"][key].clone()
 }
 
 // Fights between domains (BALANCE.md, 2026-11-24): `[domains]` in the targets.
@@ -1384,6 +2402,26 @@ pub fn defenses_against_line(db: &Arc<BlueprintDb>, tier: u8, times: f64) -> Sie
     };
     let attackers = squadrons(db, &[(db.id(line), 1)], position_materiel_at(db, defenses, tier) * times, tier, Tactics::AttackMove);
     siege_on(db, Field::new(Ground::Land, tier), &attackers, defenses)
+}
+
+/// Whether three torpedo launchers of a tier hold against `times` their cost in that tier's line
+/// ship closing on them off the shore, and the siege (`[premiums]`
+/// point_defense_holds_against_line_units, 2026-11-28).
+pub fn torpedo_launchers_against_line(db: &Arc<BlueprintDb>, tier: u8, times: f64) -> SiegeResult {
+    let (ship, launchers) = if tier == 1 { ("t1_frigate", T1_TORPEDO_POSITION) } else { ("t2_destroyer", TORPEDO_POSITION) };
+    let attackers = squadrons(db, &[(db.id(ship), 1)], position_materiel_at(db, launchers, tier) * times, tier, Tactics::AttackMove);
+    siege_on(db, Field::new(Ground::Shore, tier), &attackers, launchers)
+}
+
+/// Two squadrons of the T2 fleet, kiting (`Tactics::Kite`), against an equal cost of hovercraft
+/// on water (the design owner, 2026-12-03: its ships are faster and outrange them): the fleet's
+/// score, its materiel, and the hovercraft's over it.
+pub fn fleet_kiting_hovercraft(db: &Arc<BlueprintDb>) -> (DuelResult, f64, f64) {
+    let fleet: Vec<Side> = squadrons(db, &domain_force(db, "t2_fleet"), 0.0, 2, Tactics::Kite).into_iter().map(|side| Side { count: side.count * 2, ..side }).collect();
+    let materiel = force_materiel(db, &fleet, 2);
+    let hover = squadrons(db, &domain_force(db, "t2_hovercraft"), materiel, 2, Tactics::AttackMove);
+    let result = mirrored_on(db, Field::new(Ground::Water, 2), &fleet, &hover, 1.0);
+    (result, materiel, force_materiel(db, &hover, 2) / materiel)
 }
 
 /// The materiel a position costs at a tier's prices.
@@ -1480,30 +2518,41 @@ pub fn derive_domains_report() {
     score_cell(&mut cells, "Submarines against a T2 fleet with no anti-submarine weapon", water(2), "t1_submarines", 24.0, "t2_fleet_without_anti_submarine", Some(number("submarines_beat_fleet_without_anti_submarine")), None);
     score_cell(&mut cells, "Destroyers alone against an equal cost of submarines", water(2), "t2_destroyers", 4.0, "t1_submarines", None, Some(-number("submarines_beat_destroyers")));
     score_cell(&mut cells, "Torpedo Boats against an equal cost of submarines", water(2), "t2_torpedo_boats", 4.0, "t1_submarines", Some(number("torpedo_boats_beat_submarines")), None);
-    score_cell(&mut cells, "T2 fleet against an equal cost of hovercraft, on water", water(2), "t2_fleet", 2.0, "t2_hovercraft", Some(-number("hovercraft_loses_to_fleet")), None);
-    score_cell(&mut cells, "T1 fleet against an equal cost of the T1 air force, over water", water(1), "t1_fleet", 4.0, "t1_air_force", None, None);
-    score_cell(&mut cells, "Frigates against an equal cost of T1 bombers, over water", water(1), "t1_frigates", 12.0, "t1_bombers", None, None);
-    // Air against land, about even, as at T1.
+    // The fleet kites the hovercraft (the design owner, 2026-12-03): its ships are faster and
+    // outrange it, so a player backs off firing rather than letting it close.
     {
-        let margin = target_number("counters", "even_margin");
-        let land = Field::new(Ground::Land, 2);
-        let army = force("t2_land_army", squadron_cost("t2_land_army", 2) * 4.0, 2);
-        let materiel = force_materiel(&db, &army, 2);
-        let air = force("t2_air_force", materiel, 2);
-        let result = mirrored_on(&db, land, &air, &army, 1.0);
+        let (result, materiel, ratio) = fleet_kiting_hovercraft(&db);
+        let low = -number("hovercraft_loses_to_fleet");
         cells.push(Cell {
-            name: "T2 air force against an equal cost of a T2 land army a fifth anti-air".to_string(),
-            target: format!("within ±{margin:.2}"),
-            measured: format!("{:+.2} in {:.0} s ({:.0} materiel)", result.score, result.seconds, materiel),
-            met: Some(result.score.abs() <= margin),
+            name: "T2 fleet, kiting, against an equal cost of hovercraft, on water".to_string(),
+            target: format!("at least {low:+.2}"),
+            measured: format!("{:+.2} in {:.0} s{} ({:.0} materiel against {:.2} times it)", result.score, result.seconds, if result.finished { "" } else { ", unfinished" }, materiel, ratio),
+            met: Some(result.score >= low),
         });
     }
-    // The torpedo bombers it takes to break a fleet, at T2 and a massed T3 one.
-    for (tier, fleet_name, squadrons_of_it, cell) in [(2, "t2_fleet", 2.0, "torpedo_bombers_to_break_fleet_t2"), (3, "t3_fleet", 2.0, "torpedo_bombers_to_break_fleet_t3"), (3, "t3_battleship_heavy_fleet", 2.0, "battleship_heavy_fleet_breaks_to_torpedo_bombers_at_most")] {
-        let fleet = force(fleet_name, squadron_cost(fleet_name, tier) * squadrons_of_it, tier);
-        let materiel = force_materiel(&db, &fleet, tier);
-        let bombers = force("t2_torpedo_bombers", materiel, tier);
-        let even = break_even_forces(&db, water(tier), &fleet, &bombers);
+    score_cell(&mut cells, "T1 fleet against an equal cost of the T1 air force, over water", water(1), "t1_fleet", 4.0, "t1_air_force", None, None);
+    score_cell(&mut cells, "Frigates against an equal cost of T1 bombers, over water", water(1), "t1_frigates", 12.0, "t1_bombers", None, None);
+    // Air against the standard T2 army, even by the escort rule ([air] escort_forces).
+    {
+        let (low, high) = target_number_range("air", "escort_efficiency");
+        let efficiency = strike_against_army(&db, 2);
+        cells.push(Cell {
+            name: "T2 strike aircraft against the standard T2 land army, about a third anti-air, by break-even".to_string(),
+            target: format!("{low:.2}–{high:.2}"),
+            measured: format!("{efficiency:.2} (the aircraft's strength per materiel over the army's)"),
+            met: Some((low..=high).contains(&efficiency)),
+        });
+    }
+    // The torpedo bombers it takes to break a fleet: the T2 and the massed T3 fleet over the battle
+    // line's sizes, the battleship-heavy one at two squadrons.
+    for (tier, fleet_name, cell) in [(2, "t2_fleet", "torpedo_bombers_to_break_fleet_t2"), (3, "t3_fleet", "torpedo_bombers_to_break_fleet_t3"), (3, "t3_battleship_heavy_fleet", "battleship_heavy_fleet_breaks_to_torpedo_bombers_at_most")] {
+        let (efficiency, how) = if fleet_name == "t3_battleship_heavy_fleet" {
+            let even = torpedo_bombers_to_break(&db, fleet_name, tier, 2.0);
+            (even.efficiency, format!("two squadrons of it, even after {:.0} s{}", even.seconds, if even.at_limit { ", at the search's limit" } else { "" }))
+        } else {
+            let sizes = battle_line_squadrons(fleet_name);
+            (torpedo_bombers_to_break_over_sizes(&db, fleet_name, tier), format!("the mean over {} to {} squadrons of it", sizes.start(), sizes.end()))
+        };
         // A band, or for the battleship-heavy fleet a ceiling.
         let band = match domain_cell(cell).as_array() {
             Some(band) => band.iter().map(as_number).collect::<Vec<f64>>(),
@@ -1513,8 +2562,8 @@ pub fn derive_domains_report() {
         cells.push(Cell {
             name: format!("Torpedo bombers it takes to break the {which}, as a multiple of its cost"),
             target: if band[0] > 0.0 { format!("{:.1}–{:.1}", band[0], band[1]) } else { format!("at most {:.1}", band[1]) },
-            measured: format!("{:.2}{} (the fleet's strength per materiel over theirs; even after {:.0} s)", even.efficiency, if even.at_limit { ", at the search's limit" } else { "" }, even.seconds),
-            met: Some((band[0]..=band[1]).contains(&even.efficiency)),
+            measured: format!("{efficiency:.2} (the fleet's strength per materiel over theirs; {how})"),
+            met: Some((band[0]..=band[1]).contains(&efficiency)),
         });
     }
     // The hovercraft on land, against the Heavy Tank.
@@ -1535,16 +2584,27 @@ pub fn derive_domains_report() {
     {
         let times = as_number(&premium("point_defense_holds_against_line_units"));
         for tier in 1..=3u8 {
+            // Measured only since 2026-12-03, when the design owner's [point_defenses] targets
+            // replaced the hold rule for point defenses.
             let result = defenses_against_line(&db, tier, times);
             cells.push(Cell {
                 name: format!("Three T{tier} point defenses against {times} times their cost in the T{tier} line unit"),
+                target: "(measured)".to_string(),
+                measured: format!("{} after {:.0} s, the attackers losing {:.0}%", if result.broken { "broken" } else { "held" }, result.seconds, result.losses * 100.0),
+                met: None,
+            });
+        }
+        for tier in 1..=2u8 {
+            let result = torpedo_launchers_against_line(&db, tier, times);
+            cells.push(Cell {
+                name: format!("Three T{tier} torpedo launchers against {times} times their cost in the T{tier} line ship"),
                 target: "hold".to_string(),
                 measured: format!("{} after {:.0} s, the attackers losing {:.0}%", if result.broken { "broken" } else { "held" }, result.seconds, result.losses * 100.0),
                 met: Some(!result.broken),
             });
         }
         let band = premium("static_anti_air_over_mobile").as_array().expect("a band").iter().map(as_number).collect::<Vec<f64>>();
-        for (tier, fixed, mobile) in [(1u8, "t1_aa_turret", "t1_mobile_aa"), (2, "t2_flak", "t2_mobile_flak")] {
+        for (tier, fixed, mobile) in [(1u8, "t1_aa_turret", "t1_mobile_aa"), (2, "t2_flak", "t2_mobile_flak"), (3, "t3_sam", "t2_mobile_flak")] {
             let ratio = anti_air_strength(&db, fixed, tier) / anti_air_strength(&db, mobile, tier);
             cells.push(Cell {
                 name: format!("{}'s strength per cost against aircraft over the {}'s", db.get(db.id(fixed)).name, db.get(db.id(mobile)).name),

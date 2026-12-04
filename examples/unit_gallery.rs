@@ -96,12 +96,13 @@ fn battlefield() -> Effects {
             built_permille: 1000,
             is_structure: false,
             facing: [0, 0],
-            aim: [0, 0], extra_aims: [[0; 2]; 3],
+            aim: [0, 0], extra_aims: [[0; 2]; 3], pitches: [0; 4],
             working: false,
             assembling: None,
             upgrade: None,
             remembered: false,
             ally: false,
+            owner: None,
         });
         after.wrecks.push(WreckView { id: SimId(3_000 + index), x: raw(x), y: raw(y), z: raw(z), radius: raw(radius), mass: 1, energy: 0, kind: WreckKind::Debris, motion: WreckMotion::Still });
     }
@@ -172,6 +173,9 @@ fn main() {
             cell_y += tallest + 3;
             tallest = 0;
         }
+        if unit.requires_deposit {
+            world.deposits.push((cell_x, cell_y));
+        }
         world.spawn_finished_structure(unit.id, Team::Blue, cell_x, cell_y);
         cell_x += size + 3;
         tallest = tallest.max(size);
@@ -217,7 +221,7 @@ fn main() {
     for unit in &mut snapshot.units {
         let made = blueprints.get(sim_engine::sim::blueprints::BlueprintId(unit.blueprint));
         if made.is_factory() {
-            unit.assembling = made.builds.iter().find(|item| !blueprints.get(**item).is_factory()).map(|item| (item.0, 660));
+            unit.assembling = made.builds.iter().find(|item| !blueprints.get(**item).is_factory()).map(|item| (item.0, 660, u8::from(made.on_water)));
             let (x, y, radius) = (f64::from(unit.x) / 4096.0, f64::from(unit.y) / 4096.0, f64::from(unit.radius) / 4096.0);
             if unit.team == Team::Blue && rows.iter().all(|row| row.0 != format!("{}_bay", made.key)) {
                 rows.push((format!("{}_bay", made.key), [x, y], radius * 5.0, 0.0));
@@ -280,7 +284,7 @@ fn main() {
             camera.update(0.0, &heights);
         }
         let mut instances = InstanceBatches::default();
-        build_unit_instances(&snapshot.units, &snapshot.units, 1.0, camera.eye(), &[], &looks, &[], &mut motion, &mut instances);
+        build_unit_instances(&snapshot.units, &snapshot.units, 1.0, camera.eye(), &[], &looks, &[], &sim_engine::player_colors::Palette::default(), &mut motion, &mut instances);
         for dome in &domes {
             instances.push(sim_engine::render::meshes::Shape::Dome, sim_engine::render::instances::dome_instance(dome, camera.eye()));
         }

@@ -111,6 +111,56 @@ pub fn lead_point(from: Vec3Fp, to: Vec3Fp, velocity: Vec3Fp, horizontal_speed: 
     (Vec3Fp::new(aim.x, aim.y, surface(aim) + height), ticks as u32)
 }
 
+/// Where a shot is aimed, before any scatter: at where its target will be when it gets there.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Aim {
+    pub to: Vec3Fp,
+    /// The fewest ticks its flight should take, so that it does not arrive early.
+    pub least_ticks: u32,
+    /// For a shell at an aircraft that flies straight to it, how long it flies.
+    pub flak_ticks: Option<u32>,
+}
+
+/// The longest a flak shell flies before it bursts, if it can never catch its aircraft.
+pub const FLAK_MAX_TICKS: u32 = 60;
+
+/// Where to aim a shot from `from` at a target now at `to` (§7.1, Leading Shots). A target moving
+/// at `velocity` and turning by `turn` a tick is led; `fused` is a shell at an aircraft, which
+/// flies straight, in three dimensions, to where it will be. `surface` is the height of the ground
+/// or water under a point.
+pub fn lead_aim(from: Vec3Fp, to: Vec3Fp, speed: Fp, fused: bool, velocity: Option<Vec3Fp>, turn: Vec2Fp, surface: impl Fn(Vec2Fp) -> Fp) -> Aim {
+    let meeting = fused.then(|| intercept(from, to, velocity.unwrap_or(Vec3Fp::ZERO), turn, speed, FLAK_MAX_TICKS));
+    let flak_ticks = meeting.map(|(ticks, _)| ticks);
+    match (meeting, velocity) {
+        (Some((_, at)), Some(_)) => Aim { to: Vec3Fp::new(at.x, at.y, surface(at.xy()) + (to.z - surface(to.xy()))), least_ticks: 1, flak_ticks },
+        (Some(_), None) => Aim { to, least_ticks: 1, flak_ticks },
+        (None, Some(velocity)) => {
+            let (aim, ticks) = lead_point(from, to, velocity, speed, surface);
+            Aim { to: aim, least_ticks: ticks, flak_ticks }
+        }
+        (None, None) => Aim { to, least_ticks: 1, flak_ticks },
+    }
+}
+
+/// The velocity a shot leaves its gun with to land on `to`: straight there for flak, which
+/// takes `flak_ticks`, and for a beam; up in a high arc if `lobbed`; otherwise on a flat shell's
+/// arc. A gun on a turret points along it before it fires.
+pub fn launch_velocity(from: Vec3Fp, to: Vec3Fp, speed: Fp, flak_ticks: Option<u32>, least_ticks: u32, lobbed: bool) -> Vec3Fp {
+    if is_beam(speed) {
+        return to - from;
+    }
+    if let Some(ticks) = flak_ticks {
+        let offset = to - from;
+        let ticks = i32::try_from(ticks).unwrap_or(1).max(1);
+        return Vec3Fp::new(offset.x / ticks, offset.y / ticks, offset.z / ticks);
+    }
+    if lobbed {
+        lobbed_solution(from, to, speed, least_ticks).0.velocity
+    } else {
+        firing_solution_within(from, to, speed, least_ticks).velocity
+    }
+}
+
 /// The longest flight a shell leads its target for: past the slowest artillery's longest.
 const LEAD_MAX_TICKS: i128 = 600;
 
@@ -243,6 +293,17 @@ pub struct TerrainProbe {
 
 /// Samples the height map along a segment at intervals of at most one terrain cell.
 pub fn probe_terrain(terrain: &Terrain, start: Vec3Fp, step: Vec3Fp) -> TerrainProbe {
+    probe_ground(terrain, start, step, false)
+}
+
+/// As `probe_terrain`, but over the sea the water's surface counts as the ground: a bomb bursts
+/// on the water rather than sinking to the sea floor. Where it meets the surface is worked out
+/// exactly, not at the sample, so the burst is on the water and not a step below it.
+pub fn probe_surface(terrain: &Terrain, start: Vec3Fp, step: Vec3Fp) -> TerrainProbe {
+    probe_ground(terrain, start, step, true)
+}
+
+fn probe_ground(terrain: &Terrain, start: Vec3Fp, step: Vec3Fp, water_is_ground: bool) -> TerrainProbe {
     let span = step.x.to_bits().abs().max(step.y.to_bits().abs());
     let interval = TERRAIN_CELL_UNITS << FP_FRAC_BITS;
     let samples = (span / interval + 1).max(1);
@@ -252,9 +313,16 @@ pub fn probe_terrain(terrain: &Terrain, start: Vec3Fp, step: Vec3Fp) -> TerrainP
         let t = one * sample / samples;
         let along = |value: Fp| Fp::from_bits(((i64::from(value.to_bits()) * i64::from(t)) / (1 << FP_FRAC_BITS)) as i32);
         let at = Vec2Fp::new(start.x + along(step.x), start.y + along(step.y));
-        let ground = terrain.height_at(at);
+        let floor = terrain.height_at(at);
+        let water = terrain.water_level();
+        let ground = if water_is_ground { floor.max(water) } else { floor };
         highest_ground = highest_ground.max(ground);
         if start.z + along(step.z) <= ground {
+            // On the water, the step is cut where it crosses the surface, if that is sooner.
+            if water_is_ground && floor < water && step.z < Fp::ZERO && start.z > water {
+                let crossing = ((i64::from((start.z - water).to_bits()) << FP_FRAC_BITS) / i64::from(-step.z.to_bits())) as i32;
+                return TerrainProbe { hit: Some(crossing.min(t)), highest_ground };
+            }
             return TerrainProbe { hit: Some(t), highest_ground };
         }
     }

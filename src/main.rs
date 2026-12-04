@@ -18,6 +18,7 @@ use sim_engine::input::orders::{
 };
 use sim_engine::input::selection::{group_center, ControlGroups, Selection};
 use sim_engine::math::fp::{Fp, Vec2Fp};
+use sim_engine::player_colors::{AllyColors, PlayerColors};
 use sim_engine::render::camera::{Camera, HeightField};
 use sim_engine::render::climate::Climate;
 use sim_engine::render::effects::Effects;
@@ -135,11 +136,20 @@ Usage: sim-engine [options]
                        With --soak, the strategies Blue and Red play (default
                        balanced,balanced)
   --balance            Measure the unit data with the balance harness's duels (BALANCE.md)
-  --balance-derive <t1|t2|t3|t1-air|domains>
+  --balance-derive <t1|t2|t3|t1-air|air-bases|counters|structures|battle-line|domains|list|enhancements|factories|sources|stat-sources|family <name>|unit <key>>
                        Derive a tier of land units' numbers, or T1 air's, from
                        data/balance_targets.toml, priced by duels against the tiers below as
-                       the unit data has them; or, with domains, measure the fights between
-                       land, air, navy, and hovercraft against [domains]
+                       the unit data has them; with air-bases, the Mobile Flak's gun from
+                       the escort rule at T2; with counters, the Torpedo Boat's and Torpedo
+                       Bomber's costs from the duels they win; with structures, the closing
+                       share a structure's reach is priced at, from the T3 point defense's
+                       hold, and the point defenses' prices by it; with battle-line, the T3
+                       air base and the navy base from the battle line; or, with domains, measure the
+                       fights between land, air, navy, and hovercraft against [domains];
+                       with list, print every unit's price by the ability price list against
+                       its cost; with unit <key>, one unit's price, job by job; with
+                       stat-sources, what sets each family of each unit's stats
+                       (data/stat_sources.toml), and with family <name>, one family's sources
   --no-tick-gate       With --soak, report tick times without failing on them, for
                        shared machines such as CI runners
   --seed <number>      Scenario seed
@@ -235,6 +245,8 @@ Controls:
                        Z radar and sonar, C shields and missile defense, V support
   N                    Mute or unmute
   F8                   Bloom on or off
+  F9                   In a team match: each ally in their own color, or all
+                       allies in one shared ally color
   - and =              Sound quieter and louder
   Space                Tap: jump to your commander. Hold and move the mouse:
                        turn the camera round the middle of the view; let go
@@ -428,7 +440,14 @@ fn parse_options() -> Result<Option<Options>, String> {
             }
             "--soak" => options.soak = Some(number("--soak", value("--soak")?)?),
             "--balance" => options.balance = true,
-            "--balance-derive" => options.balance_derive = Some(value("--balance-derive")?),
+            "--balance-derive" => {
+                let what = value("--balance-derive")?;
+                options.balance_derive = Some(match what.as_str() {
+                    "unit" => format!("unit {}", value("--balance-derive unit")?),
+                    "family" => format!("family {}", value("--balance-derive family")?),
+                    _ => what,
+                });
+            }
             "--threads" => options.threads = Some(number("--threads", value("--threads")?)? as usize),
             "--no-tick-gate" => options.no_tick_gate = true,
             "--seed" => options.seed = Some(number("--seed", value("--seed")?)?),
@@ -620,8 +639,19 @@ fn main() {
             "t2" => sim_engine::balance::derive_t2_report(),
             "t3" => sim_engine::balance::derive_t3_report(),
             "t1-air" => sim_engine::balance::derive_t1_air_report(),
+            "air-bases" => sim_engine::balance::derive_air_bases_report(),
+            "counters" => sim_engine::balance::derive_counters_report(),
+            "structures" => sim_engine::balance::derive_structures_report(),
+            "battle-line" => sim_engine::balance::derive_battle_line_report(),
             "domains" => sim_engine::balance::derive_domains_report(),
-            other => println!("--balance-derive takes t1, t2, t3, t1-air, or domains, not {other}"),
+            "list" => sim_engine::price_list::list_report(&sim_engine::sim::blueprints::BlueprintDb::standard()),
+            "enhancements" => sim_engine::price_list::enhancement_report(&sim_engine::sim::blueprints::BlueprintDb::standard()),
+            "factories" => sim_engine::price_list::factory_report(&sim_engine::sim::blueprints::BlueprintDb::standard()),
+            "sources" => sim_engine::price_list::sources_report(&sim_engine::sim::blueprints::BlueprintDb::standard()),
+            "stat-sources" => sim_engine::stat_sources::sources_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), None),
+            other if other.starts_with("family ") => sim_engine::stat_sources::sources_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), Some(&other["family ".len()..])),
+            other if other.starts_with("unit ") => sim_engine::price_list::unit_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), &other["unit ".len()..]),
+            other => println!("--balance-derive takes t1, t2, t3, t1-air, air-bases, counters, structures, battle-line, domains, list, enhancements, factories, sources, stat-sources, family <name>, or unit <key>, not {other}"),
         }
         return;
     }
@@ -880,6 +910,8 @@ impl MapInfo {
 
 /// Everything the window needs from the running simulation.
 struct Session {
+    /// Each player's color, given out before the match starts (`player_colors`).
+    colors: PlayerColors,
     driver: Option<SimDriver>,
     previous: Arc<SimSnapshot>,
     current: Arc<SimSnapshot>,
@@ -889,6 +921,7 @@ struct Session {
 impl Session {
     fn start(scenario: Scenario, source: CommandSource, options: DriverOptions) -> Self {
         Self {
+            colors: PlayerColors::assign(&scenario.world.players),
             driver: Some(SimDriver::start_with(scenario, source, true, options)),
             previous: Arc::new(SimSnapshot::default()),
             current: Arc::new(SimSnapshot::default()),
@@ -1273,7 +1306,7 @@ fn run_landscape(seed: u64, options: &Options, map_source: &MapSource, directory
     }
     let instances = InstanceBatches::default();
     for view in landscape_views(&map.heights, f64::from(map.water_level)) {
-        let mut camera = Camera::new(map.map_units, [f64::from(size.width), f64::from(size.height)]);
+        let mut camera = Camera::new(map.map_units, [f64::from(size.width.max(1)), f64::from(size.height.max(1))]);
         camera.look_at(view.focus[0], view.focus[1], view.altitude);
         if view.low_angle {
             camera.orbit(0.0, -90.0);
@@ -1328,6 +1361,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     let is_match = !battle;
     let autotest_seconds = options.autotest_seconds;
     let fast_forward = options.fast_forward;
+    let testing_scenario = autotest_seconds.is_some() && scenario_start.is_some();
     // The playtest sandbox is played against a turtle unless asked otherwise.
     let playtest = matches!(map_source, MapSource::Playtest);
     let difficulty = options.difficulty.unwrap_or(if playtest { Difficulty::Normal } else { Difficulty::Easy });
@@ -1340,16 +1374,16 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
 
     let mut autotest = autotest_seconds.map(|seconds| Autotest::new(seconds, options.capture_dir.clone(), options.look_at));
     let source = match (autotest_seconds, battle) {
+        // Playtest captures use the same opening orders as interactive play.
+        (_, false) if scenario_start.is_some() => CommandSource::Player,
         (Some(seconds), true) => CommandSource::Script { seed, ticks: fast_forward + seconds * 10 },
         (Some(seconds), false) => CommandSource::AiVsAi { seed, ticks: fast_forward + seconds * 10 },
         (None, true) => CommandSource::Player,
         (None, false) if watching => watch_source(seed, map_source.per_team(), map_source.map_units()),
-        // In a playtest scenario Red only follows its opening orders.
-        (None, false) if scenario_start.is_some() => CommandSource::Player,
         (None, false) => CommandSource::PlayerVsAi { seed, difficulty, strategy },
     };
     let viewer = if watching { watch_view } else { is_match.then_some(PLAYER_TEAM) };
-    let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: false, linger: watching && autotest_seconds.is_none() };
+    let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario, linger: watching && autotest_seconds.is_none() };
     let mut session = Session::start(scenario, source, driver_options);
 
     let event_loop = EventLoop::new().expect("event loop starts");
@@ -1378,7 +1412,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     if autotest.is_some() && options.capture_dir.is_none() {
         renderer.start_gpu_timing();
     }
-    let mut camera = Camera::new(map.map_units, [f64::from(size.width), f64::from(size.height)]);
+    let mut camera = Camera::new(map.map_units, [f64::from(size.width.max(1)), f64::from(size.height.max(1))]);
     if is_match {
         camera.set_min_altitude(SKIRMISH_MIN_ALTITUDE);
         camera.look_at(raw_to_world(player_start.x.to_bits()), raw_to_world(player_start.y.to_bits()), STARTING_ALTITUDE);
@@ -1395,6 +1429,9 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     // Which kinds of range are outlined for all the viewer's units, and those outlines' rings,
     // gathered again only when the snapshot, the toggles, or the view changes.
     let mut range_toggles = ui::RangeToggles::default();
+    // Whether allies each show in their own color or all in one, which the person switches with
+    // F9 or the button at the top. It lasts through a restart.
+    let mut ally_colors = AllyColors::default();
     let mut overlay_cache: ((u32, ui::RangeToggles, Option<Team>), ui::RangeRings) = ((u32::MAX, range_toggles, None), Vec::new());
 
     let egui_context = egui::Context::default();
@@ -1474,8 +1511,14 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     // The stress test's units have no blueprints, and stay plain cubes.
     let looks = instances::unit_looks(&map.blueprints);
 
+    #[cfg(not(target_arch = "wasm32"))]
     event_loop.set_control_flow(ControlFlow::Poll);
+    #[cfg(target_arch = "wasm32")]
+    event_loop.set_control_flow(ControlFlow::Wait);
     let handle_event = move |event: Event<()>, target: &winit::event_loop::EventLoopWindowTarget<()>| match event {
+            #[cfg(target_arch = "wasm32")]
+            Event::NewEvents(winit::event::StartCause::Init) => window.request_redraw(),
+            #[cfg(not(target_arch = "wasm32"))]
             Event::AboutToWait => window.request_redraw(),
             Event::WindowEvent { event, .. } => {
                 let response = egui_state.on_window_event(&window, &event);
@@ -1493,6 +1536,8 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                     WindowEvent::Resized(new_size) => {
                         renderer.resize(new_size.width, new_size.height);
                         camera.set_viewport([f64::from(new_size.width.max(1)), f64::from(new_size.height.max(1))]);
+                        #[cfg(target_arch = "wasm32")]
+                        window.request_redraw();
                     }
                     WindowEvent::ModifiersChanged(modifiers) => {
                         alt_held = modifiers.state().alt_key();
@@ -1740,7 +1785,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                     }
                                 }
                             }
-                            // A watcher's keys: pause, whose sight, and speed. No other key
+                            // A watcher's keys: pause, whose sight, speed, and ally colors. No other key
                             // gives orders.
                             PhysicalKey::Code(code) if watching => {
                                 if pressed && !event.repeat {
@@ -1749,6 +1794,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                         KeyCode::KeyV => hotkey_actions.push(UiAction::SetView(ui::next_watch_view(watch_view))),
                                         KeyCode::Minus => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, false))),
                                         KeyCode::Equal => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, true))),
+                                        KeyCode::F9 => hotkey_actions.push(UiAction::ToggleAllyColors),
                                         _ => {}
                                     }
                                 }
@@ -1882,6 +1928,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                     session.send(order);
                                 }
                             }
+                            PhysicalKey::Code(KeyCode::F9) if pressed && !event.repeat => {
+                                ally_colors = ally_colors.toggled();
+                                feedback.set_label(MarkerKind::Move, ally_colors.name().to_string());
+                            }
                             PhysicalKey::Code(KeyCode::F8) if pressed && !event.repeat => {
                                 let wanted = !renderer.bloom();
                                 let on = renderer.set_bloom(wanted);
@@ -1926,6 +1976,15 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                         }
                     }
                     WindowEvent::RedrawRequested => {
+                        let size = window.inner_size();
+                        if size.width == 0 || size.height == 0 {
+                            return;
+                        }
+                        if camera.viewport() != [f64::from(size.width), f64::from(size.height)] {
+                            renderer.resize(size.width, size.height);
+                            camera.set_viewport([f64::from(size.width), f64::from(size.height)]);
+                        }
+
                         let now = Instant::now();
                         let frame_time = now - last_frame;
                         last_frame = now;
@@ -1969,6 +2028,11 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                         // so that screenshots show the build menu.
                         let mut progress = None;
                         if let Some(test) = autotest.as_mut() {
+                            if testing_scenario && test.started.is_none() {
+                                if let Some(driver) = &session.driver {
+                                    driver.set_paused(false);
+                                }
+                            }
                             let started = *test.started.get_or_insert(now);
                             let fraction = ((now - started).as_secs_f64() / test.duration.as_secs_f64()).min(1.0);
                             if test.look_at.is_none() {
@@ -2179,7 +2243,9 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                             last_selected = selection.selected().to_vec();
                         }
                         let nuclear_missiles = ui::nuclear_missiles(&session.previous.projectiles, &snapshot.projectiles, alpha);
+                        let player_palette = session.colors.shown(ally_colors);
                         let output = egui_context.run(raw_input, |ctx| {
+                            player_palette.clone().store(ctx);
                             ui::release_keyboard_focus(ctx);
                             ui::draw_map_frame(ctx, &camera, &map.heights, pixels_per_point);
                             ui::draw_deposit_markers(ctx, &camera, &map.heights, &map.deposits, &map.vents, pixels_per_point);
@@ -2395,6 +2461,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                         driver.set_viewer(view);
                                     }
                                 }
+                                UiAction::ToggleAllyColors => {
+                                    ally_colors = ally_colors.toggled();
+                                    feedback.set_label(MarkerKind::Move, ally_colors.name().to_string());
+                                }
                                 UiAction::SetSpeed(speed) => {
                                     if let Some(driver) = &session.driver {
                                         driver.set_speed(speed);
@@ -2428,10 +2498,16 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                         let (previous, current) = (&session.previous, &session.current);
                         scene_instances.clear();
                         motion.time = (f64::from(previous.tick) + alpha) * TICK_DURATION.as_secs_f64();
-                        motion.note_shots(&previous.projectiles, &current.projectiles);
+                        motion.note_shots(
+                            &previous.projectiles,
+                            &current.projectiles,
+                            &current.units,
+                            &looks,
+                        );
                         motion.note_doors(&previous.silo_doors, &current.silo_doors);
+                        motion.note_arms(&previous.arms, &current.arms);
                         motion.note_beams(&current.landed, &current.units, &looks);
-                        instances::build_unit_instances(&previous.units, &current.units, alpha, eye, selection.selected(), &looks, &current.work_links, &mut motion, &mut scene_instances);
+                        instances::build_unit_instances(&previous.units, &current.units, alpha, eye, selection.selected(), &looks, &current.work_links, &player_palette, &mut motion, &mut scene_instances);
                         // Explosions, missile trails, and wakes, made from the snapshots alone. The
                         // snapshot's events come first, so that a new shell's look, from the weapon
                         // that fired it, is known before it is drawn.
@@ -2439,15 +2515,27 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                         effects.note_events(previous, current, motion.time, &|x, y| map.heights.height_at(x, y), water, &looks);
                         let drawn_units_and_shells = {
                             let units = scene_instances.total();
-                            instances::build_projectile_instances(&previous.projectiles, &current.projectiles, &current.landed, alpha, eye, &|projectile| effects.shot(projectile), water, &mut scene_instances);
+                            instances::build_projectile_instances(
+                                &previous.projectiles,
+                                &current.projectiles,
+                                &current.landed,
+                                alpha,
+                                eye,
+                                &|projectile| effects.shot(projectile),
+                                &|projectile| motion.launch_offset(projectile),
+                                water,
+                                &mut scene_instances,
+                            );
                             units + current.projectiles.len()
                         };
                         effects.trail(previous, current, alpha, &looks, Some(f64::from(map.water_level)), motion.time);
+                        // Each shot leaving its gun flashes at the muzzle and puffs smoke.
+                        effects.muzzle(&motion.take_launches(), motion.time, water);
                         effects.build(motion.time, eye, &mut scene_instances);
                         // Builders' beams and adjacency wiring are in the world, and only up close:
                         // zoomed out to icons, they would be clutter.
                         if camera.altitude() < ICON_ALTITUDE {
-                            links::build_work_beam_instances(&beams, beam_time, eye, &mut scene_instances);
+                            links::build_work_beam_instances(&links::from_tools(beams, &motion), beam_time, eye, &mut scene_instances);
                             links::build_wiring_instances(&snapshot.adjacency, &snapshot.units, beam_time, eye, &mut scene_instances);
                         }
                         let cell = f64::from(TERRAIN_CELL_UNITS);
@@ -2533,7 +2621,8 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                             }
                             test.peak_projectiles = test.peak_projectiles.max(session.current.projectiles.len());
                             test.peak_instances = test.peak_instances.max(drawn_units_and_shells);
-                            if session.driver.as_ref().is_some_and(SimDriver::is_finished) {
+                            let scenario_test_done = testing_scenario && progress.is_some_and(|fraction| fraction >= 1.0);
+                            if scenario_test_done || session.driver.as_ref().is_some_and(SimDriver::is_finished) {
                                 let result = session.driver.take().expect("driver is present").finish();
                                 test.report(result);
                                 match renderer.gpu_timing() {
@@ -2560,6 +2649,8 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                             title_timer = Instant::now();
                             title_frames = 0;
                         }
+                        #[cfg(target_arch = "wasm32")]
+                        window.request_redraw();
                     }
                     _ => {}
                 }

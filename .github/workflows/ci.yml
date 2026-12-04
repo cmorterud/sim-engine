@@ -36,23 +36,33 @@ jobs:
             exit 1
           fi
 
-  # Compiling takes nearly all of the time, and each profile compiles everything separately,
-  # so each job builds for itself and keeps its own cache instead of sharing artifacts.
+  # Compiling used to take nearly all of the time, so each job builds for itself and keeps its
+  # own cache instead of sharing artifacts. The balance duels now take most of a release run
+  # (about 13 of its 20 test minutes on 2026-12-04, when a slow runner pushed the whole job past
+  # its 30-minute limit), so they run in a job of their own beside the other release tests.
   build-and-test:
-    name: Build and test (${{ matrix.profile }})
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      # Let the other job finish, so that one run shows every failure.
+      # Let the other jobs finish, so that one run shows every failure.
       fail-fast: false
       matrix:
         include:
           # Some tests only run in release builds, such as the full-length determinism checks.
-          - profile: release
+          - name: Release tests
+            profile: release
             flags: --release
+            tests: all-but-balance
+          - name: Balance duels (release)
+            profile: release
+            flags: --release
+            tests: balance
           # Arithmetic overflow only fails loudly in unoptimized builds.
-          - profile: unoptimized
+          - name: Build and test (unoptimized)
+            profile: unoptimized
             flags: ""
+            tests: all
     steps:
       - uses: actions/checkout@v7
 
@@ -85,6 +95,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
+          # The two release jobs share one cache: whichever saves first keeps it.
           key: ${{ runner.os }}-${{ env.RUST_VERSION }}-${{ matrix.profile }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-${{ env.RUST_VERSION }}-${{ matrix.profile }}-
@@ -92,13 +103,31 @@ jobs:
       - name: Build
         run: cargo build --locked ${{ matrix.flags }}
 
+      # Every test target but the balance duels is listed by name, so that a new test file is
+      # picked up without editing this workflow.
       - name: Test
-        run: cargo test --locked ${{ matrix.flags }}
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          case "$TESTS" in
+            balance)
+              cargo test --locked ${{ matrix.flags }} --test balance_test ;;
+            all-but-balance)
+              targets=()
+              for file in tests/*.rs; do
+                name=$(basename "$file" .rs)
+                [ "$name" = balance_test ] || targets+=(--test "$name")
+              done
+              cargo test --locked ${{ matrix.flags }} --lib --bins "${targets[@]}"
+              cargo test --locked ${{ matrix.flags }} --doc ;;
+            *)
+              cargo test --locked ${{ matrix.flags }} ;;
+          esac
 
       # Every target, the tests, examples, and benchmarks too, with warnings as errors. Once, in
-      # the release job, which has the release build cached already.
+      # the release tests job.
       - name: Lint
-        if: matrix.profile == 'release'
+        if: matrix.tests == 'all-but-balance'
         run: cargo clippy --locked --release --all-targets -- -D warnings
 
       # So that a failure from a full disk says so.
@@ -108,19 +137,52 @@ jobs:
 
       # Compiled but not run: timing limits would give false failures on shared runners.
       - name: Check that benchmarks compile
-        if: matrix.profile == 'release'
+        if: matrix.tests == 'all-but-balance'
         run: cargo bench --no-run --locked
 
-  # The simulation must give the same bits on every machine: the release tests check the golden
-  # checksums on x86_64, and this checks them on 64-bit ARM, as Apple silicon is.
-  determinism-arm:
-    name: Determinism on ARM
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+  # The check main's rules require: the release tests and the balance duels both passed.
+  release-gate:
+    name: Build and test (release)
+    needs: build-and-test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      - name: Require both release jobs to pass
+        env:
+          RESULT: ${{ needs.build-and-test.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::Release tests or balance duels did not succeed: $RESULT"
+            exit 1
+          fi
+
+  # All runners execute the same seeded scenarios and upload actual checkpoints.
+  determinism:
+    name: Determinism (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: macos-arm64
+            runner: macos-latest
+          - platform: windows-x64
+            runner: windows-latest
+    steps:
+      # The simulation hashes unit data bytes. Prevent CRLF conversion on Windows.
+      - name: Disable checkout line-ending conversion
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v7
 
       - name: Install audio headers
+        if: runner.os == 'Linux'
         run: |
           for attempt in 1 2 3; do
             sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev && exit 0
@@ -130,9 +192,11 @@ jobs:
           exit 1
 
       - name: Install Rust
+        shell: bash
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
+          rustc -vV
 
       - uses: actions/cache@v6
         with:
@@ -140,12 +204,50 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-arm-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          key: determinism-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-arm-${{ env.RUST_VERSION }}-
+            determinism-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-
 
-      - name: Golden checksums
+      - name: Run headless determinism tests and export checkpoints
+        env:
+          DETERMINISM_OUTPUT_DIR: determinism-checksums
         run: cargo test --locked --release --test determinism_test
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: determinism-${{ matrix.platform }}
+          path: determinism-checksums/*.txt
+          if-no-files-found: error
+          overwrite: true
+
+  determinism-summary:
+    # Keep the existing required status-check name until the main ruleset is updated.
+    # This is now the four-platform aggregate gate, not just an ARM test.
+    name: Determinism on ARM
+    needs: determinism
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require every platform to pass
+        env:
+          MATRIX_RESULT: ${{ needs.determinism.result }}
+        run: |
+          if [ "$MATRIX_RESULT" != success ]; then
+            echo "::error::Determinism matrix did not succeed: $MATRIX_RESULT"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: determinism-*
+          path: determinism-results
+
+      - name: Compare all simulation checkpoints
+        run: python3 scripts/compare_determinism.py determinism-results
 
   # The browser build is published only once every gate passes, so it must be one of them.
   browser-build:
@@ -172,3 +274,26 @@ jobs:
 
       - name: Build and lint for the browser
         run: cargo clippy --locked --release --target wasm32-unknown-unknown --bin sim-engine -- -D warnings
+
+      - name: Install Trunk
+        env:
+          # Keep in step with the Pages build.
+          TRUNK_VERSION: "0.22.1"
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/trunk"
+          curl -fsSL --retry 3 "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$RUNNER_TEMP/trunk"
+          echo "$RUNNER_TEMP/trunk" >> "$GITHUB_PATH"
+
+      - name: Bundle the browser game
+        run: trunk build --release --locked
+
+      - name: Install headless Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser-smoke"
+          "$RUNNER_TEMP/browser-smoke/bin/python" -m pip install playwright==1.62.0
+          "$RUNNER_TEMP/browser-smoke/bin/python" -m playwright install --with-deps --only-shell chromium
+
+      - name: Smoke-test browser startup and redraw
+        run: |
+          "$RUNNER_TEMP/browser-smoke/bin/python" scripts/browser_smoke.py

@@ -119,7 +119,7 @@ sim-engine/
 │       ├── selection.rs        # Drag-box selection and ground raycasting (screen to world)
 │       └── orders.rs           # Right-click orders and structure placement checks
 ├── tests/
-│   ├── determinism_test.rs     # Dual-instance, golden-checksum, and checksum-sensitivity tests
+│   ├── determinism_test.rs     # Dual-instance, cross-platform checkpoints, and checksum-sensitivity tests
 │   ├── navigation_test.rs      # Phase 2 gate, arrival, separation, and moving goals
 │   ├── combat_test.rs          # Swept collision, terrain masking, dodging, and friendly fire
 │   ├── driver_test.rs          # The threaded driver matches a direct headless run
@@ -127,7 +127,6 @@ sim-engine/
 │   ├── economy_test.rs         # The game rules: economy, construction, reclaim, fog, and assassination
 │   ├── ai_test.rs              # The scripted opponent: full matches, replays, and fog of war
 │   ├── match_test.rs           # A player's session against the AI, through the threaded driver
-│   └── golden/                 # Checked-in expected checksums for fixed scenarios
 └── benches/
     └── sim_benchmark.rs        # Criterion benchmark measuring tick execution time for 5,000 units
 ```
@@ -461,7 +460,7 @@ Execute the implementation in strict sequential phases:
   * Spawn 1,000 units with positions from a seeded `SimRng`.
   * Run two independent `SimWorld` instances for 1,000 ticks with identical injected command inputs.
   * **Dual-Instance Gate:** `assert_eq!(world_a.compute_checksum(), world_b.compute_checksum())` passes.
-  * **Golden Gate:** The checksum matches a value checked into `tests/golden/`. Two instances in one process cannot reveal platform differences, so the same test also runs on a second architecture (§7).
+  * **Cross-Platform Gate:** The same revision and seeded scenarios run on Linux x86-64, Linux ARM64, macOS ARM64, and Windows x86-64. CI compares all freshly generated checkpoints, including sequence lengths, and fails on any mismatch or missing result. Two instances in one process cannot reveal platform differences.
   * **Sensitivity Gate:** Changing any single hashed field changes the checksum, covering at least position, velocity, health, reload timer, and RNG state.
   * **Full-Length Gate (from Phase 3):** Rerun with the Phase 3 combat scenario for 10,000 ticks, in release builds only.
 
@@ -510,9 +509,9 @@ cargo test
 # 3. Check the determinism rules in simulation code
 cargo clippy --all-targets -- -D warnings
 
-# 4. Check the golden checksums on a second architecture (x86-64 via Rosetta on Apple Silicon)
+# 4. Export determinism checkpoints on a second architecture (x86-64 via Rosetta on Apple Silicon)
 rustup target add x86_64-apple-darwin
-cargo test --release --target x86_64-apple-darwin --test determinism_test
+DETERMINISM_OUTPUT_DIR=target/determinism-checksums cargo test --release --target x86_64-apple-darwin --test determinism_test
 
 # 5. Run simulation performance benchmarks
 cargo bench

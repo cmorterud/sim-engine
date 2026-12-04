@@ -5,7 +5,7 @@ use twox_hash::XxHash64;
 
 use super::blueprints::{BlueprintDb, Res, UnitClass};
 use super::air::{bomb_lands_on, BOMB_GRAVITY};
-use super::combat::{dome_entry, entry_hit, firing_solution_within, missile_velocity, probe_terrain, shot_is_clear, GRAVITY};
+use super::combat::{dome_entry, entry_hit, firing_solution_within, missile_velocity, probe_surface, probe_terrain, shot_is_clear, GRAVITY};
 use super::commands::SimCommand;
 use super::components::{BuildTask, AntiAir, Artillery, BombBay, Falling, Flight, Homing,
     Blueprinted, Builder, Combat, Construction, Factory, Footprint, Health, MoveClass, Order, OrderKind, OrderQueue, Patrol,
@@ -44,7 +44,17 @@ const TORPEDO_SPEED_UP_TICKS: i32 = 20;
 const CROWD_SETTLE_RADII: i32 = 30;
 /// The gap between formation spots, in halves of the largest unit's radius.
 const FORMATION_SPACING_RADII: i32 = 5;
+/// The gap between the spots aircraft land on together, in the largest one's radius: a radius
+/// clear between two of them, as models are about two radii long.
+const AIR_FORMATION_SPACING_RADII: i32 = 3;
 const SLOT_EXTRA_TICKS: i64 = 40;
+/// A rally point's grid is this many spots wide, and holds this many in all.
+const RALLY_COLUMNS: i32 = 5;
+const RALLY_SPOTS: i32 = RALLY_COLUMNS * 16;
+/// The gap between a rally grid's spots, in halves of the unit's radius: wider than a group
+/// order's, so that a unit walking to its spot passes those already standing without shoving
+/// them off theirs.
+const RALLY_SPACING_RADII: i32 = 6;
 /// How long a formation waits for members that have fallen behind, before going on without them.
 const FORMATION_PATIENCE_TICKS: u32 = 100;
 /// How often a moving unit looks whether the way straight to its goal is clear, in ticks: often
@@ -109,9 +119,6 @@ const GUN_LEAD_ERROR: i32 = 5;
 /// aircraft's own radius: an aircraft that turns on some ticks and not others is only roughly
 /// where a gun aiming along its turn expects.
 const GUN_BURST_REACH: i32 = 24;
-/// The longest a flak shell flies before it bursts, if it can never catch its aircraft.
-const FLAK_MAX_TICKS: u32 = 60;
-
 /// Settings for spawning a unit.
 #[derive(Copy, Clone, Debug)]
 pub struct UnitSpawn {
@@ -169,11 +176,16 @@ pub struct UnitView {
     pub aim: [i32; 2],
     /// Which way its first extra weapons point, as `aim` does: a battleship's other turrets.
     pub extra_aims: [[i32; 2]; 3],
+    /// How far each turning gun's barrels are raised, the main one's and then its extra
+    /// weapons', as the raw sine of their elevation. Zero for level, or for a gun that does not turn.
+    pub pitches: [i32; 4],
     /// A factory making something, or a builder at work, with the power to do it. For drawing.
     pub working: bool,
     /// What a factory is building, as a raw blueprint id, and how far along it is in
-    /// thousandths, so that it shows in the bay. Anyone who can see the factory sees it.
-    pub assembling: Option<(u16, u16)>,
+    /// thousandths, so that it shows in the bay, and which way it faces there, in quarter
+    /// turns from east toward north: 0 east, 1 north, 2 west, 3 south. Anyone who can see the
+    /// factory sees it.
+    pub assembling: Option<(u16, u16, u8)>,
     /// What a structure is upgrading into, as a raw blueprint id, and how far along it is in
     /// thousandths, so that it shows changing as it goes. A factory's upgrade is the head of its
     /// queue. Anyone who can see it sees it.
@@ -184,6 +196,9 @@ pub struct UnitView {
     /// Whether it belongs to an ally: a player of its team other than the team's first, the
     /// one a person plays. Theirs to command, not the person's, so it cannot be selected.
     pub ally: bool,
+    /// Whose it is, where the viewer knows: not for an enemy structure remembered out of sight.
+    /// The interface shows it in that player's color.
+    pub owner: Option<PlayerId>,
 }
 
 /// A factory's production state, for the build menu. Only for the viewer's team.
@@ -418,6 +433,17 @@ pub struct ProjectileView {
     pub splash: i32,
 }
 
+/// A projectile stopped at a shield's surface, for effects. Positions are raw Fp bits.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ShieldImpactView {
+    pub projectile: SimId,
+    pub team: Team,
+    pub dome_team: Team,
+    pub point: [i32; 3],
+    pub center: [i32; 3],
+    pub splash: i32,
+}
+
 /// A unit's blast as it is destroyed, where it was and how far it reaches, as raw `Fp` bits: for
 /// drawing an explosion as wide as the damage it does.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -513,6 +539,8 @@ pub struct SimSnapshot {
     pub projectiles: Vec<ProjectileView>,
     /// Projectiles gone since the last tick, at the point where they struck, or ran out.
     pub landed: Vec<ProjectileView>,
+    /// Direct contacts with a shield this tick, sorted by projectile ID.
+    pub shield_impacts: Vec<ShieldImpactView>,
     /// Blasts of units destroyed this tick that blow up as they go.
     pub blasts: Vec<BlastView>,
     pub wrecks: Vec<WreckView>,
@@ -528,6 +556,9 @@ pub struct SimSnapshot {
     /// How far open the doors of silos in `units` are, in thousandths, while a launch is under
     /// way, sorted by `SimId`. Drawing only (`SimWorld::silo_doors`).
     pub silo_doors: Vec<(SimId, u16)>,
+    /// How far out the arms of builders in `units` are, in thousandths, for those with them out
+    /// at all, sorted by `SimId`. Drawing only (`SimWorld::builder_arms`).
+    pub arms: Vec<(SimId, u16)>,
     /// How many units each of the viewer's transports carries, sorted by `SimId`. Everyone's,
     /// for a viewer who sees everything.
     pub cargo: Vec<(SimId, u32)>,
@@ -586,6 +617,8 @@ pub struct SimSnapshot {
     /// The viewer's finished factories with nothing to build and no factory to help, sorted by
     /// `SimId`.
     pub idle_factories: Vec<SimId>,
+    /// The viewer's mobile builders with nothing to do, the commander aside, sorted by `SimId`.
+    pub idle_engineers: Vec<SimId>,
     /// How many of the viewer's orders have been cancelled because they could not be reached.
     pub orders_cancelled: u32,
     /// The viewer's paused factories and sites, sorted by `SimId`.
@@ -635,23 +668,26 @@ struct Explosion {
 /// Mixed into the world's seed for the scatter streams, so that they do not repeat its numbers.
 const SCATTER_SEED: u64 = 0x5CA7_7E25_0FF5_E7ED;
 
-/// The highest veteran rank.
+/// The highest veteran rank. These veterancy rules are the design owner's, written down in
+/// `[constants.veterancy]` (data/balance_targets.toml, 2026-11-27; tests/constants_test.rs), with
+/// the mass a rank by tier a rule since 2026-11-29 (Pass 9, tests/inherited_rules_test.rs).
 pub const MAX_RANK: u8 = 5;
-/// Each rank adds this share of a unit's base health, as the inspiration's veterancy does: 10% a
-/// level.
-pub(super) const RANK_HEALTH_PERMILLE: i64 = 100;
-/// Reaching a rank heals this share of the unit's base health at once: the inspiration's default of
-/// 10%. The commander heals more at each level, as its blueprint sets.
-const PROMOTION_HEAL_PERMILLE: i64 = 100;
-const COMMANDER_PROMOTION_HEAL_PERMILLE: [i64; 5] = [100, 200, 300, 400, 500];
-/// The inspiration's mass a level, as a multiple of the unit's own cost, in thousandths, by tech
-/// level: a rank n unit has destroyed n times that. The commander has its own steps instead.
-const VET_MASS_PERMILLE_BY_TIER: [i64; 3] = [2_000, 1_500, 1_250];
-const VET_MASS_PERMILLE_SUPPORT: i64 = 2_000;
-const COMMANDER_VET_MASS: [i64; 5] = [1_000, 2_250, 4_000, 6_500, 10_000];
-/// The inspiration's regeneration a second for each rank, by tech row: T1, T2, T3 and commanders,
+/// Each rank adds this share of a unit's base health: 10% a level, the design owner's.
+pub const RANK_HEALTH_PERMILLE: i64 = 100;
+/// Reaching a rank heals this share of the unit's base health at once: 10%, the design owner's.
+/// The commander heals more at each level, a tenth a rank.
+pub const PROMOTION_HEAL_PERMILLE: i64 = 100;
+pub const COMMANDER_PROMOTION_HEAL_PERMILLE: [i64; 5] = [100, 200, 300, 400, 500];
+/// The mass a level, as a multiple of the unit's own cost, in thousandths, by tech level: a rank n
+/// unit has destroyed n times that. T1's twice its own mass is the anchor, and each tier takes one
+/// multiple more, through T3's 1.25 times (`[constants.veterancy]` mass_permille_t1 and
+/// mass_permille_tier_multiple). Field rigs take T1's. The commander has its own steps instead.
+pub const VET_MASS_PERMILLE_BY_TIER: [i64; 3] = [2_000, 1_581, 1_250];
+pub const VET_MASS_PERMILLE_SUPPORT: i64 = 2_000;
+pub const COMMANDER_VET_MASS: [i64; 5] = [1_000, 2_250, 4_000, 6_500, 10_000];
+/// Regeneration a second for each rank, the design owner's, by tech row: T1, T2, T3 and commanders,
 /// support commanders, experimentals. Ships, below experimental, take the row above their tier.
-const VET_REGEN_ROWS: [i64; 5] = [1, 3, 6, 9, 25];
+pub const VET_REGEN_ROWS: [i64; 5] = [1, 3, 6, 9, 25];
 
 /// The mass a unit must have destroyed to reach a rank, the inspiration's veterancy thresholds.
 pub fn vet_threshold(unit: &super::blueprints::Blueprint, rank: u8) -> Res {
@@ -983,6 +1019,8 @@ pub struct SimWorld {
     /// Projectiles that struck something, or ran out, this tick, where they did: for drawing
     /// them all the way to what they hit. Not part of the game state.
     landed: Vec<ProjectileView>,
+    /// Direct shield contacts for drawing, outside the simulation checksum.
+    shield_impacts: Vec<ShieldImpactView>,
     /// Units' blasts as they were destroyed this tick, for drawing. Not part of the game state.
     blasts: Vec<BlastView>,
     /// Commanders' death blasts this tick, where, as raw `Fp` bits: heard wherever the camera is,
@@ -1116,6 +1154,7 @@ impl SimWorld {
             dead_units: Vec::new(),
             dead_projectiles: Vec::new(),
             landed: Vec::new(),
+            shield_impacts: Vec::new(),
             blasts: Vec::new(),
             commander_blasts: Vec::new(),
             launched: Vec::new(),
@@ -1297,6 +1336,9 @@ impl SimWorld {
 
     pub fn step_commands(&mut self, commands: &[SimCommand]) {
         for command in commands {
+            // No order sends a unit off the map: a place past its edge is taken as the nearest
+            // point on it. Units can still be out there, aircraft after a pass, and come back.
+            let command = &self.onto_map(command);
             match command {
                 SimCommand::Move { units, goal } => {
                     self.clear_unit_plans(units);
@@ -1347,6 +1389,23 @@ impl SimWorld {
             }
         }
         self.step_order_queues();
+    }
+
+    /// The command with every place it names moved onto the map.
+    fn onto_map(&self, command: &SimCommand) -> SimCommand {
+        let on = |point: &Vec2Fp| self.terrain.onto_map(*point);
+        let mut command = command.clone();
+        match &mut command {
+            SimCommand::Move { goal, .. }
+            | SimCommand::AttackMove { goal, .. }
+            | SimCommand::QueueMove { goal, .. }
+            | SimCommand::FormationMove { goal, .. }
+            | SimCommand::MoveOrder { goal, .. } => *goal = on(goal),
+            SimCommand::AttackGround { point, .. } | SimCommand::Unload { point, .. } | SimCommand::Teleport { point, .. } | SimCommand::SetRally { point, .. } => *point = on(point),
+            SimCommand::Patrol { points, .. } => points.iter_mut().for_each(|point| *point = on(point)),
+            _ => {}
+        }
+        command
     }
 
     fn queue_move(&mut self, units: &[SimId], goal: Vec2Fp, attack: bool, formation: bool) {
@@ -1540,6 +1599,13 @@ impl SimWorld {
             if let Ok(mut combat) = self.ecs.get::<&mut Combat>(entity) {
                 combat.forced_target = None;
                 combat.ground_target = None;
+                combat.chasing = false;
+                combat.line_blocked = false;
+                combat.closing = None;
+                // An aircraft's old fire-control target must not survive a replacement order.
+                if self.ecs.get::<&Flight>(entity).is_ok() {
+                    combat.target = None;
+                }
             }
             if let Ok(mut factory) = self.ecs.get::<&mut super::components::Factory>(entity) {
                 factory.assisting = None;
@@ -1636,12 +1702,18 @@ impl SimWorld {
         };
         let armed = self.armed_against(units, target);
         self.clear_unit_plans(&armed);
-        for &id in &armed {
-            let (_, entity) = self.find_unit(id).expect("just checked");
-            let mut combat = self.ecs.get::<&mut Combat>(entity).expect("just checked");
-            (combat.forced_target, combat.chasing) = (Some(target), false);
+        self.assign_targeted_attack(&armed, target, position.xy(), false);
+    }
+
+    /// Fire control and the follow route must name the same enemy. An automatic
+    /// pursuit may give up a lost target; an explicit attack keeps its target.
+    fn assign_targeted_attack(&mut self, armed: &[SimId], target: SimId, position: Vec2Fp, chasing: bool) {
+        for &id in armed {
+            let (_, entity) = self.find_unit(id).expect("attackers are live units");
+            let mut combat = self.ecs.get::<&mut Combat>(entity).expect("attackers have weapons");
+            (combat.forced_target, combat.chasing) = (Some(target), chasing);
         }
-        self.assign_route(&armed, OrderKind::Attack, position.xy(), Some(target));
+        self.assign_route(armed, OrderKind::Attack, position, Some(target));
     }
 
     /// Armed units fire at a spot until told otherwise, and those that can walk go into range.
@@ -1678,6 +1750,11 @@ impl SimWorld {
                 self.flow_field.release(current.route);
             }
             *current = order;
+            if let Ok(mut flight) = self.ecs.get::<&mut Flight>(entity) {
+                if flight.move_landing.take().is_some() {
+                    flight.spot = None;
+                }
+            }
         }
     }
 
@@ -1727,6 +1804,8 @@ impl SimWorld {
         let mut members = Vec::with_capacity(units.len());
         let mut walkers = Vec::with_capacity(units.len());
         let mut largest_radius = 0;
+        let mut fliers = Vec::new();
+        let mut largest_flier = 0;
         // Whose units they are, whose share of the field builds their route draws on.
         let mut owner = 0;
         for &id in units {
@@ -1740,8 +1819,11 @@ impl SimWorld {
                     owner = stats.owner.index();
                 }
                 largest_radius = largest_radius.max(stats.radius.to_bits());
-                // Aircraft fly straight to the goal itself, and keep no formation.
-                if !stats.is_structure && stats.move_class != MoveClass::Air {
+                // Aircraft fly straight to their own spots, and keep no formation on the way.
+                if stats.move_class == MoveClass::Air {
+                    largest_flier = largest_flier.max(stats.radius.to_bits());
+                    fliers.push((id, self.ecs.get::<&Position>(entity).expect("units have positions").0.xy()));
+                } else if !stats.is_structure {
                     let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
                     let start = if from_planned_end { self.planned_end(entity, here) } else { here };
                     walkers.push((id, start, stats.max_speed));
@@ -1779,6 +1861,16 @@ impl SimWorld {
                 slots.push((id, slot, (crossing + SLOT_EXTRA_TICKS).min(i64::from(u32::MAX)) as u32));
             }
         }
+        // Aircraft moved to a place together land in a grid there, of their own, each on its own
+        // spot (the design owner, 2026-11-27). They fly to it straight from wherever they are,
+        // so that they cross paths only as their ways there happen to. An attack-move sweeps to
+        // its goal, and each lands on the nearest free spot after.
+        if follow.is_none() && kind == OrderKind::Move && fliers.len() >= 2 {
+            let formation = plan_formation(&fliers, goal, Fp::from_bits(largest_flier.saturating_mul(AIR_FORMATION_SPACING_RADII)));
+            for (&(id, _), &slot) in fliers.iter().zip(&formation.slots) {
+                slots.push((id, slot, 0));
+            }
+        }
         let route = self.flow_field.create_route_for(class, &self.terrain, self.current_tick, goal, members.len() as u32, arrive_radius, follow, owner).or_else(|| {
             // Aircraft alone fly straight to the goal, so they go even where no land unit could
             // route to it, over a sea with no land at all (2026-11-24: they once ignored orders
@@ -1809,9 +1901,87 @@ impl SimWorld {
                         let passable = |point: Vec2Fp| self.terrain.passable_for(stats.move_class, point);
                         straight_way_is_clear(&passable, position.0.xy(), route_goal, stats.radius)
                     });
-                (id, Order { kind, route, slot, slot_ticks, direct })
+                (id, Order { kind, route, slot, slot_ticks, settles: false, direct })
             })
             .collect()
+    }
+
+    /// Sends a unit just out of its factory to the rally point, to a spot of its own in a neat
+    /// grid there: the first free spot, in a fixed order, that no unit already stands on or is
+    /// walking to. Without one, each unit made for the same point would try to stand on it,
+    /// and they would push into each other until the crowd settled them in a blob.
+    ///
+    /// The grid faces the way out of the factory. Its front row is centered on the rally point
+    /// and filled from the middle out, and each row after it lies a spacing further back toward
+    /// the factory, so that units walking to a later row do not cross an earlier one.
+    fn send_to_rally(&mut self, id: SimId, entity: hecs::Entity, exit: Vec2Fp, rally: Vec2Fp) {
+        let (here, radius, speed, class, owner) = {
+            let stats = self.ecs.get::<&UnitStats>(entity).expect("units have stats");
+            let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
+            (here, stats.radius, stats.max_speed, stats.move_class, stats.owner)
+        };
+        let Some(slot) = self.free_rally_spot(id, exit, rally, radius, class, owner) else {
+            self.assign_route(&[id], OrderKind::Move, rally, None);
+            return;
+        };
+        // It leaves the shared route for its own spot once it is as close to the rally point as
+        // the spot is, with room to spare, as a member of a group order does.
+        let spacing = Fp::from_bits(radius.to_bits() * RALLY_SPACING_RADII / 2);
+        let arrive_radius = sqrt_wide(rally.distance_squared(&slot)) + spacing * 4;
+        let route = self.flow_field.create_route_for(class, &self.terrain, self.current_tick, rally, 1, arrive_radius, None, owner.index());
+        let Some(route) = route else {
+            return;
+        };
+        // Its time runs from the start, not from when it reaches the rally point: a unit that
+        // cannot get there, such as one hemmed in by structures built round its factory's door,
+        // stops once it is up, rather than stand pushing for the rest of the match.
+        let trip = sqrt_wide(here.distance_squared(&slot)) + arrive_radius;
+        let crossing = i64::from(trip.to_bits()) * 4 / i64::from(speed.to_bits().max(1));
+        let slot_ticks = (crossing + SLOT_EXTRA_TICKS).min(i64::from(u32::MAX)) as u32;
+        let passable = |point: Vec2Fp| self.terrain.passable_for(class, point);
+        let direct = straight_way_is_clear(&passable, here, self.flow_field.goal(route).unwrap_or(rally), radius);
+        self.set_order(id, Order { kind: OrderKind::Move, route, slot: Some(slot), slot_ticks, settles: true, direct });
+    }
+
+    /// The first spot of a rally grid (see `send_to_rally`) that is open ground, with no unit
+    /// on it and none of the owner's units on its way to it.
+    fn free_rally_spot(&self, me: SimId, exit: Vec2Fp, rally: Vec2Fp, radius: Fp, class: MoveClass, owner: PlayerId) -> Option<Vec2Fp> {
+        let away = (rally - exit).normalized();
+        let forward = if away == Vec2Fp::ZERO { Vec2Fp::new(Fp::ZERO, Fp::ONE) } else { away };
+        let right = Vec2Fp::new(forward.y, -forward.x);
+        let spacing = Fp::from_bits(radius.to_bits() * RALLY_SPACING_RADII / 2);
+        let spot = |index: i32| {
+            let (row, column) = (index / RALLY_COLUMNS, index % RALLY_COLUMNS);
+            // The middle, then one to the right, one to the left, two to the right, and so on.
+            let side = if column % 2 == 1 { (column + 1) / 2 } else { -(column / 2) };
+            rally + right.scaled(spacing * side) - forward.scaled(spacing * row)
+        };
+        let furthest = sqrt_wide(rally.distance_squared(&spot(RALLY_SPOTS - 1))) + spacing * 2;
+        // Who stands, or is headed, near the grid, and how much room each needs.
+        let mut taken: Vec<(Vec2Fp, Fp)> = Vec::new();
+        for &(other, entity) in &self.units {
+            let (Ok(stats), Ok(position), Ok(order)) = (self.ecs.get::<&UnitStats>(entity), self.ecs.get::<&Position>(entity), self.ecs.get::<&Order>(entity)) else {
+                continue;
+            };
+            if other == me || stats.is_structure || stats.move_class == MoveClass::Air {
+                continue;
+            }
+            let room = radius + stats.radius;
+            if let Some(slot) = order.slot.filter(|_| stats.owner == owner) {
+                if within(rally, slot, furthest) {
+                    taken.push((slot, room));
+                }
+            }
+            let at = position.0.xy();
+            if order.kind == OrderKind::Idle && within(rally, at, furthest) {
+                taken.push((at, room));
+            }
+        }
+        (0..RALLY_SPOTS).map(spot).find(|&point| {
+            self.terrain.in_bounds(point)
+                && self.terrain.passable_for(class, point)
+                && taken.iter().all(|&(other, room)| !within(point, other, room))
+        })
     }
 
     /// The point itself if units of this class can be there and it is on the map, or else the
@@ -1954,6 +2124,7 @@ impl SimWorld {
         let surfaced = &self.surfaced;
         let mut unreachable = Vec::new();
         let mut chases = Vec::new();
+        let patrols = &self.patrols;
         // Units that have driven out of their factory, with where they were sent.
         let mut left_factory = Vec::new();
         let mut query = self.ecs.query_mut::<(&mut Position, &mut Velocity, &UnitStats, &mut Order, &Combat, Option<&mut Turning>, Option<&Builder>, Option<&LeavingFactory>, Option<&super::components::ExtraWeapons>)>();
@@ -2020,10 +2191,12 @@ impl SimWorld {
 
             // On an attack-move, a target that has left range is chased. While it is near and the
             // way to it open, the unit walks straight at it; otherwise it is given an attack order
-            // on it, which finds a way.
+            // on it, which finds a way. A builder's walks are among its tasks, so only one on
+            // patrol with nothing in hand chases.
+            let free_builder = builder.is_none_or(|builder| builder.tasks.is_empty() && patrols.binary_search_by_key(&id, |patrol| patrol.0).is_ok());
             let chasing_toward = combat
                 .target
-                .filter(|_| order.kind == OrderKind::AttackMove && builder.is_none())
+                .filter(|_| order.kind == OrderKind::AttackMove && free_builder)
                 .and_then(|target| {
                     let entry = grid.entry(units.binary_search_by_key(&target, |unit| unit.0).ok()?);
                     Some((target, Vec2Fp::new(Fp::from_bits(entry.x), Fp::from_bits(entry.y)), Fp::from_bits(entry.radius)))
@@ -2103,19 +2276,38 @@ impl SimWorld {
                 // So does an attack, once any weapon is firing at what it was told to attack: a
                 // submarine's deck gun at something on land its torpedoes cannot reach.
                 let extra_engaged = combat.forced_target.is_some() && extras.is_some_and(|extras| extras.0.iter().any(|weapon| weapon.target == combat.forced_target));
-                let may_walk = (order.kind == OrderKind::Move || (combat.target.is_none() && !extra_engaged) || combat.line_blocked) && !shelling_ground;
+                // What it fires at on the way to what it was told to attack, or to the spot it
+                // was told to shell, does not stop it.
+                let stops_for = combat.target.filter(|&target| combat.ground_target.is_none() && combat.forced_target.is_none_or(|forced| forced == target));
+                let may_walk = (order.kind == OrderKind::Move || (stops_for.is_none() && !extra_engaged) || combat.line_blocked) && !shelling_ground;
+                if let (Some(_), true, false) = (order.slot, order.settles, arrived) {
+                    // On its way to a rally point, its time runs all the way (`send_to_rally`).
+                    if order.slot_ticks == 0 {
+                        flow.release(order.route);
+                        *order = Order::IDLE;
+                    } else {
+                        order.slot_ticks -= 1;
+                    }
+                }
                 if let Some(slot) = order.slot {
                     // Close enough to the group's goal to leave the route and walk to its own spot.
                     if arrived {
                         let close_enough = stats.radius / 2;
                         if order.slot_ticks == 0 || here.distance_squared(&slot) <= wide_mul(close_enough, close_enough) {
+                            // One sent to a rally point stops on its spot, rather than coast
+                            // on past it as its velocity eases off.
+                            if order.settles {
+                                velocity.0 = Vec3Fp::ZERO;
+                            }
                             flow.release(order.route);
                             *order = Order::IDLE;
                         } else if may_walk {
                             order.slot_ticks -= 1;
                             let direction = (slot - here).normalized();
                             let remaining = sqrt_wide(here.distance_squared(&slot));
-                            let speed = stats.max_speed.min(remaining);
+                            // One sent to a rally point brakes as it nears, so that its velocity,
+                            // which eases toward this, cannot carry it past its spot to circle back.
+                            let speed = stats.max_speed.min(if order.settles { remaining / 2 } else { remaining });
                             desired = direction.scaled(speed);
                         }
                     } else if may_walk {
@@ -2222,9 +2414,18 @@ impl SimWorld {
                 let distance = (distance_squared as u64).isqrt() as i64;
                 let overlap = contact - distance;
                 if distance == 0 {
-                    // Exactly overlapping units push apart along a direction from their ids.
+                    // Exactly overlapping units push apart along the line from the map's center
+                    // to where they are, which turns with the map, so that mirror images part in
+                    // mirror image; at the center itself, along a direction from their ids. It was
+                    // the ids everywhere until a transport came to rest exactly on its drop point
+                    // and set its first rider down on its own spot (2026-11-27), and the ids of
+                    // the two sides' pairs pushed them different ways.
+                    let from_center = |at: i32| (2 * i64::from(at) - (i64::from(max_coordinate) + 1)).signum();
                     let pair = (me.id.0.min(other.id.0) ^ me.id.0.max(other.id.0)) as usize % 8;
-                    let (nx, ny) = [(1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (1, 2), (2, -1), (1, -2)][pair];
+                    let (nx, ny) = match (from_center(me.x), from_center(me.y)) {
+                        (0, 0) => [(1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (1, 2), (2, -1), (1, -2)][pair],
+                        away => away,
+                    };
                     let sign = if me.id > other.id { 1 } else { -1 };
                     push_x += sign * nx * overlap / 2;
                     push_y += sign * ny * overlap / 2;
@@ -2285,10 +2486,10 @@ impl SimWorld {
         }
         // Out of the factory: to the rally point, unless given an order on the way out.
         for (id, entity, rally) in left_factory {
-            let _ = self.ecs.remove_one::<LeavingFactory>(entity);
+            let exit = self.ecs.remove_one::<LeavingFactory>(entity).map_or(Vec2Fp::ZERO, |leaving| leaving.exit);
             let idle = self.ecs.get::<&Order>(entity).is_ok_and(|order| order.kind == OrderKind::Idle);
             if let (Some(point), true) = (rally, idle) {
-                self.assign_route(&[id], OrderKind::Move, point, None);
+                self.send_to_rally(id, entity, exit, point);
             }
         }
         self.step_aircraft();
@@ -2296,7 +2497,8 @@ impl SimWorld {
         self.cancel_unreachable(unreachable);
     }
 
-    /// Sends units on an attack-move after targets too far, or too hard, to walk straight at: each
+    /// Sends units on an attack-move after targets too far, or too hard, to walk straight at, and
+    /// units on patrol after what only another of their weapons has in range: each
     /// is given an attack order on its target, and its move waits at the front of its queue, still holding
     /// its route, until the target is destroyed. Units after the same target share a route.
     /// `chases` lists (target, unit) pairs.
@@ -2319,6 +2521,20 @@ impl SimWorld {
                 }
                 let mut combat = self.ecs.get::<&mut Combat>(entity).expect("it has a weapon");
                 (combat.forced_target, combat.chasing) = (Some(target), true);
+            }
+        }
+    }
+
+    /// Gives idle aircraft a real attack order on an enemy they just found in reach.
+    /// Replacing that order cancels the pursuit; fire-control targets alone cannot steer idle aircraft.
+    /// `scrambles` lists (target, aircraft) pairs.
+    fn start_scrambles(&mut self, mut scrambles: Vec<(SimId, SimId)>) {
+        scrambles.sort_unstable();
+        for group in scrambles.chunk_by(|first, second| first.0 == second.0) {
+            let target = group[0].0;
+            if let Some(position) = self.unit_position(target) {
+                let units: Vec<SimId> = group.iter().map(|&(_, unit)| unit).collect();
+                self.assign_targeted_attack(&units, target, position.xy(), true);
             }
         }
     }
@@ -2593,6 +2809,35 @@ impl SimWorld {
         let mut finished_attacks: Vec<SimId> = Vec::new();
         let mut finished_discharges: Vec<SimId> = Vec::new();
         let mut fired_nukes: Vec<SimId> = Vec::new();
+        // Idle aircraft starting an attack on an enemy within reach: (target, aircraft).
+        let mut scrambles: Vec<(SimId, SimId)> = Vec::new();
+        // Units on patrol going after what only one of their other weapons has in range:
+        // (target, unit).
+        let mut patrol_chases: Vec<(SimId, SimId)> = Vec::new();
+        let patrols = &self.patrols;
+        let order_queues = &self.order_queues;
+        // How each unit is moving and turning, for the guns that lead it, read before the units'
+        // weapons are borrowed: as the shots will read them when they are fired.
+        let courses: Vec<(Vec3Fp, Vec2Fp)> = units
+            .iter()
+            .map(|&(_, entity)| {
+                let velocity = self.ecs.get::<&Velocity>(entity).map_or(Vec3Fp::ZERO, |velocity| velocity.0);
+                let turn = self.ecs.get::<&Flight>(entity).map_or(Vec2Fp::new(Fp::ONE, Fp::ZERO), |flight| flight.turn);
+                (velocity, turn)
+            })
+            .collect();
+        // The velocity a shot leaves its gun with, before any scatter, as it will be fired: a gun
+        // on a turret points along it before it fires. A shot that steers itself, or a missile,
+        // points straight at its target. `lead` is the unit it aims ahead of.
+        let surface = |at: Vec2Fp| terrain.height_at(at).max(terrain.water_level());
+        let launch = |from: Vec3Fp, to: Vec3Fp, speed: Fp, lead: Option<&super::spatial::GridEntry>, fused: bool, lobbed: bool| {
+            let (velocity, turn) = lead.map_or((None, Vec2Fp::new(Fp::ONE, Fp::ZERO)), |entry| {
+                let (velocity, turn) = courses[entry.index as usize];
+                (Some(velocity), turn)
+            });
+            let aim = super::combat::lead_aim(from, to, speed, fused, velocity, turn, surface);
+            super::combat::launch_velocity(from, aim.to, speed, aim.flak_ticks, aim.least_ticks, lobbed)
+        };
         let mut query = self.ecs.query_mut::<(
             &UnitStats,
             &mut Combat,
@@ -2717,106 +2962,196 @@ impl SimWorld {
             });
             // A tractor beam holds one unit at a time.
             let loaded = launcher.as_ref().is_none_or(|launcher| launcher.automatic || launcher.stock > 0) && tractor.is_none_or(|beam| beam.holding.is_none());
+            // An aircraft fires nothing on the ground: not until it has taken off and climbed to
+            // the height it flies at, and nothing once it comes down to land, whatever its weapon
+            // (the design owner, 2026-11-27). Half its height out of fuel.
+            let aloft = flight.is_none_or(|flight| flight.altitude >= flight.cruising_height());
+            // A fighter, whose anti-air is fixed to its nose: the reach of that gun.
+            let fighter_reach = flight.and_then(|_| {
+                let main = (nose_gun.is_some() && hits_air).then_some(combat.range);
+                main.or_else(|| extras.as_deref().and_then(|extras| extras.0.iter().find(|weapon| weapon.arc.is_some() && weapon.hits_air).map(|weapon| weapon.range)))
+            });
 
-            // A ground attack takes over the gun, so the unit looks for nothing else.
+            // A unit follows its orders, but no weapon of it holds fire while it has something it
+            // could hit (the design owner, 2026-11-28): a ground attack's spot, or the target of
+            // an attack, is what the main weapon fires at while it is within reach; while it is
+            // not, the weapon fires at what else it can reach, and the order still decides where
+            // the unit goes.
             let ground = combat.ground_target;
+            let patrolling = patrols.binary_search_by_key(&id, |patrol| patrol.0).is_ok();
             if ground.is_none() && combat.forced_target.is_none() {
                 (combat.line_blocked, combat.closing) = (false, None);
             }
-            if ground.is_some() {
-                combat.target = None;
+            if combat.blocked.is_some_and(|(_, until)| tick >= until) {
+                combat.blocked = None;
+            }
+            let blocked = combat.blocked.map(|(target, _)| target);
+            // Whether it may pick a target of its own, and whether one it keeps may be swapped for
+            // one within reach.
+            let mut may_pick = true;
+            let mut swap_kept = false;
+            if let Some(spot) = ground {
+                let distance = squared_distance(spot.x.to_bits(), spot.y.to_bits());
+                let spot_in_reach = bomb_bay.is_some() || !hits_ground || (distance <= range * range && far_enough(distance));
+                if spot_in_reach {
+                    (combat.target, may_pick) = (None, false);
+                } else if !combat.target.and_then(locate).is_some_and(can_engage) {
+                    combat.target = None;
+                }
             } else if let Some(forced) = combat.forced_target {
-                match locate(forced) {
-                    Some(entry) => {
-                        combat.target = can_engage(entry).then_some(forced);
-                        if combat.target.is_none() {
-                            (combat.line_blocked, combat.closing) = (false, None);
-                        }
+                // A fighter that went after an aircraft by itself gives up once its team loses
+                // sight of it, and goes back to what it was doing. So does a unit on patrol that
+                // went after an intruder: it goes back to its patrol.
+                let scrambled = combat.chasing && (flight.is_some() || patrolling);
+                match locate(forced).filter(|entry| {
+                    // An automatic bombing run may pass outside sight before turning back.
+                    let bombing_run = !patrolling && !entry.is_air && (bomb_bay.is_some() || (torpedo && flight.is_some()));
+                    !scrambled || (!hidden(entry.id) && (bombing_run || sensed(entry)))
+                }) {
+                    Some(entry) if can_engage(entry) => {
+                        (combat.target, may_pick) = (Some(forced), false);
+                    }
+                    Some(_) => {
+                        (combat.line_blocked, combat.closing) = (false, None);
+                        let other = combat.target.filter(|&target| target != forced);
+                        combat.target = other.filter(|&target| locate(target).is_some_and(can_engage) && blocked != Some(target));
                     }
                     None => {
                         (combat.forced_target, combat.chasing) = (None, false);
-                        combat.target = None;
+                        (combat.target, may_pick) = (None, false);
                         finished_attacks.push(id);
                     }
                 }
             } else {
-                if combat.blocked.is_some_and(|(_, until)| tick >= until) {
-                    combat.blocked = None;
-                }
-                let blocked = combat.blocked.map(|(target, _)| target);
                 // Drop a target that has died, moved out of range, or gone out of sight. On an
                 // attack-move, a unit keeps its target until it dies, out of range or sight, as if
-                // told to attack it, and goes after it. So does a bomber on any order: each pass
-                // carries it past, out of range and out of its own sight, and dropping the target
-                // then sent the next bomb at whatever was nearest. Only a cloak, or a change that
-                // puts the target beyond its weapon, breaks it off.
+                // told to attack it, and goes after it, unless there is another within reach
+                // to fire at. A bomber on an attack-move keeps its target between passes, too.
+                // On a plain move or while idle, a fire-control target must be in reach; an idle
+                // aircraft that wants to pursue one gets a real attack order below.
                 // Movement does the chasing. Builders are left out, since their walks are among
-                // their tasks.
-                let sticky = bomb_bay.is_some() || (order.kind == OrderKind::AttackMove && builder.is_none());
+                // their tasks, except one on patrol with nothing in hand. On patrol, a unit gives
+                // up a target its team has lost sight of, and goes back to its patrol.
+                let free_builder = builder.is_none_or(|builder| builder.tasks.is_empty() && patrolling);
+                let runs = bomb_bay.is_some() || (torpedo && flight.is_some());
+                let sticky = order.kind == OrderKind::AttackMove && free_builder;
                 if let Some(target) = combat.target {
                     // Not one too close for artillery, which could neither fire nor chase it.
-                    let keep = locate(target).is_some_and(|entry| {
-                        can_engage(entry) || (sticky && can_hit(entry) && !hidden(entry.id) && far_enough(squared_distance(entry.x, entry.y)))
-                    });
+                    let in_reach = locate(target).is_some_and(can_engage);
+                    let keep = in_reach
+                        || locate(target).is_some_and(|entry| {
+                            sticky && can_hit(entry) && !hidden(entry.id) && far_enough(squared_distance(entry.x, entry.y)) && (!patrolling || sensed(entry))
+                        });
                     // Nor one it cannot fire at now: a commander walking the seabed on an
                     // attack-move stopped for a target it could never shoot, and stood there
                     // under the water for the rest of the match.
                     if !keep || !can_fire {
                         combat.target = None;
                     }
+                    swap_kept = !in_reach && !runs;
                 }
+            }
 
-                // Searches are spread across ticks. Rings grow outward, so units at the
-                // front of a battle stop early with the nearest enemy. Mobile units come first.
-                if combat.target.is_none() && picks_targets && can_fire && stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL) {
-                    // A missile flies to where its target was, so a launcher picking its own looks over
-                    // its whole reach at once, for structures first, then what has stopped, and only
-                    // then what is moving, which it would miss.
-                    let mut ring = if missile.is_some() { range } else { (8i64 << FP_FRAC_BITS).max(range / 8) };
-                    loop {
-                        let radius = ring.min(range);
-                        let mut best: Option<(u8, i64, SimId)> = None;
-                        let mut consider = |other: &super::spatial::GridEntry| {
-                            let distance = reach_distance(other);
-                            let reach = radius + i64::from(other.radius);
-                            let visible = sensed(other) && !hidden(other.id);
-                            if distance <= reach * reach && far_enough(distance) && visible && blocked != Some(other.id) && can_hit(other) {
-                                let rank = if missile.is_none() {
-                                    u8::from(other.is_structure)
-                                } else if other.is_structure {
-                                    0
-                                } else {
-                                    let (vx, vy) = (i64::from(other.velocity[0]), i64::from(other.velocity[1]));
-                                    1 + u8::from(vx * vx + vy * vy > MISSILE_STILL_SPEED_RAW * MISSILE_STILL_SPEED_RAW)
-                                };
-                                let candidate = (rank, distance, other.id);
-                                if best.is_none_or(|current| candidate < current) {
-                                    best = Some(candidate);
-                                }
+            // Searches are spread across ticks. Rings grow outward, so units at the
+            // front of a battle stop early with the nearest enemy. Mobile units come first.
+            if (combat.target.is_none() || swap_kept) && may_pick && picks_targets && can_fire && stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL) {
+                // A missile flies to where its target was, so a launcher picking its own looks over
+                // its whole reach at once, for structures first, then what has stopped, and only
+                // then what is moving, which it would miss.
+                let mut ring = if missile.is_some() { range } else { (8i64 << FP_FRAC_BITS).max(range / 8) };
+                loop {
+                    let radius = ring.min(range);
+                    let mut best: Option<(u8, i64, SimId)> = None;
+                    let mut consider = |other: &super::spatial::GridEntry| {
+                        let distance = reach_distance(other);
+                        let reach = radius + i64::from(other.radius);
+                        let visible = sensed(other) && !hidden(other.id);
+                        if distance <= reach * reach && far_enough(distance) && visible && blocked != Some(other.id) && can_hit(other) {
+                            let rank = if missile.is_none() {
+                                u8::from(other.is_structure)
+                            } else if other.is_structure {
+                                0
+                            } else {
+                                let (vx, vy) = (i64::from(other.velocity[0]), i64::from(other.velocity[1]));
+                                1 + u8::from(vx * vx + vy * vy > MISSILE_STILL_SPEED_RAW * MISSILE_STILL_SPEED_RAW)
+                            };
+                            let candidate = (rank, distance, other.id);
+                            if best.is_none_or(|current| candidate < current) {
+                                best = Some(candidate);
                             }
-                        };
-                        let enemy = Some(stats.team.enemy());
-                        if hits_air {
-                            grid.for_each_candidate(enemy, Layer::Air, me.x, me.y, radius as i32 + max_mobile, &mut consider);
                         }
-                        if hits_ground || torpedo {
-                            grid.for_each_candidate(enemy, Layer::Mobile, me.x, me.y, radius as i32 + max_mobile, &mut consider);
-                        }
-                        if hits_ground && max_structure > 0 {
-                            grid.for_each_candidate(enemy, Layer::Structure, me.x, me.y, radius as i32 + max_structure, &mut consider);
-                        }
-                        if torpedo {
-                            grid.for_each_candidate(enemy, Layer::Sub, me.x, me.y, radius as i32 + max_mobile, &mut consider);
-                        }
-                        if let Some((_, _, found)) = best {
-                            combat.target = Some(found);
-                            break;
-                        }
-                        if radius >= range {
-                            break;
-                        }
-                        ring *= 2;
+                    };
+                    let enemy = Some(stats.team.enemy());
+                    if hits_air {
+                        grid.for_each_candidate(enemy, Layer::Air, me.x, me.y, radius as i32 + max_mobile, &mut consider);
                     }
+                    if hits_ground || torpedo {
+                        grid.for_each_candidate(enemy, Layer::Mobile, me.x, me.y, radius as i32 + max_mobile, &mut consider);
+                    }
+                    if hits_ground && max_structure > 0 {
+                        grid.for_each_candidate(enemy, Layer::Structure, me.x, me.y, radius as i32 + max_structure, &mut consider);
+                    }
+                    if torpedo {
+                        grid.for_each_candidate(enemy, Layer::Sub, me.x, me.y, radius as i32 + max_mobile, &mut consider);
+                    }
+                    if let Some((_, _, found)) = best {
+                        combat.target = Some(found);
+                        break;
+                    }
+                    if radius >= range {
+                        break;
+                    }
+                    ring *= 2;
+                }
+            }
+
+            // On patrol, an enemy within reach of any of its weapons is fought and chased, not only
+            // one its main weapon can hit: a fighter-bomber goes after an interceptor in its gun's
+            // reach, wherever it is from its nose, as if told to attack it (the design owner,
+            // 2026-11-28). Its main weapon's own targets come first, and its attack-move chases
+            // those. Its other weapons look below.
+            let mut free_to_chase = patrolling
+                && order.kind == OrderKind::AttackMove
+                && combat.target.is_none()
+                && combat.forced_target.is_none()
+                && ground.is_none()
+                && discharge_order.is_none()
+                && builder.is_none_or(|builder| builder.tasks.is_empty())
+                && flight.is_none_or(|flight| flight.refit.is_none())
+                && stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL);
+
+            // An idle fighter, landed or circling, takes off after an enemy aircraft that comes
+            // within its gun's reach across the ground, as if told to attack it (the design
+            // owner, 2026-11-27).
+            let idle_aircraft = order.kind == OrderKind::Idle
+                && combat.forced_target.is_none()
+                && ground.is_none()
+                && !patrolling
+                && order_queues.binary_search_by_key(&id, |queue| queue.0).is_err()
+                && flight.is_some_and(|flight| flight.refit.is_none());
+            let mut scramble = None;
+            if let Some(reach) = fighter_reach.filter(|_| idle_aircraft && stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL)) {
+                let reach = i64::from(reach.to_bits());
+                let mut best: Option<(i64, SimId)> = None;
+                let mut consider = |other: &super::spatial::GridEntry| {
+                    let distance = squared_distance(other.x, other.y);
+                    let within = reach + i64::from(other.radius);
+                    if other.is_air && distance <= within * within && sensed(other) && !hidden(other.id) {
+                        let candidate = (distance, other.id);
+                        if best.is_none_or(|current| candidate < current) {
+                            best = Some(candidate);
+                        }
+                    }
+                };
+                grid.for_each_candidate(Some(stats.team.enemy()), Layer::Air, me.x, me.y, reach as i32 + max_mobile, &mut consider);
+                scramble = best.map(|(_, found)| found);
+            }
+            // Other armed aircraft also take off after enemies in reach of their main weapon.
+            // The fighter's anti-air search takes precedence, as before.
+            if idle_aircraft {
+                let target = scramble.or_else(|| combat.target.filter(|&target| locate(target).is_some_and(can_engage)));
+                if let Some(target) = target {
+                    scrambles.push((target, id));
                 }
             }
 
@@ -2853,12 +3188,28 @@ impl SimWorld {
                     })
                 }),
                 Some(turret) => {
-                    let toward = |(x, y): (i32, i32)| {
-                        let away = Vec2Fp::new(Fp::from_bits(x - gun.0), Fp::from_bits(y - gun.1));
-                        (away != Vec2Fp::ZERO).then(|| away.normalized())
+                    // It lays its barrels along the shot it would fire: at where its target will
+                    // be, on the arc the shell will fly, as `PendingShot` resolves it.
+                    let raw = |x: i32, y: i32, z: i32| Vec3Fp::new(Fp::from_bits(x), Fp::from_bits(y), Fp::from_bits(z));
+                    let from = raw(gun.0, gun.1, launch_height(muzzle, torpedo));
+                    let lobbed = (artillery.is_some() || high_arc.is_some()) && missile.is_none();
+                    let laid = match (ground, aim_at.and_then(locate)) {
+                        (Some(spot), _) => Some(launch(from, Vec3Fp::new(spot.x, spot.y, terrain.height_at(spot) - GROUND_AIM_DEPTH), combat.projectile_speed, None, false, lobbed)),
+                        (None, Some(entry)) => {
+                            let to = raw(entry.x, entry.y, entry.z);
+                            let discharging = discharge_target == Some(entry.id);
+                            let fused = !discharging && entry.is_air && !guided && !torpedo;
+                            let homing = !discharging && ((entry.is_air && !fused) || torpedo);
+                            Some(if missile.is_some() || homing {
+                                to - from
+                            } else {
+                                launch(from, to, combat.projectile_speed, Some(entry), fused, lobbed && !discharging)
+                            })
+                        }
+                        (None, None) => None,
                     };
-                    match aim_point {
-                        Some(point) => toward(point).is_none_or(|toward| turret.aim(toward)),
+                    match laid.filter(|_| aim_point.is_some()) {
+                        Some(velocity) => turret.lay(velocity),
                         None => {
                             if let Some(front) = front {
                                 turret.stand_down(front);
@@ -2874,7 +3225,7 @@ impl SimWorld {
             // A gun fixed to the nose never lets a shot go by: ready, with its own target outside
             // its arc or none at all, it fires at the nearest it can hit inside the arc, and keeps
             // steering for its own (the design owner, 2026-11-26).
-            let snap = nose_gun.zip(front).filter(|_| !aimed && !turreted && ground.is_none() && discharge_target.is_none() && can_fire && combat.ticks_until_ready == 0).and_then(|(arc, front)| {
+            let snap = nose_gun.zip(front).filter(|_| aloft && !aimed && !turreted && ground.is_none() && discharge_target.is_none() && can_fire && combat.ticks_until_ready == 0).and_then(|(arc, front)| {
                 let mut best: Option<(i64, SimId)> = None;
                 let mut consider = |other: &super::spatial::GridEntry| {
                     let away = Vec2Fp::new(Fp::from_bits(other.x - gun.0), Fp::from_bits(other.y - gun.1));
@@ -2904,7 +3255,7 @@ impl SimWorld {
             });
             let aimed = aimed || snap.is_some();
             // Discharge fires in range, once aimed and reloaded, if the team has the energy stored.
-            if let (Some(target), Some(weapon), true) = (discharge_target, discharge.as_mut(), can_fire) {
+            if let (Some(target), Some(weapon), true) = (discharge_target, discharge.as_mut(), can_fire && aloft) {
                 let economy = &mut economies[stats.owner.index()];
                 if let Some(entry) = locate(target).filter(|entry| can_engage(entry)) {
                     // By the inspiration's rule, nothing is spent until the shell lands.
@@ -2945,10 +3296,12 @@ impl SimWorld {
             });
             // It bombs only from the height it is flying at, half its elevation out of fuel, not
             // while taking off or landing.
-            let at_height = flight.is_none_or(|flight| flight.altitude >= flight.cruising_height());
+            let at_height = aloft;
             let raw = |x: i32, y: i32, z: i32| Vec3Fp::new(Fp::from_bits(x), Fp::from_bits(y), Fp::from_bits(z));
-            // A bomber lets go only when its bomb would land on the target.
+            // A bomber lets go only when its bomb would land on the target. It falls to the
+            // ground, or over the sea to the water's surface, where it bursts.
             let splash = combat.projectile_splash;
+            let surface = |at: Vec2Fp| terrain.height_at(at).max(terrain.water_level());
             let bomb_on = |to: Vec3Fp, radius: i32, velocity: [i32; 2]| {
                 let reach = (splash + Fp::from_bits(radius)) / 2;
                 at_height && turning.is_some_and(|turning| bomb_lands_on(raw(me.x, me.y, muzzle), turning.facing, speed, to, velocity, reach))
@@ -2966,7 +3319,7 @@ impl SimWorld {
                 _ => combat.reload_ticks,
             };
             let spread = artillery.map_or_else(|| scatter.map_or(Fp::ZERO, |scatter| scatter.0), |artillery| artillery.spread);
-            if combat.ticks_until_ready == 0 && aimed && gun_free && loaded && charged && can_fire && set_up {
+            if combat.ticks_until_ready == 0 && aimed && gun_free && loaded && charged && can_fire && set_up && aloft {
                 if let Some(target) = snap.or(combat.target) {
                     let entry = locate(target).expect("target was just validated or found");
                     let (from, to) = (raw(gun.0, gun.1, launch_height(muzzle, torpedo)), raw(entry.x, entry.y, entry.z));
@@ -2986,9 +3339,9 @@ impl SimWorld {
                             combat.closing = None;
                         }
                     }
-                    if bomb.is_some() && !bomb_on(Vec3Fp::new(to.x, to.y, terrain.height_at(to.xy())), entry.radius, entry.velocity) {
+                    if bomb.is_some() && !bomb_on(Vec3Fp::new(to.x, to.y, surface(to.xy())), entry.radius, entry.velocity) {
                         // Not over it yet.
-                    } else if !clear && combat.forced_target.is_none() {
+                    } else if !clear && combat.forced_target != Some(target) {
                         // A target picked by the unit itself is passed over for a while.
                         combat.blocked = Some((target, tick + BLOCKED_TARGET_TICKS));
                         combat.target = None;
@@ -3036,7 +3389,7 @@ impl SimWorld {
             // A ground attack aims a hair below the ground, so that rounding cannot leave the shell
             // just above it at the spot, to skim on past. Any deeper, and a flat shot lands short.
             if let Some(spot) = ground.filter(|_| hits_ground && tractor.is_none()) {
-                let spot_point = Vec3Fp::new(spot.x, spot.y, terrain.height_at(spot));
+                let spot_point = Vec3Fp::new(spot.x, spot.y, if bomb.is_some() { surface(spot) } else { terrain.height_at(spot) });
                 let distance = squared_distance(spot.x.to_bits(), spot.y.to_bits());
                 let in_reach = if bomb.is_some() { bomb_on(spot_point, 0, [0, 0]) } else { distance <= range * range && far_enough(distance) };
                 let charged = economies[stats.owner.index()].energy >= weapon_energy;
@@ -3055,7 +3408,7 @@ impl SimWorld {
                         combat.closing = None;
                     }
                 }
-                if combat.ticks_until_ready == 0 && aimed && loaded && in_reach && charged && can_fire && set_up && !combat.line_blocked {
+                if combat.ticks_until_ready == 0 && aimed && loaded && in_reach && charged && can_fire && set_up && aloft && !combat.line_blocked {
                     shots.push(PendingShot {
                         source: id,
                         team: stats.team,
@@ -3105,6 +3458,21 @@ impl SimWorld {
                         salvo.tick();
                     }
                     let reach = i64::from(weapon.range.to_bits());
+                    // A gun fixed to the nose, as a fighter-bomber's, hits only what is within its
+                    // arc of straight ahead, so the aircraft must turn to aim it. With its target
+                    // outside the arc, it fires at the nearest it can hit inside, as a nose gun does.
+                    let arc = weapon.arc;
+                    let ahead = |entry: &super::spatial::GridEntry| {
+                        arc.is_none_or(|arc| {
+                            front.is_some_and(|front| {
+                                let away = Vec2Fp::new(Fp::from_bits(entry.x - me.x), Fp::from_bits(entry.y - me.y));
+                                away != Vec2Fp::ZERO && {
+                                    let away = away.normalized();
+                                    front.x * away.x + front.y * away.y >= arc
+                                }
+                            })
+                        })
+                    };
                     let usable = |entry: &super::spatial::GridEntry| {
                         let within = reach + i64::from(entry.radius);
                         let hit = if entry.is_sub {
@@ -3118,6 +3486,7 @@ impl SimWorld {
                             && hit
                             && sensed(entry)
                             && !hidden(entry.id)
+                            && ahead(entry)
                     };
                     let spot = ground.filter(|spot| weapon.hits_ground && squared_distance(spot.x.to_bits(), spot.y.to_bits()) <= reach * reach);
                     let forced = combat.forced_target.and_then(locate).filter(|entry| usable(entry)).map(|entry| entry.id);
@@ -3127,7 +3496,9 @@ impl SimWorld {
                         weapon.target = forced;
                     } else if !weapon.target.and_then(locate).is_some_and(usable) {
                         weapon.target = None;
-                        if stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL) {
+                        // A nose gun looks every tick it is ready, as its target comes and goes from its arc.
+                        let looks = (arc.is_some() && weapon.ticks_until_ready == 0 && aloft) || stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL);
+                        if looks {
                             let mut best: Option<(bool, i64, SimId)> = None;
                             let mut consider = |other: &super::spatial::GridEntry| {
                                 if usable(other) {
@@ -3153,6 +3524,43 @@ impl SimWorld {
                             weapon.target = best.map(|(_, _, found)| found);
                         }
                     }
+                    // On patrol, the nearest enemy in its reach, ahead or not, is one to go after.
+                    if free_to_chase {
+                        let mut best: Option<(bool, i64, SimId)> = None;
+                        let mut consider = |other: &super::spatial::GridEntry| {
+                            let within = reach + i64::from(other.radius);
+                            let hit = if other.is_sub {
+                                weapon.torpedo
+                            } else if other.is_air {
+                                weapon.hits_air
+                            } else {
+                                weapon.hits_ground || (weapon.torpedo && other.is_naval)
+                            };
+                            if hit && reach_distance(other) <= within * within && sensed(other) && !hidden(other.id) {
+                                let candidate = (other.is_structure, squared_distance(other.x, other.y), other.id);
+                                if best.is_none_or(|current| candidate < current) {
+                                    best = Some(candidate);
+                                }
+                            }
+                        };
+                        let enemy = Some(stats.team.enemy());
+                        if weapon.hits_air {
+                            grid.for_each_candidate(enemy, Layer::Air, me.x, me.y, reach as i32 + max_mobile, &mut consider);
+                        }
+                        if weapon.hits_ground || weapon.torpedo {
+                            grid.for_each_candidate(enemy, Layer::Mobile, me.x, me.y, reach as i32 + max_mobile, &mut consider);
+                        }
+                        if weapon.hits_ground && max_structure > 0 {
+                            grid.for_each_candidate(enemy, Layer::Structure, me.x, me.y, reach as i32 + max_structure, &mut consider);
+                        }
+                        if weapon.torpedo {
+                            grid.for_each_candidate(enemy, Layer::Sub, me.x, me.y, reach as i32 + max_mobile, &mut consider);
+                        }
+                        if let Some((_, _, found)) = best {
+                            patrol_chases.push((found, id));
+                            free_to_chase = false;
+                        }
+                    }
                     let target = weapon.target.and_then(locate);
                     let aim_at = match spot {
                         Some(spot) => Some((spot.x.to_bits(), spot.y.to_bits())),
@@ -3165,9 +3573,24 @@ impl SimWorld {
                     let aimed = match weapon.turret.as_mut() {
                         None => true,
                         Some(turret) => match aim_at {
-                            Some((x, y)) => {
-                                let away = Vec2Fp::new(Fp::from_bits(x - gun.0), Fp::from_bits(y - gun.1));
-                                away == Vec2Fp::ZERO || turret.aim(away.normalized())
+                            Some(_) => {
+                                // Its barrels follow the shot it would fire, as the main gun's do.
+                                let from = raw(gun.0, gun.1, launch_height(muzzle, weapon.torpedo));
+                                let velocity = match (spot, target) {
+                                    (Some(spot), _) => launch(from, Vec3Fp::new(spot.x, spot.y, terrain.height_at(spot) - GROUND_AIM_DEPTH), weapon.projectile_speed, None, false, weapon.lobbed),
+                                    (None, Some(entry)) => {
+                                        let to = raw(entry.x, entry.y, entry.z);
+                                        let fused = !weapon.homing && !weapon.torpedo && weapon.missile_height.is_none() && entry.is_air;
+                                        let homing = (entry.is_air && weapon.homing) || weapon.torpedo;
+                                        if weapon.missile_height.is_some() || homing {
+                                            to - from
+                                        } else {
+                                            launch(from, to, weapon.projectile_speed, Some(entry), fused, weapon.lobbed && !fused)
+                                        }
+                                    }
+                                    (None, None) => Vec3Fp::ZERO,
+                                };
+                                turret.lay(velocity)
                             }
                             None => {
                                 if let Some(front) = front {
@@ -3178,7 +3601,7 @@ impl SimWorld {
                         },
                     };
                     weapon.aimed = aimed;
-                    if weapon.ticks_until_ready > 0 || !aimed || (weapon.broadside && !weapon.due) || (me.is_sub && !weapon.torpedo && weapon.missile_height.is_none()) {
+                    if !aloft || weapon.ticks_until_ready > 0 || !aimed || (weapon.broadside && !weapon.due) || (me.is_sub && !weapon.torpedo && weapon.missile_height.is_none()) {
                         continue;
                     }
                     let from = raw(gun.0, gun.1, launch_height(muzzle, weapon.torpedo));
@@ -3228,6 +3651,8 @@ impl SimWorld {
         for id in finished_attacks {
             self.set_order(id, Order::IDLE);
         }
+        self.start_scrambles(scrambles);
+        self.start_chases(patrol_chases);
         // Each order to fire a nuclear missile fires one.
         for id in fired_nukes {
             let (_, entity) = self.find_unit(id).expect("it just fired");
@@ -3337,24 +3762,9 @@ impl SimWorld {
             // Flak flies straight, in three dimensions, to where the aircraft meets it.
             // Guns and flak aim along the aircraft's course and its steady turn.
             let turn = shot.lead.and_then(|target| self.ecs.get::<&super::components::Flight>(target).ok().map(|flight| flight.turn)).unwrap_or(Vec2Fp::new(Fp::ONE, Fp::ZERO));
-            let meeting = shot.fused.then(|| super::combat::intercept(shot.from, shot.to, target_velocity.unwrap_or(Vec3Fp::ZERO), turn, shot.speed, FLAK_MAX_TICKS));
-            let flak_ticks = meeting.map(|(ticks, _)| ticks);
-            let mut least_ticks = 1;
-            let aim = match (meeting, target_velocity) {
-                (Some((_, at)), Some(_)) => {
-                    let terrain = &self.terrain;
-                    let surface = |at: Vec2Fp| terrain.height_at(at).max(terrain.water_level());
-                    Vec3Fp::new(at.x, at.y, surface(at.xy()) + (shot.to.z - surface(shot.to.xy())))
-                }
-                (Some(_), None) => shot.to,
-                (None, Some(velocity)) => {
-                    let terrain = &self.terrain;
-                    let (aim, ticks) = super::combat::lead_point(shot.from, shot.to, velocity, shot.speed, |at| terrain.height_at(at).max(terrain.water_level()));
-                    least_ticks = ticks;
-                    aim
-                }
-                (None, None) => shot.to,
-            };
+            let terrain = &self.terrain;
+            let super::combat::Aim { to: aim, least_ticks, flak_ticks } =
+                super::combat::lead_aim(shot.from, shot.to, shot.speed, shot.fused, target_velocity, turn, |at| terrain.height_at(at).max(terrain.water_level()));
             // Flak and anti-air guns scatter the more, the faster the aircraft and the longer the
             // shell is in the air: the guess at where it will be is only as good as its course is
             // steady.
@@ -3687,6 +4097,7 @@ impl SimWorld {
 
     pub fn step_projectiles(&mut self) {
         self.landed.clear();
+        self.shield_impacts.clear();
         self.pending_shield_hits.clear();
         self.dead_projectiles.clear();
         // Interceptors in flight still arrive when their defense is gone.
@@ -3699,6 +4110,7 @@ impl SimWorld {
         self.shot_down.clone_from(&shot_down);
         let domes = if self.shields.is_empty() { Vec::new() } else { self.standing_domes() };
         let shield_hits = &mut self.pending_shield_hits;
+        let shield_impacts = &mut self.shield_impacts;
         let discharges = &mut self.pending_discharges;
         let terrain = &self.terrain;
         let grid = &self.spatial_grid;
@@ -3813,6 +4225,34 @@ impl SimWorld {
                     aim.z = aim.z.min(terrain.water_level() - fp_int(TORPEDO_LAUNCH_DEPTH_UNITS));
                 }
                 let distance = sqrt_wide(start.distance_squared(&aim));
+                // An enemy dome stops a torpedo running in from outside it, as it does a shell
+                // (the design owner, 2026-12-03): the dome reaches below the water as far as
+                // above it, and a ship's shield guards it from torpedoes until it breaks.
+                if homing.underwater && distance > Fp::ZERO {
+                    let step = (aim - start).scaled(homing.speed.min(distance) / distance);
+                    let struck = domes
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, dome)| dome.team != projectile.source_team)
+                        .filter_map(|(index, dome)| dome_entry(start, step, dome.center, dome.radius, dome.height).map(|along| (along, index)))
+                        .min();
+                    if let Some((along, struck)) = struck {
+                        let part = |value: Fp| Fp::from_bits(((i64::from(value.to_bits()) * i64::from(along)) / (1 << FP_FRAC_BITS)) as i32);
+                        let impact = Vec3Fp::new(start.x + part(step.x), start.y + part(step.y), start.z + part(step.z));
+                        position.0 = impact;
+                        shield_impacts.push(ShieldImpactView {
+                            projectile: id,
+                            team: projectile.source_team,
+                            dome_team: domes[struck].team,
+                            point: [impact.x.to_bits(), impact.y.to_bits(), impact.z.to_bits()],
+                            center: domes[struck].center,
+                            splash: projectile.splash_radius.to_bits(),
+                        });
+                        shield_hits.push((domes[struck].id, projectile.damage));
+                        dead.push(id);
+                        continue;
+                    }
+                }
                 if distance <= homing.speed + Fp::from_bits(target.radius) {
                     position.0 = aim;
                     if projectile.splash_radius > Fp::ZERO {
@@ -3876,7 +4316,8 @@ impl SimWorld {
             let allies_are_safe = projectile.allied_safe_ticks > 0;
             projectile.allied_safe_ticks = projectile.allied_safe_ticks.saturating_sub(1);
 
-            let probe = probe_terrain(terrain, start, step);
+            // A bomb bursts on the water's surface; a shell still goes in, to the sea floor.
+            let probe = if falling.is_some() { probe_surface(terrain, start, step) } else { probe_terrain(terrain, start, step) };
 
             // Shells far above the ground cannot touch a unit, which spares most grid queries.
             // Over the sea, the ground that counts is the surface ships ride on, not the seabed.
@@ -3928,7 +4369,16 @@ impl SimWorld {
                 Vec3Fp::new(start.x + part(step.x), start.y + part(step.y), start.z + part(step.z))
             };
             if let Some((along, struck)) = dome_hit.filter(|(along, _)| first(*along)) {
-                position.0 = impact_at(along);
+                let impact = impact_at(along);
+                position.0 = impact;
+                shield_impacts.push(ShieldImpactView {
+                    projectile: id,
+                    team: projectile.source_team,
+                    dome_team: domes[struck].team,
+                    point: [impact.x.to_bits(), impact.y.to_bits(), impact.z.to_bits()],
+                    center: domes[struck].center,
+                    splash: projectile.splash_radius.to_bits(),
+                });
                 if let Some(discharged) = discharged {
                     discharges.push(DischargeImpact { def: discharged.def, source: projectile.source, team: projectile.source_team, point: point_at(along), dome: Some(domes[struck].id) });
                     dead.push(id);
@@ -3990,7 +4440,8 @@ impl SimWorld {
                     dead.push(id);
                 }
                 _ => {
-                    if projectile.lifetime_ticks == 0 || !terrain.in_bounds(end.xy()) {
+                    // Past the map's edge it flies on, as aircraft do, to the outer margin.
+                    if projectile.lifetime_ticks == 0 || !terrain.in_play(end.xy()) {
                         dead.push(id);
                     }
                 }
@@ -4176,8 +4627,11 @@ impl SimWorld {
                             if let Ok(record) = self.ecs.get::<&super::components::VetDamage>(target) {
                                 if record.total > Fp::ZERO {
                                     let total = i64::from(record.total.to_bits());
+                                    // Widened, as a big ship's mass times the damage dealt it
+                                    // overflows the 64 bits it is kept in.
                                     for &(attacker, dealt) in &record.by {
-                                        kills.push((attacker, team, worth * i64::from(dealt.to_bits()) / total));
+                                        let share = i128::from(worth.to_bits()) * i128::from(dealt.to_bits()) / i128::from(total);
+                                        kills.push((attacker, team, Res::from_bits(share as i64)));
                                     }
                                 }
                             }
@@ -4762,7 +5216,7 @@ impl SimWorld {
             write_fp(hasher, slot.y);
         }
         hasher.write(&order.slot_ticks.to_le_bytes());
-        hasher.write(&[u8::from(order.direct)]);
+        hasher.write(&[u8::from(order.direct), u8::from(order.settles)]);
         drop(query);
         self.hash_unit_extras(entity, hasher);
     }
@@ -4879,6 +5333,7 @@ impl SimWorld {
                     id,
                     team: stats.team,
                     ally: stats.owner != self.first_player(stats.team),
+                    owner: Some(stats.owner),
                     x,
                     y,
                     z,
@@ -4895,13 +5350,24 @@ impl SimWorld {
                         let turret = extras.and_then(|extras| extras.0.get(index)).and_then(|weapon| weapon.turret);
                         turret.map_or([0, 0], |turret| [turret.facing.x.to_bits(), turret.facing.y.to_bits()])
                     }),
+                    pitches: std::array::from_fn(|index| {
+                        let turret = if index == 0 { turret.copied() } else { extras.and_then(|extras| extras.0.get(index - 1)).and_then(|weapon| weapon.turret) };
+                        turret.map_or(0, |turret| turret.elevation.y.to_bits())
+                    }),
                     working: producing || builders.binary_search(&id).is_ok(),
                     assembling: factory.and_then(|factory| {
                         let item = *factory.queue.first()?;
                         // Upgrades and missiles are not built in the bay.
                         let made = self.blueprints.get(item);
+                        let (x, y) = self.bay_heading_of(entity, item, position.0.xy(), self.rally_of(factory));
+                        let heading = match (x, y) {
+                            (1, _) => 0,
+                            (_, 1) => 1,
+                            (-1, _) => 2,
+                            _ => 3,
+                        };
                         (!made.is_factory() && made.class != UnitClass::Ammo)
-                            .then(|| (item.0, (factory.progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16))
+                            .then(|| (item.0, (factory.progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16, heading))
                     }),
                     upgrade: {
                         let share = |progress: Res| (progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16;
@@ -4931,6 +5397,7 @@ impl SimWorld {
                     id: record.id,
                     team: viewer.enemy(),
                     ally: false,
+                    owner: None,
                     x: record.x,
                     y: record.y,
                     z: record.z,
@@ -4942,6 +5409,7 @@ impl SimWorld {
                     facing: record.facing,
                     aim: record.aim,
                     extra_aims: [[0, 0]; 3],
+                    pitches: [0; 4],
                     working: false,
                     assembling: None,
                     upgrade: None,
@@ -4984,6 +5452,7 @@ impl SimWorld {
             .chain(self.commander_blasts.iter().map(|&[x, y]| Detonation { kind: DetonationKind::Commander, x, y }))
             .collect();
         let landed = self.landed.iter().filter(|view| seen(view.team, view.x, view.y)).copied().collect();
+        let shield_impacts = self.shield_impacts.iter().filter(|view| seen(view.team, view.point[0], view.point[1])).copied().collect();
         let blasts = self.blasts.iter().filter(|view| seen(view.team, view.x, view.y)).copied().collect();
         let wrecks = self
             .wrecks
@@ -5181,6 +5650,7 @@ impl SimWorld {
         let rates = viewer.map_or_else(Vec::new, |viewer| self.rates_for(viewer));
         let spending = viewer.map_or_else(Vec::new, |viewer| self.spending_for(viewer));
         let idle_factories = viewer.map_or_else(Vec::new, |viewer| self.idle_factories(viewer));
+        let idle_engineers = viewer.map_or_else(Vec::new, |viewer| self.idle_engineers(viewer));
         // The viewer's own economy: its team's first player's, the one a person plays.
         let economy = viewer.map_or_else(EconomyView::default, |viewer| self.economies[self.first_player(viewer).index()].view());
         let team_economies = viewer.is_none().then(|| {
@@ -5224,11 +5694,15 @@ impl SimWorld {
         let mut silo_doors: Vec<(SimId, u16)> =
             self.silo_doors().into_iter().filter(|(id, _)| units.binary_search_by_key(id, |unit| unit.id).is_ok_and(|index| !units[index].remembered)).collect();
         silo_doors.sort_unstable();
+        let mut arms: Vec<(SimId, u16)> =
+            self.builder_arms().into_iter().filter(|(id, _)| units.binary_search_by_key(id, |unit| unit.id).is_ok_and(|index| !units[index].remembered)).collect();
+        arms.sort_unstable();
         SimSnapshot {
             tick: self.current_tick,
             units,
             projectiles,
             landed,
+            shield_impacts,
             blasts,
             wrecks,
             shields,
@@ -5236,6 +5710,7 @@ impl SimWorld {
             decoys,
             stocks,
             silo_doors,
+            arms,
             cargo,
             adjacency,
             blips,
@@ -5261,6 +5736,7 @@ impl SimWorld {
             rates,
             spending,
             idle_factories,
+            idle_engineers,
             orders_cancelled: viewer.map_or(0, |viewer| self.orders_cancelled[viewer.index()]),
             paused: viewer.map_or_else(Vec::new, |viewer| self.paused_for(viewer)),
             veterans: self

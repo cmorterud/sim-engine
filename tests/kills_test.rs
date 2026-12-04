@@ -2,7 +2,7 @@
 //! heavy artillery destroy in how many hits, how wide each splash weapon's blast is, and how far
 //! the installations scatter, all checked against the unit data the game plays with.
 
-use sim_engine::sim::blueprints::{Blueprint, BlueprintDb};
+use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
 use sim_engine::sim::components::MoveClass;
 
 const TARGETS: &str = include_str!("../data/balance_targets.toml");
@@ -45,6 +45,45 @@ fn every_kills_rule_holds_exactly() {
     assert!(checked >= 9, "only {checked} rules");
 }
 
+/// A unit's weapon for a job, by `[secondary_kills]`: the one at the surface, at aircraft, or under
+/// water that is not its first weapon and not a missile.
+fn secondary(unit: &Blueprint, job: &str) -> WeaponDef {
+    let fits = |weapon: &&WeaponDef| {
+        let at = match weapon.targets {
+            Targets::Ground | Targets::Both => "surface",
+            Targets::Air => "air",
+            Targets::Naval => "naval",
+        };
+        at == job && !matches!(weapon.kind, WeaponKind::TacticalMissile | WeaponKind::StrategicMissile)
+    };
+    let found: Vec<&WeaponDef> = unit.extra_weapons.iter().filter(fits).collect();
+    assert_eq!(found.len(), 1, "{} has one {job} weapon past its first", unit.key);
+    *found[0]
+}
+
+/// Each weapon in [secondary_kills] destroys each unit listed in exactly that many direct hits.
+#[test]
+fn every_secondary_kills_rule_holds_exactly() {
+    let db = BlueprintDb::standard();
+    let table = targets();
+    let kills = table["secondary_kills"].as_table().expect("[secondary_kills]");
+    let mut checked = 0;
+    for (shooter, jobs) in kills {
+        let shooter = db.get(db.id(shooter));
+        for (job, rule) in jobs.as_table().expect("weapons by job") {
+            let weapon = secondary(shooter, job);
+            for (target, hits) in rule.as_table().expect("targets and hits") {
+                let unit = db.get(db.id(target));
+                let wanted = hits.as_integer().expect("a count of hits");
+                let took = (toughness(unit) / weapon.damage.to_num::<f64>()).ceil() as i64;
+                assert_eq!(took, wanted, "{}'s {job} weapon ({} a hit) destroys {target} ({}) in {took} hits, not {wanted}", shooter.key, weapon.damage, toughness(unit));
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 6, "only {checked} rules");
+}
+
 /// The T3 Artillery Installation destroys every T3 land unit with a direct hit, the Field Rig
 /// aside; and the installations scatter as far as their rules say.
 #[test]
@@ -70,29 +109,28 @@ fn the_installations_hit_as_designed() {
     }
 }
 
-/// Each splash weapon's blast reaches its size's share of a formation spacing of its own tier's
-/// line unit: narrow about one, medium about one and a half, wide about three.
+/// Which weapons splash and how far, by [splash] (the design owner, 2026-12-02): every tactical
+/// missile a tank's size, anti-air only where kept, no torpedo, each other weapon by its unit's size, and
+/// none where none is named. A strategic missile's rings are [inherited]'s.
 #[test]
-fn every_splash_weapon_is_its_size() {
+fn every_blast_is_the_design_owners_size() {
+    use sim_engine::sim::blueprints::{Targets, WeaponKind};
     let db = BlueprintDb::standard();
-    let table = targets();
-    let splash = table["splash"].as_table().expect("[splash]");
-    let mut checked = 0;
-    for (size, range) in [("narrow", "splash_reach_over_spacing"), ("medium", "medium_reach_over_spacing"), ("wide", "wide_reach_over_spacing")] {
-        let bounds = splash[range].as_array().expect("a range");
-        let (low, high) = (number(&bounds[0]), number(&bounds[1]));
-        for key in splash[size].as_array().expect("a list of units") {
-            let unit = db.get(db.id(key.as_str().expect("a unit key")));
-            let radius = match unit.tier {
-                1 => 9.0,
-                2 => 11.0,
-                _ => 13.0,
+    let missile = sim_engine::balance::tactical_missile_splash();
+    let mut splashing = 0;
+    for unit in db.iter() {
+        for weapon in unit.weapon.iter().chain(&unit.extra_weapons) {
+            let wanted = match weapon.kind {
+                WeaponKind::StrategicMissile => continue,
+                WeaponKind::TacticalMissile => missile,
+                _ if weapon.targets == Targets::Air => sim_engine::balance::anti_air_splash(&unit.key),
+                // Torpedoes strike one hull.
+                _ if weapon.targets == Targets::Naval => 0.0,
+                _ => sim_engine::balance::splash_size(&unit.key),
             };
-            let blast = unit.weapon.expect("a splash weapon").splash_radius.to_num::<f64>();
-            let reach = (blast + radius) / (2.5 * radius);
-            assert!((low..=high).contains(&reach), "{} is {size}, but its blast of {blast} reaches {reach:.2} spacings, not {low}-{high}", unit.key);
-            checked += 1;
+            assert_eq!(weapon.splash_radius.to_num::<f64>(), wanted, "{}'s blast", unit.key);
+            splashing += usize::from(wanted > 0.0);
         }
     }
-    assert!(checked >= 8, "only {checked} weapons");
+    assert!(splashing >= 15, "only {splashing} weapons splash");
 }

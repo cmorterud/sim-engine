@@ -6,7 +6,7 @@ use std::hash::Hasher;
 use twox_hash::XxHash64;
 
 use super::config::TERRAIN_CELL_UNITS;
-use crate::math::fp::{fp_int, Fp, FpWide};
+use crate::math::fp::{fp_int, Fp, FpWide, Vec3Fp};
 
 /// Economy totals, costs, and rates. 64-bit, because they can exceed the range of `Fp`.
 pub type Res = FpWide;
@@ -192,29 +192,58 @@ pub struct AdjacencyBonus {
 pub const ADJACENCY_SCALE: i64 = 100_000;
 
 impl AdjacencyGiver {
-    /// The inspiration's numbers, unchanged.
+    /// Its footprint, the size class it gives at full strength up to.
+    pub const fn size(self) -> usize {
+        match self {
+            Self::T2Power | Self::Geothermal | Self::T3Fabricator => 3,
+            Self::T3Power => 4,
+            _ => 1,
+        }
+    }
+
+    /// Its bonuses, by contact (2026-11-28, the design owner's pick, `[adjacency]` in
+    /// data/balance_targets.toml): each giver has one anchor an effect, what it gives a neighbor
+    /// no bigger than itself, and a bigger neighbor gets the share of its edge the giver touches,
+    /// the giver's size over its own. A full ring of givers gives every size about the same. The
+    /// anchors are the inspiration's bonuses to the smallest neighbor, which its table follows by
+    /// this rule but for a few cases, the extractors' larger discount to factories above all.
     pub const fn bonus(self) -> AdjacencyBonus {
         const NONE: [i32; 5] = [0; 5];
+        let size = self.size();
         let (weapon_energy, rate_of_fire) = match self {
-            Self::T1Power => ([2_500, 1_250, 830, 625, 500], [4_000, 1_250, 830, 625, 500]),
-            Self::T2Power | Self::Geothermal => ([5_000; 5], [6_250, 6_250, 6_250, 6_250, 2_500]),
-            Self::T3Power => ([7_500; 5], [10_000, 10_000, 10_000, 10_000, 4_000]),
+            Self::T1Power => (by_contact(2_500, size), by_contact(4_000, size)),
+            Self::T2Power | Self::Geothermal => (by_contact(5_000, size), by_contact(6_250, size)),
+            Self::T3Power => (by_contact(7_500, size), by_contact(10_000, size)),
             _ => (NONE, NONE),
         };
         let (energy_active, upkeep, mass_active, mass_output, energy_output) = match self {
-            Self::T1Power => ([6_250, 3_125, 2_080, 1_563, 250], [6_250, 3_125, 2_080, 1_563, 1_250], NONE, NONE, NONE),
-            Self::T2Power | Self::Geothermal => ([12_500; 5], [12_500; 5], NONE, NONE, NONE),
-            Self::T3Power => ([18_750, 18_750, 18_750, 15_620, 5_000], [18_750; 5], NONE, NONE, NONE),
-            Self::T1Extractor => (NONE, NONE, [10_000, 5_000, 3_330, 7_500, 7_500], NONE, NONE),
-            Self::T2Extractor => (NONE, NONE, [15_000, 7_500, 5_000, 10_000, 10_000], NONE, NONE),
-            Self::T3Extractor => (NONE, NONE, [20_000, 10_000, 6_670, 12_500, 12_500], NONE, NONE),
-            Self::T1Fabricator => (NONE, NONE, [2_500, 1_250, 833, 1_250, 750], NONE, NONE),
-            Self::T3Fabricator => (NONE, NONE, [20_000, 20_000, 12_500, 20_000, 3_750], NONE, NONE),
-            Self::MassStorage => (NONE, NONE, NONE, [12_500, 6_250, 3_000, 3_125, 2_500], NONE),
-            Self::EnergyStorage => (NONE, NONE, NONE, NONE, [25_000, 12_500, 8_334, 6_250, 5_000]),
+            Self::T1Power => (by_contact(6_250, size), by_contact(6_250, size), NONE, NONE, NONE),
+            Self::T2Power | Self::Geothermal => (by_contact(12_500, size), by_contact(12_500, size), NONE, NONE, NONE),
+            Self::T3Power => (by_contact(18_750, size), by_contact(18_750, size), NONE, NONE, NONE),
+            Self::T1Extractor => (NONE, NONE, by_contact(10_000, size), NONE, NONE),
+            Self::T2Extractor => (NONE, NONE, by_contact(15_000, size), NONE, NONE),
+            Self::T3Extractor => (NONE, NONE, by_contact(20_000, size), NONE, NONE),
+            Self::T1Fabricator => (NONE, NONE, by_contact(2_500, size), NONE, NONE),
+            Self::T3Fabricator => (NONE, NONE, by_contact(20_000, size), NONE, NONE),
+            Self::MassStorage => (NONE, NONE, NONE, by_contact(12_500, size), NONE),
+            Self::EnergyStorage => (NONE, NONE, NONE, NONE, by_contact(25_000, size)),
         };
         AdjacencyBonus { energy_active, mass_active, upkeep, mass_output, energy_output, weapon_energy, rate_of_fire }
     }
+}
+
+/// A giver's anchor to each size class of neighbor, by contact: the whole anchor to one no bigger
+/// than the giver, and to a bigger one the giver's size over its own, rounded.
+pub const fn by_contact(anchor: i32, giver_size: usize) -> [i32; 5] {
+    let mut bonuses = [0; 5];
+    let mut index = 0;
+    while index < 5 {
+        let size = (index + 1) as i32;
+        let touches = if (giver_size as i32) < size { giver_size as i32 } else { size };
+        bonuses[index] = (anchor * touches + size / 2) / size;
+        index += 1;
+    }
+    bonuses
 }
 
 /// What a factory builds: land units or aircraft. Headquarters and support factories of a kind
@@ -247,7 +276,7 @@ pub struct FlightDef {
     pub break_off: Fp,
     /// Ticks of flight on a full tank.
     pub fuel_ticks: u32,
-    /// A gunship hovers over what it attacks, instead of making passes.
+    /// A gunship hovers over what it attacks, drifting back and forth, instead of making passes.
     pub hovers: bool,
     /// The slowest it eases off to, to turn tighter onto what it heads for. Its top speed
     /// turns only at full speed; half its top speed when the data gives none.
@@ -352,7 +381,16 @@ impl SalvoDef {
     }
 }
 
+/// How far a gun on an aircraft can swing within one reload, in degrees: right round.
+const AIRCRAFT_GUN_SWING_DEGREES: u32 = 180;
+
 impl WeaponDef {
+    /// The way its shot leaves the gun at its full range over level ground: where a turret's
+    /// barrels are laid as it waits for a target.
+    pub fn laid_for_range(&self) -> Vec3Fp {
+        super::combat::launch_velocity(Vec3Fp::ZERO, Vec3Fp::new(self.range, Fp::ZERO, Fp::ZERO), self.projectile_speed, None, 1, self.lobbed || self.artillery)
+    }
+
     /// Shots each reload: a volley's, or one.
     pub fn shots_per_reload(&self) -> u32 {
         self.salvo.map_or(1, |salvo| salvo.shots)
@@ -1072,13 +1110,17 @@ impl BlueprintDb {
                 if kind == WeaponKind::Laser && (weapon.splash_radius.is_some() || weapon.spread.is_some() || weapon.artillery || weapon.homing) {
                     return Err(context("a laser hits one target where it is aimed: it has no splash_radius or spread, and is neither artillery nor homing".into()));
                 }
+                // A gun on an aircraft, with no rate of its own, swings right round within one
+                // reload, so that turning to a new target never costs it more than its first shot.
+                let aircraft_gun = unit.flight.is_some() && weapon.arc.is_none() && matches!(kind, WeaponKind::Shell | WeaponKind::Flak) && !weapon.homing && weapon.targets.as_deref() != Some("naval");
+                let turn_rate = weapon.turn_rate.or_else(|| aircraft_gun.then(|| AIRCRAFT_GUN_SWING_DEGREES * TICKS_PER_SECOND as u32 / weapon.reload_ticks.max(1)));
                 Ok(WeaponDef {
                     range: weapon.range.fp().map_err(context)?,
                     reload_ticks: weapon.reload_ticks,
                     projectile_speed,
                     damage: weapon.damage.fp().map_err(context)?,
                     splash_radius: whole(&weapon.splash_radius)?,
-                    turn_rate: weapon.turn_rate,
+                    turn_rate,
                     kind,
                     cruise_height: whole(&weapon.cruise_height)?,
                     targets: match weapon.targets.as_deref() {
@@ -1344,6 +1386,11 @@ impl BlueprintDb {
         current.is_some_and(|current| current == enhancement || self.builds_on(current, enhancement))
     }
 
+    /// Every enhancement, in the order of the data.
+    pub fn enhancements(&self) -> impl Iterator<Item = &Enhancement> {
+        self.enhancements.iter()
+    }
+
     /// The enhancements a unit can take, in the order of the data.
     pub fn enhancements_for(&self, blueprint: BlueprintId) -> impl Iterator<Item = &Enhancement> {
         self.enhancements.iter().filter(move |enhancement| enhancement.units.contains(&blueprint))
@@ -1398,6 +1445,29 @@ mod tests {
         vision = 100
         mass_income = 2
     "#;
+
+    /// Every gun that turns to its target can follow anything it shoots at, so that waiting to be
+    /// laid on a target costs a shot only when it swings onto a new one (the design owner,
+    /// 2026-11-27). A gun at aircraft is hardest pressed by one flying straight over it, its
+    /// line of sight turning at its speed over its height a tick; and every gun on an aircraft
+    /// turns, as its turret is drawn.
+    #[test]
+    fn every_turning_gun_can_follow_what_it_shoots_at() {
+        let db = BlueprintDb::standard();
+        let degrees_per_second = |speed: Fp, height: Fp| (speed.to_num::<f64>() / height.to_num::<f64>()).to_degrees() * TICKS_PER_SECOND as f64;
+        let overhead = db.iter().filter_map(|unit| unit.flight.as_ref().map(|flight| (unit.key.as_str(), degrees_per_second(unit.speed, flight.elevation)))).fold(("", 0.0), |most, next| if next.1 > most.1 { next } else { most });
+        for unit in db.iter() {
+            for weapon in unit.weapon.iter().chain(&unit.extra_weapons) {
+                let gun = matches!(weapon.kind, WeaponKind::Shell | WeaponKind::Flak) && !weapon.homing && weapon.targets != Targets::Naval;
+                if unit.flight.is_some() && gun && weapon.arc.is_none() {
+                    assert!(weapon.turn_rate.is_some(), "{}'s gun turns", unit.key);
+                }
+                if let (Some(rate), true) = (weapon.turn_rate, matches!(weapon.targets, Targets::Air | Targets::Both) && gun) {
+                    assert!(f64::from(rate) >= overhead.1, "{}'s gun turns {rate} degrees a second, but a {} flying over it needs {:.0}", unit.key, overhead.0, overhead.1);
+                }
+            }
+        }
+    }
 
     #[test]
     fn standard_data_has_the_vertical_slice_roster() {

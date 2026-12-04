@@ -85,6 +85,12 @@ fn extractors_can_only_go_on_deposits() {
     assert!(!world.can_place(generator, 50, 50), "other structures must not cover a deposit");
 }
 
+/// The site's cost: the T1 Power Generator's mass and build time, from the data.
+fn site_cost(world: &SimWorld) -> (f64, f64) {
+    let generator = world.blueprints.get(id(world, "power_generator"));
+    (generator.mass.to_num::<f64>(), generator.build_time.to_num::<f64>())
+}
+
 /// Sets up one engineer already next to a site, with resources under the test's control.
 fn engineer_at_site(world: &mut SimWorld) -> (SimId, SimId) {
     let engineer_blueprint = id(world, "t1_engineer");
@@ -102,18 +108,20 @@ fn construction_takes_build_time_divided_by_build_power() {
     let mut world = test_world();
     set_resources(&mut world, Team::Blue, 10_000, 100_000);
     let (_, site) = engineer_at_site(&mut world);
-    // 125 build time at 5 power is 25 s, or 250 ticks.
+    // Its build time at 5 power: 122 is 24.4 s, or 244 ticks, once the engineer's arms are out.
+    let (mass, build_time) = site_cost(&world);
+    let wanted = (build_time / 5.0 * 10.0).round() as i32 + i32::from(sim_engine::sim::production::ENGINEER_ARM_TICKS);
     let mut ticks = 0;
     while !is_finished(&world, site) {
         world.advance_tick(&[]);
         ticks += 1;
         assert!(ticks < 400, "still at {}", progress(&world, site));
     }
-    assert!((248..=252).contains(&ticks), "took {ticks} ticks");
+    assert!((wanted - 2..=wanted + 2).contains(&ticks), "took {ticks} ticks, not about {wanted}");
     let health = *world.ecs.get::<&Health>(entity(&world, site)).unwrap();
     assert!(health.current >= health.max * 99 / 100, "a finished site should have nearly full health, not {}", health.current);
     let spent = 10_000.0 - world.economies[0].mass.to_num::<f64>();
-    assert!((74.0..=76.0).contains(&spent), "spent {spent} materiel, but the cost is 75");
+    assert!((spent - mass).abs() <= 1.0, "spent {spent} materiel, but the cost is {mass}");
 }
 
 #[test]
@@ -127,9 +135,12 @@ fn mass_stall_slows_work_in_proportion_to_supply() {
     run(&mut world, 5);
     let before = progress(&world, site);
     run(&mut world, 100);
-    // Demand is 3 mass/s (75 mass over 25 s) against 2 mass/s of income, so work runs at 2/3 speed.
+    // Demand is about 3 mass/s (73 mass over 24.4 s) against 2 mass/s of income, so work runs at
+    // about 2/3 speed.
+    let (mass, build_time) = site_cost(&world);
+    let (ticks, demand) = (build_time / 5.0 * 10.0, mass / (build_time / 5.0));
     let rate = (progress(&world, site) - before) / 100.0;
-    let expected = (1.0 / 250.0) * (2.0 / 3.0);
+    let expected = (1.0 / ticks) * (2.0 / demand);
     assert!((rate - expected).abs() < expected * 0.02, "rate {rate}, expected {expected}");
     assert!(world.economies[0].mass.to_num::<f64>() < 0.5, "a stalled team spends what comes in");
 }
@@ -149,10 +160,11 @@ fn storage_buffers_a_stall_until_it_runs_out() {
     let mut world = test_world();
     set_resources(&mut world, Team::Blue, 30, 100_000);
     let (_, site) = engineer_at_site(&mut world);
-    // At 3 mass/s, 30 mass lasts 10 s (100 ticks), which is 40% of the job.
+    // At about 3 mass/s, 30 mass lasts about 10 s (100 ticks), 30 of the job's 73, about 41%.
     run(&mut world, 150);
+    let (mass, _) = site_cost(&world);
     let done = progress(&world, site);
-    assert!((0.39..=0.41).contains(&done), "progress was {done}");
+    assert!((done - 30.0 / mass).abs() < 0.01, "progress was {done}, not {:.3}", 30.0 / mass);
 }
 
 #[test]
@@ -370,13 +382,15 @@ fn upgrade_halts_production_then_improves_the_factory() {
         SimCommand::QueueUnit { factory, blueprint: t2, count: 1 },
         SimCommand::QueueUnit { factory, blueprint: bot, count: 1 },
     ]);
-    // The inspiration's 2,300 build time at 20 power is 115 s. The bot behind it must wait.
-    run(&mut world, 1_100);
+    // Its build time at the T1 factory's 20 power: 2,132 is 107 s (by its build power, hull and
+    // tech since 2026-11-27, and its build power since 2026-11-28). The bot behind it must wait.
+    let upgrade_ticks = (world.blueprints.get(t2).build_time / Res::from_num(world.blueprints.get(t1).build_power) * Res::from_num(10)).to_num::<u32>();
+    run(&mut world, upgrade_ticks - 50);
     assert_eq!(world.units.len(), 1, "production must halt during an upgrade");
     run(&mut world, 60);
     let power = world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().power;
-    assert_eq!(power, fp_int(40));
-    assert_eq!(world.ecs.get::<&Health>(entity(&world, factory)).unwrap().max, fp_int(8_000));
+    assert_eq!(power, world.blueprints.get(t2).build_power, "it takes the T2 factory's build power");
+    assert_eq!(world.ecs.get::<&Health>(entity(&world, factory)).unwrap().max, world.blueprints.get(t2).health, "it takes the T2 factory's health");
     run(&mut world, 30);
     assert_eq!(world.units.len(), 2, "the queued bot should follow at the new build power");
     world.advance_tick(&[SimCommand::QueueUnit { factory, blueprint: tank, count: 1 }]);
@@ -397,7 +411,7 @@ fn an_upgrade_on_a_repeating_factory_happens_once_and_units_keep_looping() {
     run(&mut world, 1_400);
     let queue = world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().queue.clone();
     assert_eq!(queue, [bot], "only the bot should loop");
-    assert_eq!(world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().power, fp_int(40));
+    assert_eq!(world.ecs.get::<&Factory>(entity(&world, factory)).unwrap().power, world.blueprints.get(t2).build_power);
     assert!(world.units.len() >= 3, "the bots should keep coming after the upgrade, got {} units", world.units.len());
 }
 
@@ -470,15 +484,16 @@ fn factory_demand(neighbors: &[&str]) -> (f64, f64) {
 }
 
 #[test]
-fn neighbors_cut_a_factorys_costs_as_in_faf() {
+fn neighbors_cut_a_factorys_costs_by_contact() {
     let (base_mass, base_energy) = factory_demand(&[]);
     // A T1 generator takes 1.563% off a factory's energy, and nothing off its mass.
     let (mass, energy) = factory_demand(&["power_generator", "power_generator"]);
     assert!((mass - base_mass).abs() < 1e-5, "materiel should not change: {mass} against {base_mass}");
     assert!((energy / base_energy - 0.968_74).abs() < 0.000_2, "two T1 generators: {}", energy / base_energy);
-    // A T1 extractor takes 7.5% off its mass.
+    // A T1 extractor takes 2.5% off its mass: its 10% to a neighbor its size, by the quarter of a
+    // factory's edge it touches ([adjacency], 2026-11-28; 7.5% before).
     let (mass, _) = factory_demand(&["mass_extractor"]);
-    assert!((mass / base_mass - 0.925).abs() < 0.000_2, "an extractor: {}", mass / base_mass);
+    assert!((mass / base_mass - 0.975).abs() < 0.000_2, "an extractor: {}", mass / base_mass);
     // Mass storage gives a factory nothing.
     let (mass, energy) = factory_demand(&["mass_storage"]);
     assert!((mass - base_mass).abs() < 1e-5 && (energy - base_energy).abs() < 1e-5);
@@ -499,10 +514,11 @@ fn energy_storage_holds_energy_and_adds_to_the_generators_it_touches() {
     assert_eq!(world.economies[0].energy_capacity - capacity, Res::from_num(10_000));
     // A T2 generator, of the 3 by 3 size, gets a twelfth more from each.
     let mut world = test_world();
+    let t2 = world.blueprints.get(id(&world, "power_generator_t2")).energy_income.to_num::<f64>() * 10.0;
     world.spawn_finished_structure(id(&world, "power_generator_t2"), Team::Blue, 50, 50).unwrap();
     world.spawn_finished_structure(storage, Team::Blue, 53, 50).unwrap();
     world.advance_tick(&[]);
-    assert!((per_second(&world) - 500.0 * 1.083_34).abs() < 0.01, "{}", per_second(&world));
+    assert!((per_second(&world) - t2 * 1.083_34).abs() < 0.01, "{}", per_second(&world));
 }
 
 #[test]
@@ -540,7 +556,8 @@ fn destroying_a_structure_opens_the_ground_and_leaves_a_wreck() {
     assert!(world.terrain.cell_is_open(50, 50), "the ground should be open again");
     assert_eq!(world.wrecks.len(), 1);
     let wreck = *world.ecs.get::<&sim_engine::sim::components::Wreck>(world.wrecks[0].1).unwrap();
-    assert_eq!(wreck.mass.to_num::<i64>(), 60, "81% of a 75-materiel generator");
+    let mass = world.blueprints.get(generator).mass.to_num::<f64>();
+    assert!((wreck.mass.to_num::<f64>() - mass * 0.81).abs() < 1.0, "81% of a {mass}-materiel generator, not {}", wreck.mass);
 }
 
 #[test]

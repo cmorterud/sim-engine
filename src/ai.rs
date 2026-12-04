@@ -149,9 +149,6 @@ const DISCHARGE_STORAGE_INCOME: i64 = 300;
 const COMMANDER_T2_SUITE_INCOME: i64 = 40;
 const COMMANDER_CANNON_INCOME: i64 = 60;
 const COMMANDER_T3_SUITE_INCOME: i64 = 80;
-/// Engineering stations, which help build whatever is near, beside the factories.
-const STATION_INCOME: i64 = 30;
-const MOST_STATIONS: usize = 2;
 /// A strategic missile costs 12,000 mass and 1.5 million energy: only a huge economy builds one.
 const NUKE_MASS_INCOME: i64 = 100;
 const NUKE_ENERGY_INCOME: i64 = 4_000;
@@ -219,7 +216,6 @@ struct Roster {
     tactical_launcher: BlueprintId,
     tactical_missile: BlueprintId,
     tactical_defense: BlueprintId,
-    field_workshops: [BlueprintId; 2],
     light_transport: BlueprintId,
     strategic_launcher: BlueprintId,
     strategic_missile: BlueprintId,
@@ -277,7 +273,6 @@ impl Roster {
             tactical_launcher: id("tactical_missile_launcher"),
             tactical_missile: id("tactical_missile"),
             tactical_defense: id("tactical_missile_defense"),
-            field_workshops: [id("field_workshop"), id("field_workshop_t3")],
             light_transport: id("t1_light_transport"),
             strategic_launcher: id("strategic_missile_launcher"),
             strategic_missile: id("strategic_missile"),
@@ -363,12 +358,11 @@ struct Forces {
     shields: usize,
     tactical_defenses: usize,
     tactical_launchers: Vec<LauncherInfo>,
-    stations: usize,
     transports: Vec<TransportInfo>,
     /// Idle T1 land combat units, which fit a light transport.
     idle_light_combat: Vec<(SimId, Vec2Fp)>,
     /// T1 land combat units on their way somewhere, such as new ones walking out to the rally
-    /// point, which will be idle, and fit a light transport, soon.
+    /// point, or sent at an enemy near home, which will be idle, and fit a light transport, soon.
     moving_light_combat: usize,
     strategic_launchers: Vec<LauncherInfo>,
     strategic_defenses: Vec<LauncherInfo>,
@@ -491,7 +485,7 @@ impl Difficulty {
                 max_point_defenses: 1,
                 first_wave: 6,
                 largest_wave: 12,
-                max_army: 16,
+                max_army: 15,
                 max_aircraft: 4,
                 max_fleet: 3,
                 first_attack_tick: 7_200,
@@ -652,6 +646,9 @@ pub struct AiBrain {
     enemy_home: Vec2Fp,
     /// +1 for Blue, -1 for Red, whose plan is Blue's turned about the map's center.
     side: i32,
+    /// In sudden death its commander holds where it stands on land, and the enemy's comes to it, rather than both going for each other: Blue on even
+    /// seeds, Red on odd ones, so that neither team is always the one waiting.
+    holds_last: bool,
     rng: SimRng,
     wave_size: usize,
     /// The most idle combat units seen since the last wave, and when that was first reached.
@@ -709,6 +706,7 @@ impl AiBrain {
             home: starts[team.index()],
             enemy_home: starts[team.enemy().index()],
             side: if team == Team::Blue { 1 } else { -1 },
+            holds_last: (team == Team::Blue) == seed.is_multiple_of(2),
             // Both teams draw the same numbers, so that on a mirrored map they make mirrored choices.
             rng: SimRng::new(seed ^ 0xA5A5_5A5A),
             wave_size: skill.first_wave,
@@ -765,6 +763,32 @@ impl AiBrain {
             .map(|(id, _)| id)
     }
 
+    /// Once the enemy it was going for is out of the match, the nearest enemy start still in
+    /// it, with the way there by land and the deep water off it worked out again. Its waves,
+    /// fleets and air strikes went on going for the empty start: on Scattered Isles (4v4, seed
+    /// 1, 2026-11-27) the last player of each side kept sending 150 aircraft and a fleet at the
+    /// base of an enemy wiped out at minute 45, until the time ran out at 100.
+    fn retarget(&mut self, world: &SimWorld) {
+        let live = world
+            .players_of(self.team.enemy())
+            .filter(|enemy| !world.eliminated[enemy.index()])
+            .map(|enemy| world.start_of(enemy))
+            .min_by_key(|start| {
+                let seen = self.plan_position(world, *start);
+                (start.distance_squared(&self.home), seen.x, seen.y)
+            });
+        let Some(start) = live else {
+            return;
+        };
+        let current_is_live = world.players_of(self.team.enemy()).any(|enemy| !world.eliminated[enemy.index()] && world.start_of(enemy) == self.enemy_home);
+        if current_is_live || start == self.enemy_home {
+            return;
+        }
+        self.enemy_home = start;
+        self.naval_plan = Some(self.plan_naval(world));
+        self.land_route = self.plan_land_route(world);
+    }
+
     pub const fn strategy(&self) -> &'static Strategy {
         self.strategy
     }
@@ -794,6 +818,7 @@ impl AiBrain {
             self.naval_plan = Some(self.plan_naval(world));
             self.land_route = self.plan_land_route(world);
         }
+        self.retarget(world);
         let mut forces = self.survey(world);
         let sightings = visible_enemies(world, self.team);
         if sightings.iter().any(|enemy| enemy.is_air) {
@@ -938,7 +963,12 @@ impl AiBrain {
                             forces.idle_light_combat.push((id, position));
                         }
                     }
-                    if order.kind == OrderKind::Move && unit.tier == 1 && finished && world.ecs.get::<&crate::sim::components::Boarding>(entity).is_err() {
+                    // Those sent at an enemy near home count too, as they come back idle there: on
+                    // Scattered Isles, Light Walkers sent at enemies near home counted as neither
+                    // idle nor moving, so a squad was built for the waiting transport again and
+                    // again, and forty-one stood at home (2026-11-28).
+                    let defending = order.kind == OrderKind::AttackMove && position.distance_squared(&self.home) <= wide_mul(fp_int(DEFEND_RADIUS_UNITS), fp_int(DEFEND_RADIUS_UNITS));
+                    if (order.kind == OrderKind::Move || defending) && unit.tier == 1 && finished && world.ecs.get::<&crate::sim::components::Boarding>(entity).is_err() {
                         forces.moving_light_combat += 1;
                     }
                 }
@@ -1042,21 +1072,41 @@ impl AiBrain {
                         forces.shields += 1;
                     } else if blueprint == roster.tactical_defense {
                         forces.tactical_defenses += 1;
-                    } else if roster.field_workshops.contains(&blueprint) {
-                        forces.stations += 1;
                     }
                 }
             }
         }
         // Extractors pay their upkeep before anything is built. Once raids take out the
-        // generators and less comes in than they cost, a generator under way never finishes.
+        // generators and less comes in than they cost, a generator under way never finishes. The
+        // radar, shields and other running structures with upkeep count with them: on Highland
+        // (2026-11-27) both sides lost every generator at 28 minutes, and their geothermal plants
+        // made a little more than the extractors cost but less than those and the T2 radar, so no
+        // crisis began, and four extractor upgrades and every build crawled at a fiftieth of their
+        // speed until the time ran out.
         let economy = &world.economies[self.player.index()];
-        forces.energy_crisis = economy.energy <= economy.energy_capacity / 20 && economy.energy_income <= forces.extractor_upkeep && forces.extractor_upkeep > Res::ZERO;
+        let standing_upkeep = forces.extractor_upkeep + self.running_upkeep(world);
+        forces.energy_crisis = economy.energy <= economy.energy_capacity / 20 && economy.energy_income <= standing_upkeep && forces.extractor_upkeep > Res::ZERO;
         if forces.energy_crisis {
             let busy = std::mem::take(&mut forces.busy_builders);
             forces.idle_builders.extend(busy);
         }
         forces
+    }
+
+    /// The energy a tick this player's finished, running structures other than extractors pay to
+    /// run: the upkeep of the radar, fabricators and the like, and shields' domes.
+    fn running_upkeep(&self, world: &SimWorld) -> Res {
+        world
+            .units
+            .iter()
+            .filter(|&&(_, entity)| {
+                world.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.owner == self.player && stats.is_structure)
+                    && world.ecs.get::<&Construction>(entity).is_err()
+                    && world.ecs.get::<&crate::sim::components::Paused>(entity).is_err()
+            })
+            .filter_map(|&(_, entity)| world.ecs.get::<&Blueprinted>(entity).ok().map(|unit| world.blueprints.get(unit.0)))
+            .filter(|unit| !unit.requires_deposit)
+            .fold(Res::ZERO, |total, unit| total + unit.upkeep + unit.shield.map_or(Res::ZERO, |shield| shield.upkeep))
     }
 
     fn command_builders(&mut self, world: &SimWorld, forces: &Forces, commands: &mut Vec<SimCommand>) {
@@ -1284,6 +1334,17 @@ impl AiBrain {
             }
             _ => {}
         }
+        // With no land route and mass running over, the yards and air factories its income wants
+        // come before more extractors, whose income it could not spend either (2026-11-27): on
+        // Scattered Isles both AIs' stores were full from the eighth minute, the yards waited
+        // behind seventy deposits, and whether a second came at all turned on a submarine's cost
+        // a few percent either way, one yard by the twentieth minute or four. Only from the
+        // income a second yard is wanted at: the first still waits for extractors.
+        if !self.land_route && mass_income >= self.naval(SECOND_NAVAL_FACTORY_INCOME) && economy.mass >= economy.mass_capacity * 9 / 10 {
+            if let Some(choice) = naval_choice().or_else(air_choice) {
+                return Some(choice);
+            }
+        }
         if let Some(cell) = self.nearest_deposit(world, forces, position, is_commander, planned) {
             return Some((roster.extractor, cell));
         }
@@ -1359,13 +1420,6 @@ impl AiBrain {
             if forces.tactical_launchers.len() + count_planned(roster.tactical_launcher) < launchers_wanted && world.can_build(builder, roster.tactical_launcher) {
                 if let Some(cell) = self.site_near_home(world, roster.tactical_launcher, 1, planned) {
                     return Some((roster.tactical_launcher, cell));
-                }
-            }
-            // Engineering stations beside the factories, which help with whatever is near.
-            let stations_wanted = if mass_income >= STATION_INCOME { (1 + (mass_income - STATION_INCOME) as usize / 40).min(MOST_STATIONS) } else { 0 };
-            if forces.stations + count_planned(roster.field_workshops[0]) < stations_wanted && world.can_build(builder, roster.field_workshops[0]) {
-                if let Some(cell) = self.station_site(world, forces, planned) {
-                    return Some((roster.field_workshops[0], cell));
                 }
             }
             // A strategic missile defense once the enemy has been seen with a launcher.
@@ -2253,25 +2307,6 @@ impl AiBrain {
         }
     }
 
-    /// Beside the first finished land factory, so that a station reaches what it builds, or
-    /// near home if there is none.
-    fn station_site(&self, world: &SimWorld, forces: &Forces, planned: &[(u32, u32)]) -> Option<(u32, u32)> {
-        let station = self.roster().field_workshops[0];
-        match forces.factories.iter().find(|factory| factory.finished) {
-            Some(factory) => {
-                // The search runs on the plan, which Red sees turned around: a factory's cell
-                // given as it is on the map sent Red's engineers to build beside Blue's base.
-                let size = footprint(world, factory.blueprint);
-                // The footprint's exact middle, which turns into its partner's.
-                let edge = |cell: u32| fp_int(cell as i32 * TERRAIN_CELL_UNITS + size * TERRAIN_CELL_UNITS / 2);
-                let middle = Vec2Fp::new(edge(factory.cell.0), edge(factory.cell.1));
-                let on_plan = self.plan_position(world, middle);
-                self.search_site(world, station, 1, cell_i32(cell_of(on_plan)), planned)
-            }
-            None => self.site_near_home(world, station, 1, planned),
-        }
-    }
-
     /// The commander's enhancements, one at a time, while it is idle at home and no enemy is near: the
     /// T2 fabrication pack, then the heavy cannon, then the T3 suite, each once the income can
     /// carry it without a stall.
@@ -2422,11 +2457,46 @@ impl AiBrain {
     fn command_army(&mut self, world: &SimWorld, forces: &Forces, sightings: &[Sighting], commands: &mut Vec<SimCommand>) {
         let haste = if self.land_route { 0 } else { NO_LAND_ROUTE_HASTE_TICKS };
         let sudden_death = world.current_tick >= (SUDDEN_DEATH_TICKS - haste).max(self.skill.commander_push_ticks);
+        let commander_attacking = forces.commander.and_then(|id| world.unit_entity(id)).is_some_and(|entity| world.ecs.get::<&Order>(entity).is_ok_and(|order| order.kind == OrderKind::AttackMove));
+        // In sudden death the commander goes for the enemy's whenever it has nothing else to do,
+        // or nothing left on land or at sea to fight with. It used to go only with a wave of idle
+        // units, and none formed: on Scattered Isles (4v4, seed 1, 2026-11-27) the last player of
+        // each side had no land army to send, and on Saddleback (2v2, seed 4) the armies were
+        // always out attacking or meeting raids at home, while both commanders stood idle at home
+        // for the last 15 minutes.
+        let nothing_left = forces.combat_units == 0 && forces.fleet.is_empty();
+        let commander_idle = forces.idle_builders.iter().any(|builder| Some(builder.id) == forces.commander);
+        // In sudden death one side's commander stands its ground on land and the other's comes
+        // for it. Both going for each other, two mirror-image commanders on Twin Passes (seed 19,
+        // 2026-11-28) crossed the lake between them at the same time, passed each other on the
+        // lake bed, where neither can fire, came out on the far shores, and turned back, for the
+        // last hour of the match. On a mirrored map they always cross together, so only one of
+        // them may go. Holding only once nothing else was left was not enough: on seed 10, with
+        // the ships and land units at their roles' speeds, each side kept two Siege Walkers that
+        // could not reach the other, and the commanders crossed the lake for 40 minutes.
+        let holds = sudden_death && self.holds_last;
+        if holds && commander_attacking {
+            let on_land = forces.commander.and_then(|id| world.unit_position(id)).is_some_and(|at| world.terrain.height_at(at.xy()) >= world.terrain.water_level());
+            if on_land {
+                commands.push(SimCommand::Stop { units: forces.commander.into_iter().collect() });
+            } else if let Some(commander) = forces.commander {
+                // Caught on the lake bed by a wave sent before sudden death, it goes back to land
+                // at home to hold there. Left with its old order, on Twin Passes seed 2
+                // (2026-12-03) both commanders stopped on the lake bed in each other's way, where
+                // neither can fire, and the other never got a new goal there, for 70 minutes.
+                commands.push(SimCommand::Move { units: vec![commander], goal: self.home });
+            }
+        }
+        if sudden_death && !holds && (nothing_left || commander_idle) && !commander_attacking && !commander_enhancing(world, forces) {
+            let goal = self.enemy_commander(world).and_then(|id| world.unit_position(id)).map_or(self.enemy_home, |at| at.xy());
+            if let Some(commander) = forces.commander.filter(|_| world.terrain.height_at(goal) >= world.terrain.water_level()) {
+                commands.push(SimCommand::AttackMove { units: vec![commander], goal });
+            }
+        }
         if sudden_death && world.current_tick.is_multiple_of(SUDDEN_DEATH_REAIM_TICKS) {
             let goal = self.enemy_commander(world).and_then(|id| world.unit_position(id)).map_or(self.enemy_home, |at| at.xy());
             let mut going = forces.attacking.clone();
-            let commander_attacking = forces.commander.and_then(|id| world.unit_entity(id)).is_some_and(|entity| world.ecs.get::<&Order>(entity).is_ok_and(|order| order.kind == OrderKind::AttackMove));
-            if commander_attacking && world.terrain.height_at(goal) >= world.terrain.water_level() {
+            if commander_attacking && !holds && world.terrain.height_at(goal) >= world.terrain.water_level() {
                 going.extend(forces.commander);
             }
             if !going.is_empty() {
@@ -2485,7 +2555,8 @@ impl AiBrain {
             let enemy_commander = self.enemy_commander(world);
             let goal = enemy_commander.and_then(|id| world.unit_position(id)).map_or(self.enemy_home, |at| at.xy());
             let mut everyone = movers.clone();
-            if !commander_enhancing(world, forces) && world.terrain.height_at(goal) >= world.terrain.water_level() {
+            // The holding commander stays put: sending it with the wave undid the hold above.
+            if !holds && !commander_enhancing(world, forces) && world.terrain.height_at(goal) >= world.terrain.water_level() {
                 everyone.extend(forces.commander);
             }
             commands.push(SimCommand::AttackMove { units: everyone, goal });
@@ -2617,7 +2688,10 @@ impl AiBrain {
         if world.terrain.height_at(at) < world.terrain.water_level() {
             return;
         }
-        // Only what is already in range, so that a shot never draws the commander forward.
+        // Only what is already in range, so that a shot never draws the commander forward, and
+        // nothing under the water, where the shot cannot go: a commander on the shore of the lake
+        // on Stillwater (seed 2, 2026-11-27) followed a submarine it had chosen onto the lakebed,
+        // where it cannot fire, and stood beside it for the last half hour with both armies idle.
         let Some(reach) = world.ecs.get::<&Combat>(entity).ok().map(|combat| combat.range) else {
             return;
         };
@@ -2627,7 +2701,7 @@ impl AiBrain {
         };
         let target = sightings
             .iter()
-            .filter(|enemy| !enemy.is_structure && !enemy.is_air && Some(enemy.id) != enemy_commander && enemy.position.distance_squared(&at) <= wide_mul(reach, reach))
+            .filter(|enemy| !enemy.is_structure && !enemy.is_air && !enemy.is_submerged && Some(enemy.id) != enemy_commander && enemy.position.distance_squared(&at) <= wide_mul(reach, reach))
             .max_by_key(|enemy| (worth(enemy.id), std::cmp::Reverse(enemy.position.distance_squared(&at)), std::cmp::Reverse(enemy.id)));
         if let Some(enemy) = target {
             commands.push(SimCommand::Discharge { unit: commander, target: enemy.id });

@@ -17,6 +17,7 @@ pub enum Shape {
     /// The bot's upper body and gun, which turn to aim.
     Bot,
     BotLegs,
+    HeavyWalkerLegs,
     /// The tank's turret and gun, which swivel to aim.
     Tank,
     TankHull,
@@ -97,9 +98,9 @@ pub enum Shape {
     /// A trimaran: a slim hull between two outriggers, joined by a team-colored cross deck under
     /// a tall emitter mast.
     EscortCorvette,
-    /// The land factory at tier 2: a side hall with two stacks.
+    /// The tier 2 land factory: a rail-mounted bridge crane between twin stacks.
     FactoryT2,
-    /// The land factory at tier 3: a stepped roof under a gantry, with three stacks.
+    /// The land factory at tier 3: twin side gantries around an open assembly lane.
     FactoryT3,
     /// An arched hangar with a runway and a control tower.
     AirFactory,
@@ -109,13 +110,13 @@ pub enum Shape {
     GeneratorT2,
     /// The tier 3 power generator: a domed reactor ringed with vents.
     GeneratorT3,
-    /// The tier 2 extractor: a collar with three pistons.
+    /// The tier 2 extractor: a bank of three hydraulic cylinders around a wellhead.
     ExtractorT2,
-    /// The tier 3 extractor: a tall collar with a glowing ring and four pistons.
+    /// The tier 3 extractor: a four-legged drilling tower topped by a crown block.
     ExtractorT3,
-    /// The tier 2 naval factory: a second gantry and a crane.
+    /// The tier 2 naval factory: a covered workshop and a single pier-mounted jib crane.
     NavalFactoryT2,
-    /// The tier 3 naval factory: tall piers lit along their length, two gantries, and a tower.
+    /// The tier 3 naval factory: a twin-girder bridge crane spanning the illuminated slip.
     NavalFactoryT3,
     /// Scaffolding around a structure being built: posts at the corners and rails between them.
     Scaffold,
@@ -149,8 +150,6 @@ pub enum Shape {
     HeavyPointDefense,
     /// A wall section: a block with crenellations along the top.
     Wall,
-    /// A field workshop: a pad with a tower, and a drone hovering over it.
-    FieldWorkshop,
     /// An air transport, pointing along +Y: a long body with a cargo bay under it and a fan
     /// in a ring at each side.
     Transport,
@@ -215,21 +214,17 @@ pub enum Shape {
     Cable,
     /// Where adjacency wiring meets a structure: a small box with a light on top.
     JunctionBox,
-    /// A support factory's bay: the T2 bay's walls, with two booms slanting across its floor in
-    /// place of the headquarters' gantries and stacks.
+    /// One service bench carries both arms along the north edge of the T2 support yard.
     FactoryT2Support,
-    /// The T3 bay's sloped walls, with four booms meeting over it in a diamond, and no gantry,
-    /// tower, or stacks.
+    /// Four independent tool stations leave an open cross aisle in the T3 support yard.
     FactoryT3Support,
-    /// An air factory's deck and pad, with a low service block along its north edge and two
-    /// booms slanting over the pad, in place of a hangar and towers.
+    /// A flight-line service bench with twin receivers and two tools on one edge of the pad.
     AirFactoryT2Support,
-    /// An air factory's deck and pad between two service blocks, with four booms meeting over
-    /// the pad.
+    /// Four round tool stations around an open pad, with a raised flight-control booth.
     AirFactoryT3Support,
-    /// A dock's piers, with two booms slanting over the slip in place of cranes and a workshop.
+    /// An outfitting dock with a low stores shed on one pier and two service arms.
     NavalFactoryT2Support,
-    /// A dock's piers and lit seawalls, with four booms meeting over the slip in a diamond.
+    /// A heavy fitting-out dock with twin lift towers, four corner arms and an open slip.
     NavalFactoryT3Support,
     /// A torpedo launcher's turret, low on the water: a wide team-colored drum, and two tubes
     /// under a hood.
@@ -268,8 +263,6 @@ pub enum Shape {
     ShieldGeneratorT3,
     /// The T3 mass fabricator: a core on a slab, between four cooling fins in an X.
     FabricatorT3,
-    /// The T3 field workshop: a pad with two masts, their drones' booms crossing over it.
-    FieldWorkshopT3,
     /// The T3 artillery's emplacement, filling its four by four footprint: a slab ringed by
     /// sloped revetments, bunkers at its corners, ammunition rails, and a turntable for the gun.
     ArtilleryEmplacement,
@@ -298,10 +291,30 @@ pub enum Shape {
     /// An artillery round, a bomb, or a flak shell in flight: a dark slug along x, the way it
     /// flies, with a narrower nose and a glowing base, where a `Shell` is all glow.
     Round,
+    /// A gun's muzzle flash, out along +Y from its muzzle at -Y: a white-hot core in a star of
+    /// flame, drawn for a moment as it fires (`render::effects`).
+    MuzzleFlash,
+    /// A ship's single gun on a drum, drawn on its own so that it turns to aim, as a
+    /// `NavalTurret` is: the frigate's, the destroyer's, the cruiser's, and a submarine's deck
+    /// gun, each drawn as large as its ship's own.
+    DeckGun,
+    /// The anti-air gun a ship carries, drawn on its own so that it turns to aim.
+    ShipAntiAir,
+    /// The SAM rack a ship carries, drawn on its own so that it turns to aim.
+    ShipSam,
+    /// A ball turret slung under an aircraft's nose, with two barrels: a gunship's or a
+    /// transport's guns at the ground, which turn to what they fire at.
+    ChinTurret,
+    /// A small turret on an aircraft's back with two barrels, drawn on its own so that it turns
+    /// to aim: its guns against other aircraft.
+    DorsalTurret,
+    /// A small gun on a pintle drum, drawn on its own so that it turns to aim: the land scout's
+    /// and the combat engineer's.
+    PintleGun,
 }
 
 impl Shape {
-    pub const ALL: [Self; 136] = [
+    pub const ALL: [Self; 142] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -309,6 +322,7 @@ impl Shape {
         Self::EngineerHull,
         Self::Bot,
         Self::BotLegs,
+        Self::HeavyWalkerLegs,
         Self::Tank,
         Self::TankHull,
         Self::Artillery,
@@ -378,7 +392,6 @@ impl Shape {
         Self::TorpedoBoat,
         Self::HeavyPointDefense,
         Self::Wall,
-        Self::FieldWorkshop,
         Self::Transport,
         Self::Scout,
         Self::FighterBomber,
@@ -427,7 +440,6 @@ impl Shape {
         Self::ArtilleryGunT3,
         Self::ShieldGeneratorT3,
         Self::FabricatorT3,
-        Self::FieldWorkshopT3,
         Self::ArtilleryEmplacement,
         Self::FlakHull,
         Self::AntiAirMount,
@@ -438,6 +450,13 @@ impl Shape {
         Self::ArtilleryPad,
         Self::LaserTurret,
         Self::Round,
+        Self::MuzzleFlash,
+        Self::DeckGun,
+        Self::ShipAntiAir,
+        Self::ShipSam,
+        Self::ChinTurret,
+        Self::DorsalTurret,
+        Self::PintleGun,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -459,7 +478,22 @@ impl Shape {
     /// Whether the shape throws a shadow on the ground. Markers, see-through domes, and shells
     /// too small to see do not.
     pub const fn casts_shadow(self) -> bool {
-        !matches!(self, Self::Dome | Self::SelectionRing | Self::SelectionBox | Self::Shell | Self::Round | Self::Fireball | Self::Smoke | Self::Wake | Self::Scar | Self::Apron | Self::Beam | Self::Cable)
+        !matches!(
+            self,
+            Self::Dome
+                | Self::SelectionRing
+                | Self::SelectionBox
+                | Self::Shell
+                | Self::Round
+                | Self::Fireball
+                | Self::MuzzleFlash
+                | Self::Smoke
+                | Self::Wake
+                | Self::Scar
+                | Self::Apron
+                | Self::Beam
+                | Self::Cable
+        )
     }
 
     /// Whether its action is how far open its doors are, rather than recoil or work: the
@@ -508,7 +542,7 @@ impl Shape {
 
     /// Whether the shape is a pair of legs, which swing as the unit walks.
     pub const fn walks(self) -> bool {
-        matches!(self, Self::CommanderLegs | Self::BotLegs | Self::FieldRigLegs)
+        matches!(self, Self::CommanderLegs | Self::BotLegs | Self::HeavyWalkerLegs | Self::FieldRigLegs)
     }
 }
 
@@ -556,6 +590,35 @@ impl Material {
 
 /// How a part moves, as flags above a vertex's material. Each moves about the vertex's pivot,
 /// driven by the instance's phase (the hull color's last byte) or action (the glow's last byte).
+/// An engineer's arms, in its shape's own space: how far apart side by side, where each turns at
+/// its shoulder and its elbow, and the tip of the tool at its end that its beam leaves from, as
+/// (forward, up). The shader's `ENGINEER_SHOULDER` matches.
+pub const ENGINEER_ARM_SPACING: f32 = 0.12;
+pub const ENGINEER_SHOULDER: [f32; 2] = [-0.12, 0.06];
+pub const ENGINEER_ELBOW: [f32; 2] = [0.12, 0.36];
+pub const ENGINEER_TOOL_TIP: [f32; 2] = [0.38, 0.18];
+/// How far an engineer's arm is folded when stowed, in radians, at the shoulder (back over its
+/// hull) and at the elbow (the forearm folded down along the upper arm). The shader's match.
+pub const ENGINEER_FOLD: [f32; 2] = [1.75, -1.85];
+
+/// Where the tip of the tool on the end of each of an engineer's `arms` arms is, in its shape's
+/// own space, with its arms reached out by `reach`, from 0 for stowed to 1, as the shader folds them.
+pub fn engineer_tool_tips(arms: usize, reach: f32) -> impl Iterator<Item = [f32; 3]> {
+    let fold = 1.0 - reach.clamp(0.0, 1.0);
+    let turn = |point: [f32; 2], pivot: [f32; 2], angle: f32| {
+        let (sin, cos) = angle.sin_cos();
+        let arm = [point[0] - pivot[0], point[1] - pivot[1]];
+        [pivot[0] + arm[0] * cos - arm[1] * sin, pivot[1] + arm[0] * sin + arm[1] * cos]
+    };
+    let tip = turn(turn(ENGINEER_TOOL_TIP, ENGINEER_ELBOW, fold * ENGINEER_FOLD[1]), ENGINEER_SHOULDER, fold * ENGINEER_FOLD[0]);
+    (0..arms).map(move |index| [(index as f32 - (arms as f32 - 1.0) * 0.5) * ENGINEER_ARM_SPACING, tip[0], tip[1]])
+}
+
+/// Where a commander's build beam leaves it, in its shape's own space: the emitter on its left forearm.
+pub const COMMANDER_TOOL_TIP: [f32; 3] = [-0.37, 0.34, -0.02];
+/// Where a field rig's build beam leaves it: the tip of the tool arm on its left.
+pub const FIELD_RIG_TOOL_TIP: [f32; 3] = [-0.22, 0.38, 0.05];
+
 pub mod motion {
     /// Turns about the vertical line through the pivot, once per phase.
     pub const SPIN: u32 = 1 << 8;
@@ -571,6 +634,12 @@ pub mod motion {
     /// A door leaf, slid by the action, from shut at 0 to its pivot's offset at 1: for a door,
     /// the pivot is the way it slides and how far, not a point.
     pub const DOOR: u32 = 1 << 13;
+    /// An engineer's upper arm, folded back about its shoulder, the pivot, by one less the
+    /// instance's reach: stowed at 0, reached out at 1.
+    pub const ARM: u32 = 1 << 14;
+    /// An engineer's forearm, folded about its elbow, the pivot, and then with the upper arm
+    /// about the shoulder (`ENGINEER_SHOULDER`), by one less the instance's reach.
+    pub const FOREARM: u32 = 1 << 15;
     /// The bits that hold the material.
     pub const MATERIAL_MASK: u32 = 0xff;
     /// How far up the top byte holds how open the vertex is to the sky: 255 for nothing in
@@ -603,6 +672,53 @@ struct MeshBuilder {
     /// How far each side of a box drawn now leans in, as a share of its height (`ARMOR_SLOPE`),
     /// or zero for upright boxes.
     slope: f32,
+    /// The muzzles of the guns and launchers drawn so far, where shots leave them.
+    muzzles: Vec<Muzzle>,
+    /// The pivot of the barrel drawn last, which its muzzle is raised and lowered about.
+    barrel_pivot: Option<Vec3>,
+    /// Which of its unit's weapons the muzzles drawn next belong to, for a shape that carries
+    /// more than one: 0 for the main one, then the extra ones in order.
+    weapon: u8,
+}
+
+/// Where a shot leaves a shape: the tip of a barrel, or the mouth of a launcher, in the shape's
+/// own box. Drawing only: the simulation fires from the top of its unit, and a shot is drawn
+/// leaving its muzzle instead (`render::instances`), with a flash and smoke there
+/// (`render::effects`).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Muzzle {
+    pub at: [f32; 3],
+    /// What its barrel turns about as it is raised (`motion::RECOIL`'s pivot): the muzzle
+    /// itself, for one that is not raised.
+    pub hinge: [f32; 3],
+    /// How wide its bore is, as a share of the box, which sizes its flash.
+    pub bore: f32,
+    /// Which of its unit's weapons fires from it: 0 for the main one, then the extra ones.
+    pub weapon: u8,
+}
+
+impl Muzzle {
+    /// How steeply it points as modeled, in radians of the shape's own space: zero for level.
+    pub fn modeled_pitch(&self) -> f32 {
+        let (along, up) = (self.at[1] - self.hinge[1], self.at[2] - self.hinge[2]);
+        if along.abs() + up.abs() < 1e-6 {
+            0.0
+        } else {
+            up.atan2(along.max(1e-6))
+        }
+    }
+
+    /// Where it is with its barrel raised by `pitch` radians about its hinge, as the shader
+    /// raises it (`animate`, for `motion::RECOIL`).
+    pub fn raised(&self, pitch: f32) -> [f32; 3] {
+        let (sin, cos) = pitch.sin_cos();
+        let (along, up) = (self.at[1] - self.hinge[1], self.at[2] - self.hinge[2]);
+        [
+            self.at[0],
+            self.hinge[1] + along * cos - up * sin,
+            self.hinge[2] + along * sin + up * cos,
+        ]
+    }
 }
 
 impl MeshBuilder {
@@ -612,6 +728,9 @@ impl MeshBuilder {
 
     /// Adds the parts `draw` makes as moving parts, then goes back to still ones.
     fn moving(&mut self, motion: u32, pivot: [f32; 3], draw: impl FnOnce(&mut Self)) {
+        if motion & motion::RECOIL != 0 {
+            self.barrel_pivot = Some(Vec3::from(pivot));
+        }
         let (before, before_pivot) = (self.motion, self.pivot);
         self.motion = motion;
         self.pivot = Vec3::from(pivot);
@@ -643,14 +762,29 @@ impl MeshBuilder {
         }
     }
 
-    /// A muzzle flash around a gun's tip, which shows only just after it fires.
+    /// A gun's muzzle, at the tip of the barrel drawn last, `half` as wide as its flash. The
+    /// flash itself, and the smoke after it, are effects drawn where the muzzle is as it fires
+    /// (`render::effects`): a block of glow in the model could not follow a barrel raised to
+    /// aim, nor drift off as smoke does.
     fn flash(&mut self, at: [f32; 3], half: f32) {
-        let before = self.material;
-        self.paint(Material::Glow);
-        let min = at.map(|value| (value - half).max(-0.5));
-        let max = at.map(|value| (value + half).min(0.5));
-        self.moving(motion::FLASH, at, |mesh| mesh.block(min, max));
-        self.paint(before);
+        let hinge = self.barrel_pivot.map_or(at, |pivot| pivot.to_array());
+        self.muzzles.push(Muzzle {
+            at,
+            hinge,
+            bore: half,
+            weapon: self.weapon,
+        });
+    }
+
+    /// The mouth of a launcher or tube, which a missile or torpedo leaves from, `half` as wide
+    /// as the smoke it throws out, not raised to aim.
+    fn launcher_mouth(&mut self, at: [f32; 3], half: f32) {
+        self.muzzles.push(Muzzle {
+            at,
+            hinge: at,
+            bore: half,
+            weapon: self.weapon,
+        });
     }
 
     /// Adds a flat, convex polygon facing away from `part_center`.
@@ -784,12 +918,12 @@ impl MeshBuilder {
     }
 
     /// A half-round roof along Y, from the side walls at `half_width` up to `rise` above `z`.
-    fn arch(&mut self, half_width: f32, y: [f32; 2], z: f32, rise: f32, segments: usize) {
+    fn arch(&mut self, center_x: f32, half_width: f32, y: [f32; 2], z: f32, rise: f32, segments: usize) {
         let at = |index: usize, y: f32| {
             let angle = index as f32 / segments as f32 * std::f32::consts::PI;
-            Vec3::new(angle.cos() * half_width, y, z + angle.sin() * rise)
+            Vec3::new(center_x + angle.cos() * half_width, y, z + angle.sin() * rise)
         };
-        let part_center = Vec3::new(0.0, (y[0] + y[1]) * 0.5, z);
+        let part_center = Vec3::new(center_x, (y[0] + y[1]) * 0.5, z);
         for index in 0..segments {
             self.face(&[at(index, y[0]), at(index + 1, y[0]), at(index + 1, y[1]), at(index, y[1])], part_center);
         }
@@ -1184,61 +1318,38 @@ impl MeshBuilder {
     /// together at the elbow and the wrist so that they move as one, each with a tool at its end
     /// that glows at work. An engineer's tech level is the number of its arms.
     fn engineer_arms(&mut self, arms: usize) {
-        let spacing = 0.12;
+        let spacing = ENGINEER_ARM_SPACING;
         let xs: Vec<f32> = (0..arms).map(|index| (index as f32 - (arms as f32 - 1.0) * 0.5) * spacing).collect();
         let half = xs.last().copied().unwrap_or(0.0);
+        let [shoulder_y, shoulder_z] = ENGINEER_SHOULDER;
+        let [elbow_y, elbow_z] = ENGINEER_ELBOW;
+        let [tip_y, tip_z] = ENGINEER_TOOL_TIP;
         self.paint(Material::Trim);
         self.frustum([0.0, -0.12], [-0.12, 0.02], [0.24 + half * 0.4, 0.2 + half * 0.4], 8);
         self.paint(Material::Metal);
         self.frustum([0.0, -0.12], [0.02, 0.1], [0.08 + half * 0.8, 0.07 + half * 0.8], 6);
+        // Each arm folds at the shoulder and the elbow: stowed back over the hull while it drives,
+        // and reached out in front while it works.
         for &x in &xs {
-            self.paint(Material::Hull);
-            self.beam([x, -0.12, 0.06], [x, 0.12, 0.36], 0.05, 0.05);
-            self.beam([x, 0.12, 0.36], [x, 0.36, 0.3], 0.042, 0.04);
-            self.paint(Material::Metal);
-            self.frustum([x, 0.38], [0.3, 0.36], [0.045, 0.045], 6);
+            let elbow = [x, elbow_y, elbow_z];
+            self.moving(motion::ARM, [x, shoulder_y, shoulder_z], |mesh| {
+                mesh.paint(Material::Hull);
+                mesh.beam([x, shoulder_y, shoulder_z], elbow, 0.05, 0.05);
+            });
+            self.moving(motion::FOREARM, elbow, |mesh| {
+                mesh.paint(Material::Hull);
+                mesh.beam(elbow, [x, tip_y - 0.02, 0.3], 0.042, 0.04);
+                mesh.paint(Material::Metal);
+                mesh.frustum([x, tip_y], [0.3, 0.36], [0.045, 0.045], 6);
+            });
             self.paint(Material::Glow);
-            self.moving(motion::PULSE, [x, 0.38, 0.25], |mesh| mesh.frustum([x, 0.38], [0.18, 0.3], [0.026, 0.056], 6));
+            self.moving(motion::PULSE | motion::FOREARM, elbow, |mesh| mesh.frustum([x, tip_y], [tip_z, 0.3], [0.026, 0.056], 6));
         }
         self.paint(Material::Metal);
-        self.block([-half - 0.05, 0.08, 0.3], [half + 0.05, 0.16, 0.42]);
+        self.moving(motion::ARM, [0.0, shoulder_y, shoulder_z], |mesh| mesh.block([-half - 0.05, 0.08, 0.3], [half + 0.05, 0.16, 0.42]));
         if arms > 1 {
-            self.block([-half - 0.03, 0.33, 0.27], [half + 0.03, 0.39, 0.33]);
+            self.moving(motion::FOREARM, [0.0, elbow_y, elbow_z], |mesh| mesh.block([-half - 0.03, 0.33, 0.27], [half + 0.03, 0.39, 0.33]));
         }
-    }
-
-    /// A field workshop's pad, with the team's edging round it.
-    fn workshop_pad(&mut self) {
-        self.paint(Material::Hull);
-        self.bevel([-0.5, -0.5, -0.5], [0.5, 0.5, -0.38], 0.03);
-        self.paint(Material::Trim);
-        for (min, max) in [([-0.47, -0.47], [0.47, -0.41]), ([-0.47, 0.41], [0.47, 0.47]), ([-0.47, -0.41], [-0.41, 0.41]), ([0.41, -0.41], [0.47, 0.41])] {
-            self.block([min[0], min[1], -0.39], [max[0], max[1], -0.37]);
-        }
-    }
-
-    /// A field workshop's mast standing at `foot`, its boom at `height` reaching out to a drone
-    /// hovering over `drone`, lit while it works.
-    fn workshop_mast(&mut self, foot: [f32; 2], drone: [f32; 2], height: f32) {
-        self.paint(Material::Trim);
-        self.frustum(foot, [-0.38, 0.12], [0.16, 0.12], 8);
-        self.paint(Material::Metal);
-        self.frustum(foot, [0.12, height - 0.04], [0.04, 0.03], 6);
-        self.beam([foot[0], foot[1], height - 0.06], [drone[0] - 0.01, drone[1] - 0.01, height], 0.025, 0.025);
-        self.paint(Material::Hull);
-        self.bevel([drone[0] - 0.11, drone[1] - 0.11, height - 0.1], [drone[0] + 0.11, drone[1] + 0.11, height - 0.02], 0.02);
-        self.paint(Material::Glow);
-        self.moving(motion::PULSE, [0.0; 3], |mesh| mesh.ball([drone[0], drone[1], height - 0.13], 0.04, 6, 3));
-    }
-
-    /// Lights at the corners of a field workshop's pad, lit while it works.
-    fn workshop_lights(&mut self) {
-        self.paint(Material::Glow);
-        self.moving(motion::PULSE, [0.0; 3], |mesh| {
-            for (x, y) in [(-0.4_f32, -0.4_f32), (0.4, -0.4), (-0.4, 0.4), (0.4, 0.4)] {
-                mesh.block([x - 0.02, y - 0.02, -0.38], [x + 0.02, y + 0.02, -0.36]);
-            }
-        });
     }
 
     /// A transport's ducted rotor at `at`, of `radius`: a duct, a team-colored ring over it if
@@ -1276,7 +1387,12 @@ impl MeshBuilder {
             self.paint(Material::Hull);
             self.body(foot[0] + x * scale, &[station(-0.26, 0.05, 0.11), station(0.2, 0.05, 0.41)], 6);
             self.paint(Material::Glow);
-            self.body(foot[0] + x * scale, &[station(0.2, 0.05, 0.41), station(0.3, 0.0, 0.475)], 6);
+            self.body(
+                foot[0] + x * scale,
+                &[station(0.2, 0.05, 0.41), station(0.3, 0.0, 0.475)],
+                6,
+            );
+            self.launcher_mouth(at(x, 0.3, 0.475), 0.05 * scale);
         }
     }
 
@@ -1293,8 +1409,13 @@ impl MeshBuilder {
         for side in [-0.4_f32, 0.4] {
             let from = [x + side * size, y + way * size * 0.3, z + size * 0.6];
             let to = [x + side * size, y + way * size * 2.3, z + size * 1.5];
-            self.moving(motion::RECOIL, from, |mesh| mesh.beam(from, to, size * 0.16, size * 0.16));
-            self.flash(to, size * 0.3);
+            self.moving(motion::RECOIL, from, |mesh| {
+                mesh.beam(from, to, size * 0.16, size * 0.16)
+            });
+            // Guns facing aft, as the strategic bomber's tail guns, are only for show.
+            if !aft {
+                self.flash(to, size * 0.3);
+            }
         }
     }
 
@@ -1419,6 +1540,11 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.beam([x, 0.0, 0.18], [x, 0.08, 0.02], 0.06, 0.06);
             }
             mesh.bevel([-0.43, 0.06, -0.08], [-0.31, 0.24, 0.04], 0.03);
+            // The build emitter on the end of its left forearm, which its build beam leaves from.
+            mesh.paint(Material::Metal);
+            mesh.body(-0.37, &[[0.23, 0.045, 0.045, -0.02], [0.3, 0.035, 0.035, -0.02]], 6);
+            mesh.paint(Material::Glow);
+            mesh.moving(motion::PULSE, [-0.37, 0.32, -0.02], |mesh| mesh.body(-0.37, &[[0.3, 0.028, 0.028, -0.02], [0.34, 0.012, 0.012, -0.02]], 6));
             mesh.paint(Material::Metal);
             mesh.bevel([0.31, 0.0, -0.04], [0.45, 0.28, 0.1], 0.03);
             mesh.moving(motion::RECOIL, [0.38, 0.0, 0.03], |mesh| mesh.body(0.38, &[[0.26, 0.04, 0.04, 0.03], [0.5, 0.032, 0.032, 0.03]], 6));
@@ -1494,20 +1620,42 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 });
             }
         }
+        // Splayed legs and broad toe plates carry the heavy walker's shoulder guns.
+        Shape::HeavyWalkerLegs => {
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.23, -0.10, -0.10], [0.23, 0.10, 0.02], 0.03);
+            for side in [-1.0_f32, 1.0] {
+                let hip = [side * 0.18, 0.0, -0.05];
+                let knee = [side * 0.34, 0.15, -0.25];
+                let ankle = [side * 0.36, -0.07, -0.43];
+                mesh.moving(motion::SWING, hip, |mesh| {
+                    mesh.paint(Material::Hull);
+                    mesh.beam(hip, knee, 0.094, 0.075);
+                    mesh.paint(Material::Metal);
+                    mesh.beam(knee, ankle, 0.069, 0.058);
+                    mesh.paint(Material::Trim);
+                    mesh.bevel([knee[0] - 0.083, 0.09, -0.30], [knee[0] + 0.083, 0.22, -0.20], 0.026);
+                    mesh.paint(Material::Hull);
+                    mesh.bevel([ankle[0] - 0.11, -0.17, -0.50], [ankle[0] + 0.11, 0.24, -0.41], 0.043);
+                });
+            }
+        }
         // A hull with a sloped front and an engine grille, between tracks under fenders.
         Shape::TankHull => {
-            // Long and lean: narrow tracks and a long hull, under a turret that overhangs it.
-            mesh.paint(Material::Metal);
-            for (low, high) in [(-0.3_f32, -0.16_f32), (0.16, 0.3)] {
-                mesh.bevel([low, -0.5, -0.5], [high, 0.34, -0.27], 0.05);
+            // Separate track pods stay visible either side of the round, swivelling turret.
+            for side in [-1.0_f32, 1.0] {
+                let x = side * 0.295;
+                mesh.paint(Material::Metal);
+                mesh.bevel([x - 0.088, -0.49, -0.50], [x + 0.088, 0.39, -0.27], 0.057);
+                mesh.paint(Material::Hull);
+                mesh.bevel([x - 0.095, -0.43, -0.29], [x + 0.095, 0.29, -0.17], 0.043);
+                mesh.paint(Material::Trim);
+                mesh.bevel([x - 0.085, 0.15, -0.18], [x + 0.085, 0.28, -0.15], 0.025);
             }
             mesh.paint(Material::Hull);
-            for (low, high) in [(-0.31_f32, -0.15_f32), (0.15, 0.31)] {
-                mesh.block([low, -0.5, -0.27], [high, 0.36, -0.24]);
-            }
             mesh.cuboid(
-                [Vec3::new(-0.17, -0.47, -0.44), Vec3::new(0.17, -0.47, -0.44), Vec3::new(0.17, 0.36, -0.44), Vec3::new(-0.17, 0.36, -0.44)],
-                [Vec3::new(-0.17, -0.47, -0.1), Vec3::new(0.17, -0.47, -0.1), Vec3::new(0.17, 0.12, -0.1), Vec3::new(-0.17, 0.12, -0.1)],
+                [Vec3::new(-0.234, -0.47, -0.44), Vec3::new(0.234, -0.47, -0.44), Vec3::new(0.234, 0.36, -0.44), Vec3::new(-0.234, 0.36, -0.44)],
+                [Vec3::new(-0.234, -0.47, -0.1), Vec3::new(0.234, -0.47, -0.1), Vec3::new(0.234, 0.12, -0.1), Vec3::new(-0.234, 0.12, -0.1)],
             );
             mesh.paint(Material::Metal);
             for y in [-0.42_f32, -0.35, -0.28] {
@@ -1662,6 +1810,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 for lift in [-0.035_f32, 0.035] {
                     let cap = Vec3::from(front) + Vec3::X * x + up * lift;
                     mesh.beam(cap.to_array(), (cap + along * 0.02).to_array(), 0.02, 0.025);
+                    mesh.launcher_mouth((cap + along * 0.02).to_array(), 0.025);
                 }
             }
             mesh.paint(Material::Metal);
@@ -1709,8 +1858,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 [Vec3::new(-0.22, -0.01, 0.06), Vec3::new(0.22, -0.01, 0.06), Vec3::new(0.22, 0.03, 0.06), Vec3::new(-0.22, 0.03, 0.06)],
             );
         }
-        // An open-air assembly bay: a floor open at both ends, east and west, between long walls,
-        // under a gantry crane, so that what it builds can be seen and drives out either end.
+        // A starter workshop with a single jib crane at the side of its open yard.
         Shape::Factory => {
             mesh.factory_floor();
 
@@ -1721,16 +1869,18 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.paint(Material::Trim);
                 mesh.block([-0.44, y, -0.14], [0.44, y + 0.14, -0.1]);
             }
-            // A gantry crane across the bay, with its hoist over the middle.
+            // The counterweight sits over the service wall. Its short jib reaches in from one side.
             mesh.paint(Material::Metal);
-            for y in [-0.47_f32, 0.39] {
-                mesh.block([-0.04, y, -0.1], [0.04, y + 0.08, 0.3]);
-            }
-            mesh.block([-0.05, -0.47, 0.26], [0.05, 0.47, 0.34]);
+            mesh.frustum([0.14, 0.415], [-0.1, 0.18], [0.077, 0.055], 8);
+            mesh.beam([0.14, 0.425, 0.08], [0.02, 0.15, 0.26], 0.023, 0.022);
             mesh.paint(Material::Trim);
-            mesh.block([-0.07, -0.08, 0.14], [0.07, 0.08, 0.26]);
+            mesh.beam([0.16, 0.46, 0.20], [-0.025, 0.055, 0.28], 0.047, 0.045);
+            mesh.paint(Material::Hull);
+            mesh.bevel([0.065, 0.35, 0.12], [0.22, 0.495, 0.28], 0.027);
+            mesh.paint(Material::Metal);
+            mesh.block([-0.049, 0.041, 0.075], [0.005, 0.09, 0.26]);
             mesh.paint(Material::Glow);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([-0.025, -0.025, 0.09], [0.025, 0.025, 0.14]));
+            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([-0.049, 0.041, 0.045], [0.005, 0.09, 0.075]));
             // A smokestack at the west end of the north wall.
             mesh.paint(Material::Metal);
             mesh.frustum([-0.36, 0.43], [-0.1, 0.42], [0.05, 0.04], 6);
@@ -1879,18 +2029,20 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             }
         }
         Shape::FlakPit => {
-            // Four walls round a sunken floor.
-            mesh.paint(Material::Hull);
-            mesh.bevel([-0.49, 0.33, -0.5], [0.49, 0.49, -0.18], 0.04);
-            mesh.bevel([-0.49, -0.49, -0.5], [0.49, -0.33, -0.18], 0.04);
-            mesh.bevel([0.33, -0.33, -0.5], [0.49, 0.33, -0.18], 0.04);
-            mesh.bevel([-0.49, -0.33, -0.5], [-0.33, 0.33, -0.18], 0.04);
+            // Low revetments open onto the central turntable from both ends.
             mesh.paint(Material::Panel);
-            mesh.block([-0.33, -0.33, -0.5], [0.33, 0.33, -0.44]);
+            mesh.frustum([0.0, 0.0], [-0.50, -0.44], [0.46, 0.45], 8);
+            for side in [-1.0_f32, 1.0] {
+                let x = side * 0.36;
+                mesh.paint(Material::Hull);
+                mesh.bevel([x - 0.095, -0.36, -0.47], [x + 0.095, 0.36, -0.25], 0.058);
+                mesh.paint(Material::Trim);
+                mesh.bevel([x - 0.065, -0.27, -0.26], [x + 0.065, -0.05, -0.23], 0.018);
+            }
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.0], [-0.44, -0.18], [0.27, 0.17], 8);
             mesh.paint(Material::Trim);
-            mesh.frustum([0.0, 0.0], [-0.44, -0.36], [0.27, 0.25], 8);
-            mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [-0.36, -0.05], [0.19, 0.16], 8);
+            mesh.frustum([0.0, 0.0], [-0.18, -0.07], [0.20, 0.20], 8);
         }
         Shape::SamOutriggers => {
             mesh.paint(Material::Hull);
@@ -1942,9 +2094,8 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.block([-0.11, 0.16, -0.22], [0.11, 0.175, -0.15]);
             mesh.paint(Material::Trim);
             mesh.block([-0.07, 0.17, -0.26], [0.07, 0.44, -0.25]);
+            // Its gun is a `Shape::PintleGun` of its own on the cab's roof, which turns to aim.
             mesh.paint(Material::Metal);
-            mesh.body(0.0, &[[0.18, 0.02, 0.02, -0.08], [0.46, 0.016, 0.016, -0.08]], 6);
-            mesh.flash([0.0, 0.45, -0.08], 0.035);
             mesh.frustum([0.0, -0.3], [-0.26, 0.2], [0.025, 0.02], 6);
             mesh.paint(Material::Trim);
             mesh.moving(motion::SPIN, [0.0, -0.3, 0.0], |mesh| {
@@ -1965,12 +2116,22 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 [Vec3::new(-0.3, -0.3, 0.3), Vec3::new(0.3, -0.3, 0.3), Vec3::new(0.3, -0.06, 0.4), Vec3::new(-0.3, -0.06, 0.4)],
             );
             mesh.paint(Material::Metal);
+            // Four tubes, each with a heavy ring at its mouth, which all four fire from in turn.
             mesh.moving(motion::RECOIL, [0.0, -0.1, 0.3], |mesh| {
                 for x in [-0.21_f32, -0.07, 0.07, 0.21] {
-                    mesh.body(x, &[[-0.3, 0.055, 0.055, 0.27], [0.12, 0.055, 0.055, 0.43]], 6);
+                    mesh.body(
+                        x,
+                        &[[-0.3, 0.055, 0.055, 0.27], [0.12, 0.055, 0.055, 0.43]],
+                        6,
+                    );
+                    mesh.body(
+                        x,
+                        &[[0.04, 0.066, 0.066, 0.4], [0.14, 0.066, 0.066, 0.432]],
+                        6,
+                    );
                 }
             });
-            for x in [-0.21_f32, 0.21] {
+            for x in [-0.21_f32, -0.07, 0.07, 0.21] {
                 mesh.flash([x, 0.14, 0.44], 0.055);
             }
             // A stub arm either side, to steady it, and a visor low on its front.
@@ -1995,11 +2156,14 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             });
         }
         Shape::HeavyWalker => {
-            mesh.prism(&[[-0.3, -0.18], [0.3, -0.18], [0.34, 0.04], [0.22, 0.22], [-0.22, 0.22], [-0.34, 0.04]], [-0.06, 0.3], [0.8, 1.0]);
+            // Narrow waist below the armored shoulder yoke exposes the articulated knees.
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.15, -0.13, -0.06], [0.15, 0.12, 0.14], 0.035);
+            mesh.paint(Material::Trim);
+            mesh.prism(&[[-0.26, -0.18], [0.26, -0.18], [0.33, 0.03], [0.18, 0.20], [-0.18, 0.20], [-0.33, 0.03]], [0.09, 0.30], [0.78, 1.0]);
             mesh.paint(Material::Hull);
-            mesh.bevel([-0.28, -0.18, 0.3], [0.28, 0.02, 0.34], 0.02);
             for x in [-0.4_f32, 0.4] {
-                mesh.bevel([x - 0.1, -0.14, 0.04], [x + 0.1, 0.16, 0.26], 0.05);
+                mesh.bevel([x - 0.1, -0.19, 0.065], [x + 0.1, 0.18, 0.31], 0.055);
             }
             mesh.paint(Material::Metal);
             mesh.moving(motion::RECOIL, [0.0, 0.16, 0.14], |mesh| {
@@ -2090,11 +2254,6 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Glow);
             mesh.block([-0.05, 0.43, 0.04], [0.05, 0.45, 0.07]);
         }
-        Shape::FieldWorkshop => {
-            mesh.workshop_pad();
-            mesh.workshop_mast([-0.18, -0.18], [0.23, 0.19], 0.34);
-            mesh.workshop_lights();
-        }
         Shape::Wall => {
             mesh.paint(Material::Hull);
             mesh.bevel([-0.5, -0.5, -0.5], [0.5, 0.5, 0.25], 0.04);
@@ -2168,6 +2327,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.block([-0.5, -0.5, -0.5], [0.5, 0.5, -0.15]);
             mesh.paint(Material::Hull);
             mesh.beam([0.0, -0.3, -0.1], [0.0, 0.36, 0.36], 0.18, 0.1);
+            mesh.launcher_mouth([0.0, 0.37, 0.37], 0.1);
         }
         // The fleet's mount, large, on a base of its own.
         Shape::MissileDefense => {
@@ -2275,7 +2435,24 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Trim);
             mesh.fin(0.0, [-0.44, -0.22], 0.05, [-0.47, -0.37], 0.28, 0.012);
             mesh.paint(Material::Glass);
-            mesh.body(0.0, &[[0.08, 0.02, 0.012, 0.065], [0.16, 0.042, 0.03, 0.07], [0.27, 0.03, 0.02, 0.058], [0.32, 0.006, 0.005, 0.05]], 6);
+            mesh.body(
+                0.0,
+                &[
+                    [0.08, 0.02, 0.012, 0.065],
+                    [0.16, 0.042, 0.03, 0.07],
+                    [0.27, 0.03, 0.02, 0.058],
+                    [0.32, 0.006, 0.005, 0.05],
+                ],
+                6,
+            );
+            // Its guns: a cannon in each wing root, fixed to fire ahead.
+            mesh.paint(Material::Metal);
+            for x in [-0.1_f32, 0.1] {
+                mesh.moving(motion::RECOIL, [x, 0.06, -0.02], |mesh| {
+                    mesh.beam([x, 0.06, -0.02], [x, 0.3, -0.02], 0.01, 0.01)
+                });
+                mesh.flash([x, 0.31, -0.02], 0.025);
+            }
         }
         Shape::Scout => {
             mesh.paint(Material::Hull);
@@ -2316,7 +2493,10 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             for x in [-0.3_f32, -0.18, 0.18, 0.3] {
                 mesh.body(x, &[[-0.24, 0.008, 0.008, -0.055], [-0.18, 0.028, 0.028, -0.055], [-0.02, 0.028, 0.028, -0.055], [0.04, 0.01, 0.01, -0.055]], 6);
             }
-            // Its gun against aircraft: a cannon along each side of its nose.
+            // Its bomb drops from its belly, and its gun against aircraft, its second weapon, is a
+            // cannon along each side of its nose.
+            mesh.launcher_mouth([0.0, -0.05, -0.07], 0.04);
+            mesh.weapon = 1;
             for x in [-0.062_f32, 0.062] {
                 mesh.moving(motion::RECOIL, [x, 0.2, 0.0], |mesh| mesh.beam([x, 0.16, 0.005], [x, 0.4, -0.005], 0.012, 0.012));
                 mesh.flash([x, 0.415, -0.005], 0.025);
@@ -2326,6 +2506,8 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // an engine at the front of each boom, and a team-colored tailplane joining the booms.
         // From above the only aircraft with a hole in its outline.
         Shape::TorpedoBomber => {
+            // Its torpedo, slung under its belly, drops from there.
+            mesh.launcher_mouth([0.0, 0.0, -0.1], 0.04);
             mesh.paint(Material::Hull);
             mesh.body(0.0, &[[-0.14, 0.03, 0.03, 0.02], [0.0, 0.075, 0.07, 0.02], [0.3, 0.075, 0.07, 0.01], [0.44, 0.04, 0.035, 0.0], [0.5, 0.012, 0.012, -0.005]], 6);
             for x in [-0.17_f32, 0.17] {
@@ -2428,11 +2610,40 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.fin(x, [-0.46, -0.3], 0.04, [-0.48, -0.4], 0.2, 0.01);
             }
             mesh.paint(Material::Glass);
-            mesh.body(0.0, &[[0.2, 0.018, 0.012, 0.05], [0.28, 0.035, 0.026, 0.055], [0.38, 0.022, 0.016, 0.04], [0.42, 0.005, 0.004, 0.03]], 6);
+            mesh.body(
+                0.0,
+                &[
+                    [0.2, 0.018, 0.012, 0.05],
+                    [0.28, 0.035, 0.026, 0.055],
+                    [0.38, 0.022, 0.016, 0.04],
+                    [0.42, 0.005, 0.004, 0.03],
+                ],
+                6,
+            );
+            // Its guns: a cannon either side of its nose, fixed to fire ahead.
+            mesh.paint(Material::Metal);
+            for x in [-0.05_f32, 0.05] {
+                mesh.moving(motion::RECOIL, [x, 0.1, -0.01], |mesh| {
+                    mesh.beam([x, 0.1, -0.01], [x, 0.3, -0.012], 0.009, 0.009)
+                });
+                mesh.flash([x, 0.31, -0.012], 0.022);
+            }
         }
         // A bomber: a thick team-colored body, straight wings with engines under them, and a glazed nose.
         Shape::Bomber => {
-            mesh.body(0.0, &[[-0.5, 0.03, 0.03, 0.04], [-0.3, 0.09, 0.09, 0.01], [0.1, 0.14, 0.13, 0.0], [0.35, 0.11, 0.1, -0.01], [0.48, 0.04, 0.04, -0.02]], 6);
+            mesh.body(
+                0.0,
+                &[
+                    [-0.5, 0.03, 0.03, 0.04],
+                    [-0.3, 0.09, 0.09, 0.01],
+                    [0.1, 0.14, 0.13, 0.0],
+                    [0.35, 0.11, 0.1, -0.01],
+                    [0.48, 0.04, 0.04, -0.02],
+                ],
+                6,
+            );
+            // Its bombs drop from its belly.
+            mesh.launcher_mouth([0.0, 0.05, -0.12], 0.06);
             mesh.paint(Material::Hull);
             mesh.main_wing(shape, None);
             mesh.wings(0.02, 0.24, [-0.5, -0.38], [-0.48, -0.42], [0.012, 0.004], 0.04);
@@ -2465,7 +2676,17 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.body(x, &[[-0.06, 0.028, 0.028, -0.19], [0.17, 0.034, 0.034, -0.19], [0.22, 0.016, 0.016, -0.19]], 6);
             }
             mesh.paint(Material::Glass);
-            mesh.body(0.0, &[[0.26, 0.06, 0.03, -0.03], [0.36, 0.085, 0.05, -0.07], [0.46, 0.035, 0.025, -0.13]], 6);
+            mesh.body(
+                0.0,
+                &[
+                    [0.26, 0.06, 0.03, -0.03],
+                    [0.36, 0.085, 0.05, -0.07],
+                    [0.46, 0.035, 0.025, -0.13],
+                ],
+                6,
+            );
+            // Its guns are a `Shape::ChinTurret` of their own under its nose, which turns to
+            // what it fires at.
             mesh.paint(Material::Metal);
             mesh.moving(motion::SPIN, [0.0; 3], |mesh| {
                 mesh.paint(Material::Metal);
@@ -2486,17 +2707,32 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.fin(0.0, [-0.5, -0.4], -0.08, [-0.5, -0.45], 0.08, 0.012);
             mesh.paint(Material::Hull);
             mesh.wings(0.12, 0.34, [-0.1, 0.06], [-0.07, 0.04], [0.02, 0.01], -0.16);
-            // Its guns at the ground: a cannon pod under each wing tip.
+            // An ammunition pod under each wing tip. Its guns at the ground are a
+            // `Shape::ChinTurret` under its nose, and its guns against aircraft a
+            // `Shape::DorsalTurret` on its back between the rotors, each of its own, which turn
+            // to aim.
             mesh.paint(Material::Metal);
             for x in [-0.32_f32, 0.32] {
-                mesh.body(x, &[[-0.14, 0.03, 0.03, -0.2], [0.1, 0.036, 0.036, -0.2], [0.15, 0.018, 0.018, -0.2]], 6);
-                mesh.moving(motion::RECOIL, [x, 0.1, -0.2], |mesh| mesh.beam([x, 0.1, -0.2], [x, 0.26, -0.2], 0.012, 0.012));
-                mesh.flash([x, 0.275, -0.2], 0.03);
+                mesh.body(
+                    x,
+                    &[
+                        [-0.14, 0.03, 0.03, -0.2],
+                        [0.1, 0.036, 0.036, -0.2],
+                        [0.15, 0.018, 0.018, -0.2],
+                    ],
+                    6,
+                );
             }
             mesh.paint(Material::Glass);
-            mesh.body(0.0, &[[0.28, 0.06, 0.03, -0.06], [0.37, 0.08, 0.045, -0.09], [0.46, 0.035, 0.025, -0.15]], 6);
-            // Its guns against aircraft: a turret on its back, between the rotors.
-            mesh.dorsal_turret([0.0, -0.02, 0.02], 0.045, false, Material::Hull);
+            mesh.body(
+                0.0,
+                &[
+                    [0.28, 0.06, 0.03, -0.06],
+                    [0.37, 0.08, 0.045, -0.09],
+                    [0.46, 0.035, 0.025, -0.15],
+                ],
+                6,
+            );
             mesh.paint(Material::Metal);
             // A rotor at each end, on a mast.
             for y in [-0.26_f32, 0.24] {
@@ -2530,22 +2766,33 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.body(x, &[[-0.12, 0.026, 0.024, -0.035], [-0.08, 0.034, 0.03, -0.035]], 6);
             }
             mesh.paint(Material::Glass);
-            mesh.body(0.0, &[[0.32, 0.03, 0.015, 0.05], [0.39, 0.04, 0.025, 0.045], [0.45, 0.02, 0.01, 0.025]], 6);
-            // Its bomb: the bay's doors, along its belly.
+            mesh.body(
+                0.0,
+                &[
+                    [0.32, 0.03, 0.015, 0.05],
+                    [0.39, 0.04, 0.025, 0.045],
+                    [0.45, 0.02, 0.01, 0.025],
+                ],
+                6,
+            );
+            // Its bomb: the bay's doors, along its belly, which it drops from.
             mesh.paint(Material::Panel);
             mesh.block([-0.04, -0.2, -0.092], [0.04, 0.16, -0.075]);
+            mesh.launcher_mouth([0.0, -0.02, -0.095], 0.04);
             // Its guns against aircraft on its tail: a turret on its back, facing aft.
             mesh.dorsal_turret([0.0, -0.4, 0.075], 0.03, true, Material::Trim);
         }
-        // A round gun house with one fat barrel, and a rangefinder's arm out either side.
+        // An open fork supports the elevated flak barrel. Both cheeks turn with it.
         Shape::FlakGun => {
-            mesh.frustum([0.0, -0.04], [-0.1, 0.18], [0.25, 0.2], 8);
-            mesh.paint(Material::Hull);
-            mesh.block([-0.38, -0.12, 0.02], [0.38, -0.04, 0.1]);
             mesh.paint(Material::Metal);
-            for x in [-0.38_f32, 0.38] {
-                mesh.block([x - 0.035, -0.15, -0.01], [x + 0.035, -0.01, 0.13]);
+            mesh.frustum([0.0, 0.0], [-0.10, 0.005], [0.22, 0.23], 8);
+            for x in [-0.205_f32, 0.205] {
+                mesh.paint(Material::Trim);
+                mesh.bevel([x - 0.065, -0.19, -0.02], [x + 0.065, 0.09, 0.24], 0.045);
             }
+            mesh.paint(Material::Hull);
+            mesh.block([-0.22, -0.08, 0.065], [0.22, 0.015, 0.145]);
+            mesh.paint(Material::Metal);
             mesh.moving(motion::RECOIL, [0.0, -0.02, 0.1], |mesh| mesh.beam([0.0, -0.02, 0.1], [0.0, 0.3, 0.38], 0.095, 0.095));
             mesh.flash([0.0, 0.32, 0.4], 0.08);
         }
@@ -2589,14 +2836,13 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Metal);
             mesh.frustum([0.0, -0.015], [0.06, 0.38], [0.016, 0.01], 6);
             mesh.block([-0.06, -0.025, 0.28], [0.06, -0.005, 0.3]);
-            // Its anti-air: the anti-air gun, on the deckhouse behind the bridge.
-            mesh.anti_air_gun([0.0, -0.14, -0.02], SHIP_ANTI_AIR_SIZE / 28.0);
+            // Its anti-air gun, on the deckhouse behind the bridge, and its gun on the foredeck,
+            // are a `Shape::ShipAntiAir` and a `Shape::DeckGun` of their own, which turn to aim.
             // A team-colored helipad on the stern.
             mesh.paint(Material::Trim);
             mesh.frustum([0.0, -0.345], [-0.2, -0.19], [0.09, 0.09], 12);
             mesh.paint(Material::Hull);
             mesh.frustum([0.0, -0.345], [-0.19, -0.186], [0.05, 0.05], 12);
-            mesh.turret([0.0, 0.2], [-0.16, -0.08], 0.055, 1, 0.1, false);
         }
         Shape::Destroyer => {
             // Long and lean, with a long raked bow.
@@ -2605,8 +2851,8 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.bevel([-0.055, -0.15, -0.2], [0.055, 0.17, -0.03], 0.025);
             mesh.paint(Material::Trim);
             mesh.bevel([-0.045, 0.06, -0.03], [0.045, 0.16, 0.07], 0.02);
-            // Its anti-air: the anti-air gun, on the deckhouse behind the bridge.
-            mesh.anti_air_gun([0.0, -0.04, -0.03], SHIP_ANTI_AIR_SIZE / 46.0);
+            // Its anti-air gun, on the deckhouse behind the bridge, and its guns fore and aft are
+            // a `Shape::ShipAntiAir` and `Shape::DeckGun`s of their own, which turn to aim.
             mesh.paint(Material::Metal);
             mesh.frustum([0.0, 0.11], [0.07, 0.42], [0.015, 0.009], 6);
             mesh.block([-0.06, 0.1, 0.32], [0.06, 0.12, 0.34]);
@@ -2625,23 +2871,26 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             for x in [-0.058_f32, 0.058] {
                 mesh.beam([x, -0.33, -0.17], [x, -0.23, -0.17], 0.013, 0.013);
             }
-            mesh.turret([0.0, 0.28], [-0.16, -0.08], 0.046, 1, 0.08, false);
-            mesh.turret([0.0, -0.39], [-0.2, -0.12], 0.046, 1, 0.05, true);
         }
         Shape::Cruiser => {
             // Widest amidships, where sponsons carry its radar domes out past its sides.
             mesh.hull(&side(&[[0.105, -0.5], [0.125, -0.2]], [0.125, 0.2], [0.09, 0.4], 4), 0.08);
             mesh.paint(Material::Hull);
             mesh.bevel([-0.09, -0.2, -0.2], [0.09, 0.07, 0.0], 0.035);
-            // Its anti-air missiles: the SAM launcher's rack, on the quarterdeck.
-            mesh.sam_rack([0.0, -0.36, -0.2], SHIP_SAM_SIZE / 40.0);
-            // Its cruise missiles: cells under dark hatches in a team-colored deck, forward.
+            // Its anti-air missiles, the SAM launcher's rack on the quarterdeck, and its gun on the
+            // bow are a `Shape::ShipSam` and a `Shape::DeckGun` of their own, which turn to aim.
+            // Its cruise missiles: cells under dark hatches in a team-colored deck, forward,
+            // which they climb out of.
             for (y0, y1, z) in [(0.12_f32, 0.28_f32, -0.16_f32)] {
                 mesh.paint(Material::Trim);
                 mesh.block([-0.075, y0, z], [0.075, y1, z + 0.03]);
                 mesh.paint(Material::Metal);
                 for x in [-0.04_f32, 0.0, 0.04] {
-                    mesh.block([x - 0.014, y0 + 0.02, z + 0.03], [x + 0.014, y1 - 0.02, z + 0.035]);
+                    mesh.block(
+                        [x - 0.014, y0 + 0.02, z + 0.03],
+                        [x + 0.014, y1 - 0.02, z + 0.035],
+                    );
+                    mesh.launcher_mouth([x, (y0 + y1) * 0.5, z + 0.035], 0.03);
                 }
             }
             mesh.paint(Material::Trim);
@@ -2673,7 +2922,6 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 [Vec3::new(-0.08, -0.14, 0.32), Vec3::new(0.08, -0.14, 0.32), Vec3::new(0.08, -0.11, 0.32), Vec3::new(-0.08, -0.11, 0.32)],
                 [Vec3::new(-0.08, -0.11, 0.44), Vec3::new(0.08, -0.11, 0.44), Vec3::new(0.08, -0.08, 0.44), Vec3::new(-0.08, -0.08, 0.44)],
             );
-            mesh.turret([0.0, 0.36], [-0.16, -0.09], 0.045, 1, 0.06, false);
         }
         Shape::Battleship => {
             // Broad, with bulged sides and a blunt, round bow.
@@ -2689,12 +2937,8 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Metal);
             mesh.frustum([0.0, -0.06], [0.18, 0.44], [0.014, 0.008], 6);
             mesh.block([-0.06, -0.07, 0.34], [0.06, -0.05, 0.36]);
-            // Its anti-air: four of the T1 anti-air gun, two each side of the tower.
-            for x in [-0.14_f32, 0.14] {
-                for y in [-0.17_f32, -0.05] {
-                    mesh.anti_air_gun([x, y, -0.2], SHIP_ANTI_AIR_SIZE / 92.0);
-                }
-            }
+            // Its anti-air, four of the T1 anti-air gun two each side of the tower, are
+            // `Shape::ShipAntiAir`s of their own, which turn to aim.
             // Its tactical missile defense: two of the fleet's mount, on the tower behind the bridge.
             for foot in missile_defense_mounts(Shape::Battleship) {
                 mesh.missile_defense_mount(*foot, MISSILE_DEFENSE_WIDTH / 92.0);
@@ -2766,12 +3010,16 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.block([-0.18, 0.3, -0.34], [0.18, 0.37, -0.325]);
             mesh.block([-0.15, -0.47, -0.38], [0.15, -0.4, -0.365]);
             mesh.block([-0.008, -0.47, -0.33], [0.008, -0.39, -0.21]);
-            // The deck gun, forward of the sail.
-            mesh.turret([0.0, 0.29], [-0.25, -0.2], 0.035, 1, 0.07, false);
-            // Its torpedo tubes, out of the bow either side of the stem.
+            // The deck gun, forward of the sail, is a `Shape::DeckGun` of its own, which turns to
+            // aim. Its torpedo tubes, out of the bow either side of the stem.
             mesh.paint(Material::Metal);
             for x in [-0.028_f32, 0.028] {
-                mesh.body(x, &[[0.38, 0.016, 0.016, -0.31], [0.47, 0.016, 0.016, -0.31]], 6);
+                mesh.body(
+                    x,
+                    &[[0.38, 0.016, 0.016, -0.31], [0.47, 0.016, 0.016, -0.31]],
+                    6,
+                );
+                mesh.launcher_mouth([x, 0.47, -0.31], 0.016);
             }
         }
         Shape::MissileSubmarine => {
@@ -2798,11 +3046,14 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.block([-0.075, y - 0.05, -0.2], [0.075, y + 0.05, -0.192]);
                 mesh.paint(Material::Glow);
                 mesh.block([-0.055, y - 0.036, -0.192], [0.055, y + 0.036, -0.186]);
+                mesh.launcher_mouth([0.0, y, -0.186], 0.05);
             }
             mesh.paint(Material::Glow);
+            mesh.weapon = 1;
             for y in [-0.025_f32, 0.035] {
                 for x in [-0.045_f32, 0.045] {
                     mesh.block([x - 0.024, y - 0.022, -0.2], [x + 0.024, y + 0.022, -0.19]);
+                    mesh.launcher_mouth([x, y, -0.19], 0.024);
                 }
             }
         }
@@ -2829,63 +3080,74 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.frustum([0.0, -0.133], [0.28, 0.42], [0.13, 0.13], 12);
             mesh.frustum([0.0, -0.133], [0.42, 0.5], [0.1, 0.04], 12);
         }
-        // The T2 bay: higher buttressed walls with windows, two cranes, and two stacks.
+        // One traveling bridge on two rails, parked toward the west end of the bay.
         Shape::FactoryT2 => {
             mesh.factory_floor();
-
             mesh.bay_walls_t2();
-            // Two gantry cranes, with their hoists.
-            for x in [-0.2_f32, 0.2] {
+            for y in [-0.39_f32, 0.39] {
                 mesh.paint(Material::Metal);
-                for y in [-0.47_f32, 0.39] {
-                    mesh.block([x - 0.035, y, 0.05], [x + 0.035, y + 0.08, 0.34]);
-                }
-                mesh.block([x - 0.045, -0.47, 0.3], [x + 0.045, 0.47, 0.38]);
+                mesh.block([-0.43, y - 0.032, 0.05], [0.43, y + 0.032, 0.10]);
                 mesh.paint(Material::Trim);
-                mesh.block([x - 0.06, -0.07, 0.2], [x + 0.06, 0.07, 0.3]);
+                mesh.bevel([-0.33, y - 0.059, 0.10], [-0.07, y + 0.059, 0.22], 0.032);
+                mesh.paint(Material::Hull);
+                mesh.beam([-0.29, y, 0.20], [-0.22, y, 0.37], 0.038, 0.035);
+                mesh.beam([-0.11, y, 0.20], [-0.18, y, 0.37], 0.038, 0.035);
             }
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.27, -0.46, 0.35], [-0.13, 0.46, 0.47], 0.027);
+            mesh.paint(Material::Metal);
+            mesh.block([-0.23, -0.43, 0.31], [-0.17, 0.43, 0.35]);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.30, 0.065, 0.21], [-0.10, 0.24, 0.34], 0.028);
             mesh.paint(Material::Glow);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
-                for x in [-0.2_f32, 0.2] {
-                    mesh.block([x - 0.02, -0.02, 0.15], [x + 0.02, 0.02, 0.2]);
-                }
-            });
+            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([-0.23, 0.12, 0.16], [-0.17, 0.18, 0.21]));
             // Two smokestacks on the north wall.
             mesh.paint(Material::Metal);
             for x in [-0.38_f32, 0.38] {
                 mesh.frustum([x, 0.42], [0.05, 0.48], [0.055, 0.045], 6);
             }
         }
-        // The T3 bay: sloped armored walls, a heavy double gantry with a cab, a tower, and stacks.
+        // The headquarters yard builds in the open. Either ramp can be the exit.
         Shape::FactoryT3 => {
             mesh.factory_floor();
-
             mesh.bay_walls_t3();
-            // A heavy double gantry with an operator's cab, spanning the bay.
+
+            // A darker assembly bed leaves a pale concrete apron at each end. A broken
+            // center stripe and two worn wheel paths read in both rollout directions.
+            mesh.paint(Material::Panel);
+            mesh.block([-0.35, -0.29, -0.44], [0.35, 0.29, -0.436]);
             mesh.paint(Material::Metal);
-            for x in [-0.12_f32, 0.12] {
-                for y in [-0.47_f32, 0.38] {
-                    mesh.block([x - 0.04, y, 0.1], [x + 0.04, y + 0.09, 0.4]);
-                }
-                mesh.block([x - 0.05, -0.47, 0.36], [x + 0.05, 0.47, 0.44]);
+            for y in [-0.17_f32, 0.17] {
+                mesh.block([-0.41, y - 0.035, -0.44], [0.41, y + 0.035, -0.432]);
             }
-            mesh.paint(Material::Trim);
-            mesh.bevel([-0.17, -0.12, 0.26], [0.17, 0.12, 0.36], 0.02);
-            mesh.paint(Material::Glow);
-            mesh.block([-0.14, -0.125, 0.3], [0.14, -0.115, 0.34]);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
-                for x in [-0.08_f32, 0.08] {
-                    mesh.block([x - 0.02, -0.02, 0.2], [x + 0.02, 0.02, 0.26]);
-                }
-            });
-            // A control tower at the north-east corner, and three stacks.
             mesh.paint(Material::Hull);
-            mesh.frustum([0.42, 0.42], [0.1, 0.4], [0.06, 0.05], 6);
-            mesh.paint(Material::Glow);
-            mesh.frustum([0.42, 0.42], [0.4, 0.47], [0.075, 0.07], 6);
-            mesh.paint(Material::Metal);
-            for x in [-0.4_f32, -0.26, -0.12] {
-                mesh.frustum([x, 0.42], [0.1, 0.5], [0.045, 0.035], 6);
+            for x in [-0.27_f32, -0.13, 0.02, 0.19] {
+                mesh.block([x, -0.016, -0.436], [x + 0.09, 0.016, -0.43]);
+            }
+
+            // Longitudinal crane rails sit on the walls. The two hoists face inward,
+            // leaving the center visible from above even with a vehicle on the bed.
+            for side in [-1.0_f32, 1.0] {
+                let y = side * 0.38;
+                mesh.paint(Material::Metal);
+                for x in [-0.29_f32, 0.29] {
+                    mesh.bevel([x - 0.052, y - 0.042, 0.1], [x + 0.052, y + 0.042, 0.37], 0.015);
+                }
+                mesh.beam([-0.29, y, 0.12], [0.0, y, 0.35], 0.021, 0.022);
+                mesh.beam([0.0, y, 0.35], [0.29, y, 0.12], 0.021, 0.022);
+                mesh.paint(Material::Trim);
+                mesh.bevel([-0.38, y - 0.063, 0.34], [0.38, y + 0.063, 0.49], 0.032);
+
+                let x = side * 0.13;
+                let tip = side * 0.225;
+                mesh.paint(Material::Hull);
+                mesh.bevel([x - 0.074, tip.min(y) - 0.035, 0.35], [x + 0.074, tip.max(y) + 0.035, 0.45], 0.024);
+                mesh.paint(Material::Metal);
+                mesh.block([x - 0.036, tip - 0.027, 0.15], [x + 0.036, tip + 0.027, 0.35]);
+                mesh.paint(Material::Glow);
+                mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
+                    mesh.block([x - 0.036, tip - 0.027, 0.12], [x + 0.036, tip + 0.027, 0.15]);
+                });
             }
         }
         // An open deck with a lit round pad, where aircraft are built and lift off, a hangar
@@ -2895,7 +3157,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
 
             // A hangar along the north edge, open towards the pad.
             mesh.paint(Material::Trim);
-            mesh.arch(0.42, [0.36, 0.5], -0.44, 0.42, 10);
+            mesh.arch(0.0, 0.42, [0.36, 0.5], -0.44, 0.42, 10);
             // A control tower in the south-east corner.
             mesh.paint(Material::Hull);
             mesh.frustum([0.41, -0.41], [-0.44, 0.12], [0.06, 0.05], 6);
@@ -2911,22 +3173,26 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             // A larger hangar, with a lit sign over its door, and a wing down the west side.
             mesh.deck_wing(-1.0, [-0.3, 0.32], 0.3);
             mesh.paint(Material::Trim);
-            mesh.arch(0.44, [0.34, 0.5], -0.44, 0.5, 12);
+            mesh.arch(0.0, 0.44, [0.34, 0.5], -0.44, 0.5, 12);
             mesh.paint(Material::Glow);
-            mesh.block([-0.2, 0.335, -0.06], [0.2, 0.345, -0.02]);
+            mesh.block([-0.22, 0.33, -0.12], [0.22, 0.34, -0.09]);
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.25, 0.325, -0.44], [0.25, 0.345, -0.13], 0.02);
             // Control towers in both southern corners, joined by a gantry of approach lights.
             for x in [-0.41_f32, 0.41] {
                 mesh.paint(Material::Hull);
                 mesh.frustum([x, -0.41], [-0.44, 0.2], [0.06, 0.05], 6);
-                mesh.paint(Material::Glow);
-                mesh.frustum([x, -0.41], [0.2, 0.3], [0.08, 0.07], 6);
+                mesh.paint(Material::Glass);
+                mesh.frustum([x, -0.41], [0.2, 0.3], [0.075, 0.085], 6);
+                mesh.paint(Material::Trim);
+                mesh.frustum([x, -0.41], [0.3, 0.34], [0.09, 0.08], 6);
             }
             mesh.paint(Material::Metal);
-            mesh.block([-0.41, -0.43, 0.0], [0.41, -0.39, 0.04]);
+            mesh.block([-0.41, -0.44, 0.12], [0.41, -0.38, 0.16]);
             mesh.paint(Material::Glow);
             mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
                 for x in [-0.24_f32, -0.08, 0.08, 0.24] {
-                    mesh.block([x - 0.02, -0.43, -0.02], [x + 0.02, -0.39, 0.0]);
+                    mesh.block([x - 0.035, -0.435, 0.16], [x + 0.035, -0.385, 0.18]);
                 }
             });
         }
@@ -2937,12 +3203,15 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             // A great hangar along the north edge, divided into two bays, and a wing down each side.
             mesh.deck_wing(-1.0, [-0.3, 0.28], 0.36);
             mesh.deck_wing(1.0, [-0.3, 0.28], 0.36);
-            mesh.paint(Material::Trim);
-            mesh.arch(0.46, [0.3, 0.5], -0.44, 0.62, 14);
-            mesh.paint(Material::Hull);
-            mesh.block([-0.03, 0.29, -0.44], [0.03, 0.31, 0.16]);
-            mesh.paint(Material::Glow);
-            mesh.block([-0.44, 0.295, -0.1], [0.44, 0.305, -0.06]);
+            // Separate barrel roofs leave a visible valley between the two aircraft bays.
+            for x in [-0.24_f32, 0.24] {
+                mesh.paint(Material::Trim);
+                mesh.arch(x, 0.24, [0.27, 0.5], -0.44, 0.54, 12);
+                mesh.paint(Material::Metal);
+                mesh.bevel([x - 0.15, 0.25, -0.44], [x + 0.15, 0.275, -0.12], 0.025);
+                mesh.paint(Material::Glow);
+                mesh.block([x - 0.13, 0.255, -0.1], [x + 0.13, 0.27, -0.075]);
+            }
             // A tall tower with a turning radar dish, in the south-west corner.
             mesh.paint(Material::Hull);
             mesh.frustum([-0.41, -0.41], [-0.44, 0.28], [0.07, 0.05], 6);
@@ -2975,88 +3244,135 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.frustum([0.0, 0.0], [-0.3, -0.05], [0.1, 0.07], 8);
         }
         Shape::GeneratorT3 => {
-            mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [-0.5, -0.2], [0.5, 0.46], 14);
-            mesh.paint(Material::Glow);
-            mesh.frustum([0.0, 0.0], [-0.2, -0.1], [0.4, 0.4], 14);
-            // A dome in three steps.
-            mesh.paint(Material::Trim);
-            mesh.frustum([0.0, 0.0], [-0.1, 0.15], [0.38, 0.32], 14);
-            mesh.frustum([0.0, 0.0], [0.15, 0.35], [0.32, 0.2], 14);
-            mesh.frustum([0.0, 0.0], [0.35, 0.5], [0.2, 0.0], 14);
+            // The dark, wide footing carries a tall reactor with four braced cooling towers.
             mesh.paint(Material::Metal);
-            for (x, y) in [(0.36_f32, 0.36_f32), (-0.36, 0.36), (-0.36, -0.36), (0.36, -0.36)] {
-                mesh.frustum([x, y], [-0.5, -0.05], [0.07, 0.06], 6);
-            }
-        }
-        Shape::ExtractorT2 => {
-            mesh.frustum([0.0, 0.0], [-0.5, -0.1], [0.5, 0.36], 6);
-            mesh.paint(Material::Metal);
-            for index in 0..3 {
-                let angle = 0.5 + index as f32 / 3.0 * std::f32::consts::TAU;
-                mesh.frustum([angle.cos() * 0.3, angle.sin() * 0.3], [-0.1, 0.3], [0.07, 0.05], 6);
-            }
-            mesh.paint(Material::Glow);
-            mesh.frustum([0.0, 0.0], [-0.1, 0.5], [0.16, 0.0], 6);
-        }
-        Shape::ExtractorT3 => {
-            mesh.frustum([0.0, 0.0], [-0.5, -0.05], [0.5, 0.4], 8);
-            mesh.paint(Material::Glow);
-            mesh.frustum([0.0, 0.0], [-0.05, 0.03], [0.42, 0.42], 12);
-            mesh.paint(Material::Metal);
-            for (x, y) in [(0.27_f32, 0.27_f32), (-0.27, 0.27), (-0.27, -0.27), (0.27, -0.27)] {
-                mesh.frustum([x, y], [0.03, 0.35], [0.06, 0.05], 6);
-            }
-            mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [0.03, 0.3], [0.22, 0.16], 8);
-            mesh.paint(Material::Glow);
-            mesh.frustum([0.0, 0.0], [0.3, 0.5], [0.12, 0.0], 8);
-        }
-        // The T2 dock: two cranes and a covered workshop.
-        Shape::NavalFactoryT2 => {
-            mesh.piers();
-
-            // A roof over the west end of the slip, and a crane over the open east end.
-            mesh.slip_roof(-1.0, 0.36, 0.2);
-            let x = 0.24_f32;
-            mesh.paint(Material::Metal);
-            for y in [-0.45_f32, 0.37] {
-                mesh.block([x - 0.035, y, -0.32], [x + 0.035, y + 0.08, 0.26]);
-            }
-            mesh.block([x - 0.045, -0.45, 0.22], [x + 0.045, 0.45, 0.3]);
-            mesh.paint(Material::Trim);
-            mesh.block([x - 0.06, -0.06, 0.12], [x + 0.06, 0.06, 0.22]);
-            mesh.paint(Material::Glow);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([x - 0.02, -0.02, 0.08], [x + 0.02, 0.02, 0.12]));
-            mesh.paint(Material::Metal);
-            mesh.frustum([0.44, -0.42], [-0.32, 0.1], [0.04, 0.03], 6);
-        }
-        // The T3 dock: a heavy gantry with a cab over the whole slip, lit seawalls, and a tower.
-        Shape::NavalFactoryT3 => {
-            mesh.piers();
-
-            // A roof over each end of the slip, and a heavy gantry over the open middle, with an
-            // operator's cab, and lit seawalls.
-            mesh.slip_roof(-1.0, 0.3, 0.26);
-            mesh.slip_roof(1.0, 0.3, 0.26);
-            mesh.paint(Material::Metal);
-            for x in [-0.15_f32, 0.15] {
-                for y in [-0.46_f32, 0.37] {
-                    mesh.block([x - 0.04, y, -0.32], [x + 0.04, y + 0.09, 0.34]);
+            mesh.bevel([-0.49, -0.49, -0.5], [0.49, 0.49, -0.38], 0.09);
+            mesh.bevel([-0.29, -0.29, -0.38], [0.29, 0.29, -0.23], 0.05);
+            for x in [-0.33_f32, 0.33] {
+                for y in [-0.33_f32, 0.33] {
+                    mesh.paint(Material::Hull);
+                    mesh.frustum([x, y], [-0.38, -0.07], [0.13, 0.085], 6);
+                    mesh.paint(Material::Metal);
+                    mesh.frustum([x, y], [-0.07, 0.12], [0.085, 0.068], 6);
+                    mesh.paint(Material::Glow);
+                    mesh.frustum([x, y], [0.12, 0.15], [0.052, 0.045], 6);
                 }
             }
+
+            // Paired vertical light slots on each face identify the core from any approach.
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.215, -0.215, -0.29], [0.215, 0.215, 0.30], 0.04);
+            mesh.paint(Material::Glow);
+            for side in [-0.215_f32, 0.215] {
+                for center in [-0.085_f32, 0.085] {
+                    let low = center - 0.035;
+                    let high = center + 0.035;
+                    mesh.block([low, side - 0.012, -0.20], [high, side + 0.012, 0.25]);
+                    mesh.block([side - 0.012, low, -0.20], [side + 0.012, high, 0.25]);
+                }
+            }
+
+            // Team color on the armored crown, with a small lit vent visible from overhead.
             mesh.paint(Material::Trim);
-            for y in [-0.42_f32, 0.38] {
-                mesh.block([-0.19, y, 0.3], [0.19, y + 0.05, 0.38]);
+            mesh.bevel([-0.29, -0.29, 0.24], [0.29, 0.29, 0.39], 0.07);
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.0], [0.39, 0.47], [0.17, 0.13], 8);
+            mesh.paint(Material::Glow);
+            mesh.frustum([0.0, 0.0], [0.47, 0.5], [0.085, 0.075], 8);
+        }
+        Shape::ExtractorT2 => {
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.0, 0.0], [-0.5, -0.32], [0.5, 0.45], 6);
+            mesh.paint(Material::Trim);
+            mesh.frustum([0.0, 0.0], [-0.32, -0.24], [0.45, 0.4], 6);
+            // Three exposed rams feed one wellhead. Their shoes follow the hexagonal footing.
+            for index in 0..3 {
+                let angle = index as f32 * std::f32::consts::TAU / 3.0;
+                let (sin, cos) = angle.sin_cos();
+                let at = [cos * 0.285, sin * 0.285];
+                mesh.paint(Material::Trim);
+                mesh.frustum(at, [-0.24, 0.02], [0.12, 0.11], 8);
+                mesh.paint(Material::Metal);
+                mesh.frustum(at, [0.02, 0.21], [0.058, 0.058], 8);
+                mesh.paint(Material::Hull);
+                mesh.frustum(at, [0.21, 0.28], [0.104, 0.095], 8);
+                mesh.beam([at[0], at[1], 0.245], [cos * 0.07, sin * 0.07, 0.12], 0.037, 0.033);
             }
             mesh.paint(Material::Metal);
-            for x in [-0.12_f32, 0.12] {
-                mesh.block([x - 0.04, -0.42, 0.32], [x + 0.04, 0.43, 0.38]);
+            mesh.frustum([0.0, 0.0], [-0.24, 0.17], [0.13, 0.1], 8);
+            mesh.paint(Material::Glow);
+            mesh.frustum([0.0, 0.0], [0.17, 0.22], [0.1, 0.08], 8);
+        }
+        Shape::ExtractorT3 => {
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.48, -0.43, -0.5], [0.48, 0.43, -0.35], 0.11);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.44, -0.39, -0.35], [0.44, 0.39, -0.29], 0.09);
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.0], [-0.29, -0.19], [0.22, 0.2], 12);
+            mesh.frustum([0.0, 0.0], [-0.19, 0.34], [0.07, 0.07], 8);
+            mesh.paint(Material::Glow);
+            mesh.frustum([0.0, 0.0], [-0.19, -0.13], [0.16, 0.14], 12);
+            // Raked legs leave the drill string visible through the frame.
+            for side in [-1.0_f32, 1.0] {
+                mesh.paint(Material::Metal);
+                mesh.beam([side * 0.22, -0.18, 0.08], [side * 0.22, 0.18, 0.08], 0.025, 0.025);
+                for end in [-1.0_f32, 1.0] {
+                    mesh.paint(Material::Hull);
+                    mesh.beam([side * 0.32, end * 0.26, -0.29], [side * 0.15, end * 0.11, 0.35], 0.048, 0.048);
+                    mesh.paint(Material::Metal);
+                    mesh.beam([side * 0.31, end * 0.25, -0.26], [side * 0.22, 0.0, 0.08], 0.022, 0.022);
+                }
             }
             mesh.paint(Material::Hull);
-            mesh.bevel([-0.16, -0.1, 0.2], [0.16, 0.1, 0.32], 0.02);
+            mesh.bevel([-0.22, -0.16, 0.32], [0.22, 0.16, 0.41], 0.035);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.21, -0.145, 0.41], [0.21, 0.145, 0.48], 0.035);
             mesh.paint(Material::Glow);
-            mesh.block([-0.13, -0.105, 0.24], [0.13, -0.095, 0.29]);
+            mesh.block([-0.13, -0.035, 0.48], [0.13, 0.035, 0.49]);
+        }
+        // A quayside jib leaves the ship visible alongside the covered workshop.
+        Shape::NavalFactoryT2 => {
+            mesh.piers();
+            mesh.slip_roof(-1.0, 0.36, 0.2);
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.32, -0.4], [-0.32, 0.06], [0.095, 0.07], 8);
+            mesh.paint(Material::Trim);
+            mesh.bevel([0.22, -0.49, 0.06], [0.42, -0.28, 0.19], 0.025);
+            mesh.beam([0.32, -0.32, 0.13], [0.12, 0.13, 0.37], 0.04, 0.034);
+            mesh.paint(Material::Metal);
+            mesh.beam([0.32, -0.43, 0.17], [0.32, -0.37, 0.35], 0.021, 0.021);
+            mesh.beam([0.32, -0.37, 0.35], [0.12, 0.13, 0.37], 0.013, 0.013);
+            mesh.block([0.11, 0.12, 0.16], [0.13, 0.14, 0.37]);
+            mesh.paint(Material::Trim);
+            mesh.bevel([0.075, 0.09, 0.12], [0.165, 0.17, 0.17], 0.01);
+            mesh.paint(Material::Glow);
+            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([0.10, 0.12, 0.11], [0.14, 0.14, 0.12]));
+        }
+        // Paired truss girders carry a transfer trolley across the T3 slip.
+        Shape::NavalFactoryT3 => {
+            mesh.piers();
+            mesh.slip_roof(-1.0, 0.25, 0.22);
+            mesh.slip_roof(1.0, 0.25, 0.22);
+            for x in [-0.14_f32, 0.14] {
+                mesh.paint(Material::Metal);
+                for y in [-0.41_f32, 0.41] {
+                    mesh.bevel([x - 0.045, y - 0.045, -0.32], [x + 0.045, y + 0.045, 0.24], 0.012);
+                }
+                mesh.block([x - 0.035, -0.45, 0.22], [x + 0.035, 0.45, 0.26]);
+                mesh.paint(Material::Trim);
+                mesh.block([x - 0.04, -0.45, 0.38], [x + 0.04, 0.45, 0.42]);
+                for y in [-0.42_f32, -0.14, 0.14] {
+                    mesh.beam([x, y, 0.39], [x, y + 0.14, 0.24], 0.018, 0.018);
+                    mesh.beam([x, y + 0.14, 0.24], [x, y + 0.28, 0.39], 0.018, 0.018);
+                }
+            }
+            // Park the trolley toward the pier, clear of the hull taking shape below.
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.19, 0.13, 0.41], [0.19, 0.31, 0.47], 0.02);
+            mesh.bevel([-0.085, 0.14, 0.24], [0.085, 0.29, 0.42], 0.018);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.07, 0.134, 0.29], [0.07, 0.145, 0.365]);
             mesh.lit_seawalls();
             // A control tower on the north pier, by the gantry.
             mesh.paint(Material::Hull);
@@ -3064,60 +3380,119 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Glow);
             mesh.frustum([0.0, 0.44], [0.44, 0.5], [0.06, 0.055], 6);
         }
-        // A support factory: its headquarters' floor, walls, deck, or piers, with booms slanting
-        // over it in place of straight gantries, cranes, towers, and stacks: two at T2, the same
-        // way, and four at T3, meeting in a diamond.
+        // A single service bench along the north side leaves the work visible from the south.
         Shape::FactoryT2Support => {
             mesh.factory_floor();
-            mesh.bay_walls_t2();
-            // Two booms slanting the same way across the bay, from opposite walls.
-            mesh.service_arm([-0.3, -0.39, 0.05], [0.26, 0.3]);
-            mesh.service_arm([0.3, 0.39, 0.05], [-0.26, -0.3]);
-        }
-        Shape::FactoryT3Support => {
-            mesh.factory_floor();
-            mesh.bay_walls_t3();
-            // Four booms from the corners, meeting over the middle in a diamond.
-            for (x, y) in [(-0.32_f32, -0.375_f32), (0.32, -0.375), (-0.32, 0.375), (0.32, 0.375)] {
-                mesh.service_arm([x, y, 0.1], [-x * 0.7, -y * 0.75]);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.45, 0.25, -0.44], [0.45, 0.49, -0.02], 0.045);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.44, 0.24, -0.025], [0.44, 0.485, 0.05], 0.025);
+            // An inset tool chest faces the workpiece between the two arm pivots.
+            mesh.paint(Material::Panel);
+            mesh.block([-0.14, 0.24, -0.34], [0.14, 0.257, -0.10]);
+            for side in [-1.0_f32, 1.0] {
+                mesh.service_arm([side * 0.26, 0.36, 0.05], [-side * 0.13, -0.41]);
+            }
+            mesh.paint(Material::Metal);
+            mesh.bevel([-0.40, -0.47, -0.44], [0.40, -0.36, -0.35], 0.024);
+            mesh.paint(Material::Trim);
+            for x in [-0.27_f32, 0.27] {
+                mesh.bevel([x - 0.105, -0.48, -0.40], [x + 0.105, -0.35, -0.32], 0.018);
             }
         }
-        // A service wall down the west side, where a headquarters has its hangar to the north.
+        // Four tool stations work in opposing pairs. Gaps between them break up the outer
+        // silhouette and keep both the central workpiece and the two rollout ramps visible.
+        Shape::FactoryT3Support => {
+            mesh.factory_floor();
+            for x in [-0.28_f32, 0.28] {
+                for side in [-1.0_f32, 1.0] {
+                    let y = side * 0.35;
+                    mesh.paint(Material::Panel);
+                    mesh.bevel([x - 0.17, y - 0.145, -0.44], [x + 0.17, y + 0.145, -0.30], 0.04);
+                    mesh.paint(Material::Hull);
+                    mesh.bevel([x - 0.15, y - 0.13, -0.30], [x + 0.15, y + 0.13, 0.04], 0.05);
+                    mesh.paint(Material::Trim);
+                    mesh.bevel([x - 0.145, y - 0.125, 0.035], [x + 0.145, y + 0.125, 0.12], 0.027);
+                    mesh.service_arm([x, y, 0.12], [-x * 0.44, -side * 0.275]);
+                }
+            }
+        }
+        // A low flight-line bench. Both tools and the pressure receivers are on the west edge.
         Shape::AirFactoryT2Support => {
             mesh.air_deck();
             mesh.service_wall(-1.0);
-            for y in [-0.24_f32, 0.24] {
-                mesh.service_arm([-0.42, y, -0.27], [0.34, -y * 0.5]);
+            for y in [-0.29_f32, 0.29] {
+                mesh.service_arm([-0.42, y, -0.27], [0.32, -y * 0.42]);
             }
-            // The team's line painted down the open east side.
+            for y in [-0.09_f32, 0.09] {
+                mesh.paint(Material::Hull);
+                mesh.frustum([-0.40, y], [-0.27, -0.02], [0.084, 0.084], 10);
+                mesh.paint(Material::Trim);
+                mesh.frustum([-0.40, y], [-0.02, 0.04], [0.084, 0.054], 10);
+            }
+            // A broken guide stripe marks the open approach opposite the bench.
             mesh.paint(Material::Trim);
-            mesh.block([0.38, -0.42, -0.44], [0.45, 0.42, -0.432]);
+            for y in [-0.28_f32, 0.0, 0.28] {
+                mesh.block([0.355, y - 0.11, -0.44], [0.475, y + 0.11, -0.432]);
+            }
         }
-        // A service wall down each side, and a low depot across the north end between them.
+        // Four independent tool stations leave the sides of the central lift pad open.
         Shape::AirFactoryT3Support => {
             mesh.air_deck();
             for side in [-1.0_f32, 1.0] {
-                mesh.service_wall(side);
-                for y in [-0.26_f32, 0.2] {
-                    mesh.service_arm([side * 0.42, y, -0.27], [-side * 0.3, -y * 0.4]);
+                for end in [-1.0_f32, 1.0] {
+                    let at = [side * 0.36, end * 0.32];
+                    mesh.paint(Material::Hull);
+                    mesh.frustum(at, [-0.44, -0.22], [0.14, 0.12], 10);
+                    mesh.paint(Material::Trim);
+                    mesh.frustum(at, [-0.22, -0.14], [0.125, 0.115], 10);
+                    mesh.service_arm([at[0], at[1], -0.14], [-side * 0.19, -end * 0.15]);
                 }
             }
-            mesh.service_block([0.4, 0.5]);
+            // Glazing on the booth faces the aircraft; its roof reads from the overhead camera.
+            mesh.service_block([0.40, 0.5]);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.16, 0.35, -0.27], [0.16, 0.495, 0.02], 0.025);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.13, 0.344, -0.09], [0.13, 0.355, -0.015]);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.18, 0.32, 0.015], [0.18, 0.498, 0.075], 0.021);
         }
-        // A finger pier out from each side, one towards each end, each with a service arm, and a
-        // team-colored service deck along the north pier.
+        // An outfitting shed beside the slip. The south pier stays low and open.
         Shape::NavalFactoryT2Support => {
             mesh.piers();
             mesh.service_deck(0.34);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.45, 0.28, -0.32], [0.02, 0.49, -0.06], 0.035);
+            mesh.paint(Material::Trim);
+            mesh.bevel([-0.46, 0.27, -0.07], [0.03, 0.495, 0.0], 0.022);
+            mesh.paint(Material::Panel);
+            for x in [-0.33_f32, -0.13] {
+                mesh.block([x - 0.075, 0.273, -0.27], [x + 0.075, 0.286, -0.11]);
+            }
             mesh.finger_pier(-0.26, -1.0, [0.2, 0.16]);
             mesh.finger_pier(0.26, 1.0, [-0.2, -0.16]);
         }
-        // Two finger piers out from each side, and a service deck along each pier.
+        // Tall lifting towers face one another across the ship. The four corner tools reach in below them.
         Shape::NavalFactoryT3Support => {
             mesh.piers();
             mesh.lit_seawalls();
-            mesh.service_deck(-0.42);
-            mesh.service_deck(0.34);
+            for side in [-1.0_f32, 1.0] {
+                let y = side * 0.37;
+                mesh.service_deck(if side < 0.0 { -0.42 } else { 0.34 });
+                mesh.paint(Material::Panel);
+                mesh.bevel([-0.20, y - 0.126, -0.32], [0.20, y + 0.126, -0.16], 0.033);
+                mesh.paint(Material::Hull);
+                for x in [-0.12_f32, 0.12] {
+                    mesh.beam([x, y, -0.16], [x * 0.61, y - side * 0.04, 0.25], 0.050, 0.045);
+                }
+                mesh.paint(Material::Trim);
+                mesh.bevel([-0.155, y - 0.095, 0.22], [0.155, y + 0.095, 0.35], 0.038);
+                // The lifting head projects over the water beside the ship.
+                mesh.paint(Material::Metal);
+                mesh.beam([0.0, y, 0.28], [0.0, side * 0.19, 0.24], 0.044, 0.042);
+                mesh.block([-0.031, side * 0.19 - 0.03, 0.015], [0.031, side * 0.19 + 0.03, 0.24]);
+            }
             for x in [-0.28_f32, 0.28] {
                 for side in [-1.0_f32, 1.0] {
                     mesh.finger_pier(x, side, [-x * 0.55, -side * 0.14]);
@@ -3184,14 +3559,9 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             }
             mesh.paint(Material::Glow);
             mesh.block([-0.05, 0.47, -0.04], [0.05, 0.49, -0.01]);
-            // Its guns at the ground: a cannon along each shoulder of its nose.
-            mesh.paint(Material::Metal);
-            for x in [-0.15_f32, 0.15] {
-                mesh.moving(motion::RECOIL, [x, 0.26, 0.07], |mesh| mesh.beam([x, 0.22, 0.075], [x, 0.4, 0.06], 0.014, 0.014));
-                mesh.flash([x, 0.415, 0.06], 0.028);
-            }
-            // Its guns against aircraft: a turret on its back, behind the cockpit.
-            mesh.dorsal_turret([0.0, 0.14, 0.13], 0.05, false, Material::Hull);
+            // Its guns at the ground, a `Shape::ChinTurret` under its nose, and its guns against
+            // aircraft, a `Shape::DorsalTurret` on its back behind the cockpit, are drawn on their
+            // own, and turn to aim.
             // Its shield: an emitter on a short mast on its back, aft.
             mesh.paint(Material::Metal);
             mesh.frustum([0.0, -0.22], [0.13, 0.19], [0.025, 0.02], 6);
@@ -3435,12 +3805,6 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.paint(Material::Trim);
             mesh.frustum([0.0, 0.0], [0.3, 0.45], [0.24, 0.1], 12);
         }
-        Shape::FieldWorkshopT3 => {
-            mesh.workshop_pad();
-            mesh.workshop_mast([-0.22, -0.22], [0.22, -0.02], 0.34);
-            mesh.workshop_mast([0.22, 0.22], [-0.22, 0.02], 0.42);
-            mesh.workshop_lights();
-        }
         // A half-track, long and narrow: wheels under fenders at the front, a hood and a cab, a
         // pedestal for the guns over the tracks, outriggers either side of it, and an ammunition
         // locker on the bed behind.
@@ -3604,10 +3968,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             );
             mesh.paint(Material::Trim);
             mesh.bevel([-0.2, -0.46, -0.18], [0.2, -0.38, -0.14], 0.02);
-            mesh.frustum([0.3, 0.12], [-0.27, -0.17], [0.1, 0.085], 8);
-            mesh.paint(Material::Metal);
-            mesh.moving(motion::RECOIL, [0.3, 0.18, -0.22], |mesh| mesh.beam([0.3, 0.18, -0.22], [0.3, 0.48, -0.22], 0.022, 0.022));
-            mesh.flash([0.3, 0.47, -0.22], 0.04);
+            // Its gun over its right track is a `Shape::PintleGun` of its own, which turns to aim.
             // A dozer blade across the front, wider than the tracks, on push arms.
             mesh.paint(Material::Metal);
             for x in [-0.3_f32, 0.3] {
@@ -3658,6 +4019,68 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             });
         }
         Shape::NavalTurret => mesh.turret([0.0, 0.0], [0.0, 0.09], 0.095, 2, 0.06, false),
+        // Drawn as large as its ship (`TurretMount::scale`), where it stands on the deck.
+        Shape::DeckGun => {
+            mesh.turret([0.0, 0.0], [0.0, 0.15], 0.1, 1, 0.17, false);
+            // A sighting hood on the drum's roof, so that it reads as a gun house from above.
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.05, -0.07, 0.15], [0.05, 0.0, 0.18], 0.012);
+        }
+        Shape::ShipAntiAir => mesh.anti_air_gun([0.0, 0.0, 0.0], SHIP_MOUNT_SHARE),
+        Shape::ShipSam => mesh.sam_rack([0.0, 0.0, 0.0], SHIP_MOUNT_SHARE),
+        // Hung from its foot, at the top of its box, under the aircraft's nose.
+        Shape::ChinTurret => {
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.0], [-0.08, 0.0], [0.1, 0.12], 6);
+            mesh.paint(Material::Trim);
+            mesh.ball([0.0, 0.0, -0.2], 0.16, 7, 4);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.05, 0.1, -0.16], [0.05, 0.15, -0.11]);
+            mesh.paint(Material::Metal);
+            for x in [-0.07_f32, 0.07] {
+                mesh.moving(motion::RECOIL, [x, 0.0, -0.22], |mesh| {
+                    mesh.beam([x, 0.0, -0.22], [x, 0.46, -0.22], 0.025, 0.025)
+                });
+                mesh.flash([x, 0.47, -0.22], 0.05);
+            }
+        }
+        Shape::DorsalTurret => mesh.dorsal_turret([0.0, 0.0, 0.0], 0.2, false, Material::Hull),
+        Shape::PintleGun => {
+            mesh.paint(Material::Trim);
+            mesh.frustum([0.0, 0.0], [0.0, 0.2], [0.2, 0.17], 8);
+            mesh.paint(Material::Hull);
+            mesh.bevel([-0.1, -0.12, 0.2], [0.1, 0.06, 0.26], 0.02);
+            mesh.paint(Material::Metal);
+            mesh.moving(motion::RECOIL, [0.0, 0.05, 0.12], |mesh| {
+                mesh.beam([0.0, 0.05, 0.12], [0.0, 0.48, 0.12], 0.045, 0.045)
+            });
+            mesh.flash([0.0, 0.49, 0.12], 0.08);
+        }
+        // A white-hot core, and four tongues of flame about it, all leaning out along +Y.
+        Shape::MuzzleFlash => {
+            mesh.paint(Material::Glow);
+            mesh.body(
+                0.0,
+                &[
+                    [-0.5, 0.05, 0.05, 0.0],
+                    [-0.3, 0.3, 0.3, 0.0],
+                    [0.0, 0.22, 0.22, 0.0],
+                    [0.5, 0.0, 0.0, 0.0],
+                ],
+                6,
+            );
+            for index in 0..4 {
+                let angle =
+                    std::f32::consts::FRAC_PI_4 + index as f32 * std::f32::consts::FRAC_PI_2;
+                let (x, z) = (angle.cos(), angle.sin());
+                mesh.beam(
+                    [x * 0.08, -0.4, z * 0.08],
+                    [x * 0.48, -0.12, z * 0.48],
+                    0.05,
+                    0.03,
+                );
+            }
+        }
         Shape::LaserTurret => {
             mesh.paint(Material::Trim);
             mesh.frustum([0.0, 0.0], [0.0, 0.065], [0.08, 0.068], 8);
@@ -3721,7 +4144,20 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
 /// not shaded so; aircraft fly and ships float, clear of the ground at the bottom of their box.
 const fn occlusion_ground(shape: Shape) -> Option<bool> {
     match shape {
-        Shape::Cube | Shape::Shell | Shape::Round | Shape::Missile | Shape::Fireball | Shape::Smoke | Shape::Wake | Shape::Scar | Shape::Dome | Shape::SelectionRing | Shape::SelectionBox | Shape::Beam | Shape::Cable => None,
+        Shape::Cube
+        | Shape::Shell
+        | Shape::Round
+        | Shape::Missile
+        | Shape::Fireball
+        | Shape::MuzzleFlash
+        | Shape::Smoke
+        | Shape::Wake
+        | Shape::Scar
+        | Shape::Dome
+        | Shape::SelectionRing
+        | Shape::SelectionBox
+        | Shape::Beam
+        | Shape::Cable => None,
         Shape::Aircraft
         | Shape::Bomber
         | Shape::Gunship
@@ -3745,7 +4181,12 @@ const fn occlusion_ground(shape: Shape) -> Option<bool> {
         | Shape::EscortCorvette
         | Shape::TorpedoBoat
         | Shape::NavalTurret
-        | Shape::LaserTurret => Some(false),
+        | Shape::LaserTurret
+        | Shape::DeckGun
+        | Shape::ShipAntiAir
+        | Shape::ShipSam
+        | Shape::ChinTurret
+        | Shape::DorsalTurret => Some(false),
         _ => Some(true),
     }
 }
@@ -3765,6 +4206,7 @@ const fn sloped_armor(shape: Shape) -> bool {
         shape,
         Shape::Bot
             | Shape::BotLegs
+            | Shape::HeavyWalkerLegs
             | Shape::GrenadierWalker
             | Shape::HeavyWalker
             | Shape::SiegeWalker
@@ -3953,7 +4395,13 @@ impl MeshSet {
             mesh.pivot = Vec3::ZERO;
             let first_vertex = mesh.vertices.len();
             mesh.subdivide = occlusion_ground(shape).is_some();
-            mesh.slope = if sloped_armor(shape) { ARMOR_SLOPE } else { 0.0 };
+            mesh.slope = if sloped_armor(shape) {
+                ARMOR_SLOPE
+            } else {
+                0.0
+            };
+            mesh.barrel_pivot = None;
+            mesh.weapon = 0;
             build_shape(shape, &mut mesh);
             smooth_normals(&mut mesh.vertices, first_vertex);
             let end = mesh.indices.len() as u32;
@@ -3984,6 +4432,25 @@ impl MeshSet {
     }
 }
 
+/// Every shape's muzzles, in the order of `Shape::ALL`, worked out once from the models.
+static MUZZLES: std::sync::OnceLock<Vec<Vec<Muzzle>>> = std::sync::OnceLock::new();
+
+/// Where shots leave a shape: its guns' muzzles and its launchers' mouths, in its own box, in
+/// the order they are modeled. Empty for a shape that fires nothing.
+pub fn muzzles(shape: Shape) -> &'static [Muzzle] {
+    let all = MUZZLES.get_or_init(|| {
+        Shape::ALL
+            .into_iter()
+            .map(|shape| {
+                let mut mesh = MeshBuilder::default();
+                build_shape(shape, &mut mesh);
+                mesh.muzzles
+            })
+            .collect()
+    });
+    &all[shape as usize]
+}
+
 /// How many cells a side a shape is cut into, seen from above, for its far model: each cell
 /// that the shape covers becomes one box.
 const FAR_CELLS: usize = 3;
@@ -4008,9 +4475,12 @@ pub(super) const fn missile_defense_mounts(shape: Shape) -> &'static [[f32; 3]] 
 const MISSILE_DEFENSE_WIDTH: f32 = 4.6;
 /// How large the anti-air gun is drawn on a ship, as the side of its box in world units: about
 /// half the turret's own size on land, and the same on every ship that carries one.
-const SHIP_ANTI_AIR_SIZE: f32 = 10.0;
+pub(super) const SHIP_ANTI_AIR_SIZE: f32 = 10.0;
 /// And the SAM rack a ship carries, the same way.
-const SHIP_SAM_SIZE: f32 = 10.0;
+pub(super) const SHIP_SAM_SIZE: f32 = 10.0;
+/// How large a ship's anti-air gun or SAM rack is drawn in its own box, `Shape::ShipAntiAir`
+/// or `Shape::ShipSam`: a little under the land structure's, to keep inside the box.
+pub(super) const SHIP_MOUNT_SHARE: f32 = 0.85;
 
 /// A far model is only made for a shape with at least this many times its triangles.
 const FAR_SAVING: u32 = 3;
@@ -4200,6 +4670,44 @@ pub(super) mod tests {
         }
     }
 
+    /// Every muzzle is in its shape's box, and a barrel's is out along it from the pivot it is
+    /// raised about, forward and no more than a little below level, so that raising it to aim
+    /// swings its tip up and round where it fires from.
+    #[test]
+    fn every_muzzle_is_at_the_tip_of_its_barrel() {
+        for shape in Shape::ALL {
+            for muzzle in muzzles(shape) {
+                assert!(
+                    muzzle.at.iter().all(|axis| axis.abs() <= 0.5 + 1e-4),
+                    "{shape:?}'s muzzle {:?} leaves its box",
+                    muzzle.at
+                );
+                if muzzle.hinge == muzzle.at {
+                    continue;
+                }
+                let (along, up) = (
+                    muzzle.at[1] - muzzle.hinge[1],
+                    muzzle.at[2] - muzzle.hinge[2],
+                );
+                assert!(
+                    along > 0.0,
+                    "{shape:?}'s muzzle {:?} is not ahead of its pivot {:?}",
+                    muzzle.at,
+                    muzzle.hinge
+                );
+                assert!(
+                    up > -0.2 * along,
+                    "{shape:?}'s barrel points down from {:?} to {:?}",
+                    muzzle.hinge,
+                    muzzle.at
+                );
+                // Raised to its own pitch, as the shader raises it, it stays where it is.
+                let raised = muzzle.raised(0.0);
+                assert!((0..3).all(|axis| (raised[axis] - muzzle.at[axis]).abs() < 1e-5));
+            }
+        }
+    }
+
     /// Instances are batched by `shape as usize`, in the order of `Shape::ALL`.
     #[test]
     fn all_shapes_are_listed_in_order() {
@@ -4229,20 +4737,29 @@ pub(super) mod tests {
     /// each turned by its angle in radians about the vertical, then moved by its offset in
     /// shares of the box. The view spans -0.8 to 0.8 of the shape's box either way, so that
     /// nothing tilted leaves it.
-    pub fn view(set: &MeshSet, parts: &[(Shape, f32, [f32; 3])], pitch: f32) -> Vec<Option<Material>> {
+    pub fn view(
+        set: &MeshSet,
+        parts: &[(Shape, f32, [f32; 3], f32)],
+        pitch: f32,
+    ) -> Vec<Option<Material>> {
         let (sin, cos) = pitch.to_radians().sin_cos();
         let mut depth = vec![f32::MAX; VIEW_SIDE * VIEW_SIDE];
         let mut seen = vec![None; VIEW_SIDE * VIEW_SIDE];
         let span = 0.8_f32;
-        for &(shape, turn, [dx, dy, dz]) in parts {
+        for &(shape, turn, [dx, dy, dz], scale) in parts {
             let (turn_sin, turn_cos) = turn.sin_cos();
             let range = set.ranges[shape as usize].clone();
             for triangle in set.indices[range.start as usize..range.end as usize].chunks(3) {
                 let corners: Vec<(f32, f32, f32)> = triangle
                     .iter()
                     .map(|&index| {
-                        let [x, y, z] = set.vertices[index as usize].position;
-                        let (x, y) = (x * turn_cos - y * turn_sin + dx, x * turn_sin + y * turn_cos + dy);
+                        let [x, y, z] = set.vertices[index as usize]
+                            .position
+                            .map(|axis| axis * scale);
+                        let (x, y) = (
+                            x * turn_cos - y * turn_sin + dx,
+                            x * turn_sin + y * turn_cos + dy,
+                        );
                         let z = z + dz;
                         // Screen right is +X, screen up is north and up tilted, depth runs away from the eye.
                         let (up, away) = (y * sin + z * cos, y * cos - z * sin);
@@ -4464,6 +4981,10 @@ pub(super) mod tests {
     fn every_shape_can_fill_a_dot() {
         let set = MeshSet::build();
         for (index, shape) in Shape::ALL.iter().enumerate() {
+            // A muzzle flash is drawn only close up, and never as a dot.
+            if *shape == Shape::MuzzleFlash {
+                continue;
+            }
             let vertices = shape_vertices(&set, index);
             for (x_sign, y_sign) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
                 let found = vertices.iter().any(|vertex| vertex.position[0] * x_sign > 0.0 && vertex.position[1] * y_sign > 0.0);

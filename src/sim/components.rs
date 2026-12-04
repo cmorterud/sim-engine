@@ -95,8 +95,8 @@ pub struct Combat {
     pub target: Option<SimId>,
     /// Set by an Attack order. Other enemies are ignored until it dies.
     pub forced_target: Option<SimId>,
-    /// Whether the forced target is one this unit found on an attack-move and is chasing out of
-    /// range, rather than one it was told to attack. Its move waits at the front of its queue,
+    /// Whether the forced target is one this unit found by itself, on an attack-move or a patrol,
+    /// and is chasing, rather than one it was told to attack. Its move waits at the front of its queue,
     /// to go on with once the target is destroyed.
     pub chasing: bool,
     /// A target the ground stops this unit's shots at, and the tick until which it is passed
@@ -208,13 +208,16 @@ pub struct Order {
     pub slot: Option<Vec2Fp>,
     /// How long it may spend walking to its spot, so that a blocked spot cannot trap it.
     pub slot_ticks: u32,
+    /// It brakes onto its spot and stops dead there, as a unit sent to a rally point does,
+    /// rather than coast past it as its velocity eases off.
+    pub settles: bool,
     /// The way straight to its route's goal is clear, so it walks straight there rather than
     /// along the route's eight directions and through the middles of its sectors' edges.
     pub direct: bool,
 }
 
 impl Order {
-    pub const IDLE: Self = Self { kind: OrderKind::Idle, route: 0, slot: None, slot_ticks: 0, direct: false };
+    pub const IDLE: Self = Self { kind: OrderKind::Idle, route: 0, slot: None, slot_ticks: 0, settles: false, direct: false };
 }
 
 /// Marks a unit made from a blueprint. PoC stress-test units have none.
@@ -310,6 +313,12 @@ pub struct Turning {
 /// where there is open ground, and circles where there is none. Nothing on the ground blocks it,
 /// and it pushes nothing aside.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MoveLanding {
+    Glide = 1,
+    Reposition = 2,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Flight {
     /// How high above the ground or the water it flies.
     pub elevation: Fp,
@@ -329,15 +338,23 @@ pub struct Flight {
     pub pad: u8,
     /// Hovers over what it attacks, like a gunship, instead of making passes.
     pub hovers: bool,
+    /// The tick it came to hover over what it attacks, or `u32::MAX` while it is not.
+    pub hovering_since: u32,
     /// The slowest it eases off to, to turn tighter (`FlightDef::min_speed`).
     pub min_speed: Fp,
     /// Having flown over its target, how far it flies on before it turns back for another pass.
     pub break_off: Fp,
-    /// Flying on, away from its target.
+    /// Flying on, away from its target, and for how many ticks.
     pub breaking_off: bool,
+    pub breaking_off_ticks: u32,
     /// How its heading turned over the last tick, as the cosine and sine of the angle: for
     /// anti-air guns and flak, which aim along a steady turn.
     pub turn: Vec2Fp,
+    /// The spot on the ground it has taken to land on, or rests on: its own, which no other
+    /// aircraft lands on or within reach of. None while it has somewhere else to go.
+    pub spot: Option<Vec2Fp>,
+    /// An explicit move that has reserved a landing spot and ends at touchdown.
+    pub(crate) move_landing: Option<MoveLanding>,
 }
 
 impl Flight {
@@ -426,6 +443,9 @@ pub struct ExtraWeapon {
     pub missile_height: Option<Fp>,
     pub target: Option<SimId>,
     pub turret: Option<Turret>,
+    /// A gun fixed to the nose, as `NoseGun`: it fires only at what is within this of straight
+    /// ahead, the cosine of the half-angle. None for one that fires in any direction.
+    pub arc: Option<Fp>,
     /// How far from where it aims its shots land, as `Scatter`. Fixed from the blueprint.
     pub spread: Fp,
     /// What it hits is stunned this many ticks.
@@ -584,23 +604,31 @@ pub struct Turret {
     pub mount: [Fp; 2],
     /// It faces the stern while it has nothing to aim at, as a ship's aft guns do.
     pub aft: bool,
+    /// How far its barrels are raised, as a unit vector `(across, up)`: level is `(1, 0)`. It
+    /// raises and lowers them as fast as it turns, and keeps them where they were last laid.
+    pub elevation: Vec2Fp,
 }
 
 /// About cos(6 degrees): a turret pointing this close to its target can fire.
 pub const AIMED: Fp = Fp::from_bits(4_074);
 
+/// The quickest anything turns, a turret or a hull, in degrees a second: a right angle a tick.
+pub const MOST_DEGREES_A_SECOND: u32 = 900;
+
 impl Turret {
     /// From a turn rate in degrees per second.
     pub fn new(facing: Vec2Fp, degrees_per_second: u32) -> Self {
-        let max_turn = radians_from_tenths_of_degree(degrees_per_second.min(900));
-        Self { facing, max_turn: Fp::from_bits((max_turn.to_bits() >> 12) as i32), mount: [Fp::ZERO; 2], aft: false }
+        let max_turn = radians_from_tenths_of_degree(degrees_per_second.min(MOST_DEGREES_A_SECOND));
+        Self { facing, max_turn: Fp::from_bits((max_turn.to_bits() >> 12) as i32), mount: [Fp::ZERO; 2], aft: false, elevation: Vec2Fp::new(Fp::ONE, Fp::ZERO) }
     }
 
     /// A turret as a blueprint's weapon has it, on a unit facing `facing`: where it sits, and
     /// facing the way it rests.
-    pub fn mounted(facing: Vec2Fp, degrees_per_second: u32, mount: [Fp; 2], aft: bool) -> Self {
+    /// Its barrels start laid along `laid`, a shot's velocity: for its full range, as it waits.
+    pub fn mounted(facing: Vec2Fp, degrees_per_second: u32, mount: [Fp; 2], aft: bool, laid: Vec3Fp) -> Self {
         let rest = if aft { Vec2Fp::new(-facing.x, -facing.y) } else { facing };
-        Self { mount, aft, ..Self::new(rest, degrees_per_second) }
+        let elevation = elevation_of(laid).unwrap_or(Vec2Fp::new(Fp::ONE, Fp::ZERO));
+        Self { mount, aft, elevation, ..Self::new(rest, degrees_per_second) }
     }
 
     /// Where it sits on a unit at `(x, y)` facing `front`, as raw `Fp` bits.
@@ -626,6 +654,31 @@ impl Turret {
         self.facing = rotate_toward(self.facing, toward, self.max_turn);
         self.facing.x * toward.x + self.facing.y * toward.y >= AIMED
     }
+
+    /// Swivels and raises its barrels towards the way a shot leaves them, its launch velocity,
+    /// as far as a tick allows each, and returns whether they now point along it closely enough
+    /// to fire: within `AIMED` in three dimensions, so that a gun firing nearly straight up
+    /// need hardly turn.
+    pub fn lay(&mut self, velocity: Vec3Fp) -> bool {
+        let Some(elevation) = elevation_of(velocity) else {
+            return true;
+        };
+        let heading = velocity.xy().normalized();
+        if heading != Vec2Fp::ZERO {
+            self.facing = rotate_toward(self.facing, heading, self.max_turn);
+        }
+        self.elevation = rotate_toward(self.elevation, elevation, self.max_turn);
+        let across = mul_toward_zero(self.elevation.x, elevation.x);
+        let along = if heading == Vec2Fp::ZERO { Fp::ZERO } else { self.facing.x * heading.x + self.facing.y * heading.y };
+        mul_toward_zero(across, along) + mul_toward_zero(self.elevation.y, elevation.y) >= AIMED
+    }
+}
+
+/// How steeply a velocity climbs, as a unit vector `(across, up)`, or nothing for no velocity.
+pub fn elevation_of(velocity: Vec3Fp) -> Option<Vec2Fp> {
+    let across = sqrt_wide(velocity.xy().length_squared());
+    let elevation = Vec2Fp::new(across, velocity.z).normalized();
+    (elevation != Vec2Fp::ZERO).then_some(elevation)
 }
 
 /// In a tight turn, a vehicle slows to this share of its speed.
@@ -639,7 +692,7 @@ impl Turning {
     /// From a turn rate in degrees per second, and a turn radius in units. At ten ticks a
     /// second, the rate is the turn per tick in tenths of a degree.
     pub fn new(facing: Vec2Fp, degrees_per_second: u32, radius: Fp) -> Self {
-        let max_turn = radians_from_tenths_of_degree(degrees_per_second.min(900));
+        let max_turn = radians_from_tenths_of_degree(degrees_per_second.min(MOST_DEGREES_A_SECOND));
         Self { facing, max_turn: Fp::from_bits((max_turn.to_bits() >> 12) as i32), radius }
     }
 
@@ -655,17 +708,39 @@ impl Turning {
         let dot = facing.x * toward.x + facing.y * toward.y;
         // Exactly behind has no shorter side, so it turns the positive way.
         let left = facing.x * toward.y - facing.y * toward.x >= Fp::ZERO;
+        // At full turn rate it drives a circle of radius forward / max_turn. With the goal inside
+        // that circle it only goes round it, as a scout did its patrol point for good, and a
+        // walker, turning as it went, stepped past its own and back (2026-11-27): a vehicle slows
+        // until the circle it can turn in reaches the goal, and one that can turn on the spot
+        // does that instead. Crawling round the arc, walkers fought on worse, and fleets lost
+        // half again as many ships in AI matches.
+        let reaching = self.max_turn.saturating_mul(self.widest_turn_to(toward, goal_distance, left));
         let (forward, turn) = if self.radius == Fp::ZERO {
-            (speed * dot.max(Fp::ZERO), self.max_turn)
+            // One that can turn on the spot does so, rather than crawl round a tight arc.
+            let forward = speed * dot.max(Fp::ZERO);
+            if forward > reaching && dot < ROUGHLY_FACING { (Fp::ZERO, self.max_turn) } else { (forward.min(reaching), self.max_turn) }
         } else if dot < ROUGHLY_FACING && self.goal_is_inside_turn(toward, goal_distance, left) {
             (Fp::ZERO, self.max_turn * PIVOT_SHARE)
         } else {
-            let forward = speed * dot.clamp(TURNING_SPEED_SHARE, Fp::ONE);
+            let forward = (speed * dot.clamp(TURNING_SPEED_SHARE, Fp::ONE)).min(reaching);
             (forward, self.max_turn.min(forward / self.radius))
         };
         self.facing = rotate_toward(facing, toward, turn);
         let ahead = if self.radius == Fp::ZERO { forward.min(speed * (self.facing.x * toward.x + self.facing.y * toward.y).max(Fp::ZERO)) } else { forward };
         self.facing.scaled(ahead)
+    }
+
+    /// The widest turning circle on that side that still reaches the goal, `goal_distance`
+    /// along `toward`: |goal|² / (2 goal·side), never tighter than its own turn radius.
+    fn widest_turn_to(&self, toward: Vec2Fp, goal_distance: Fp, left: bool) -> Fp {
+        let (side_x, side_y) = if left { (-self.facing.y, self.facing.x) } else { (self.facing.y, -self.facing.x) };
+        let across = (toward.x * side_x + toward.y * side_y).max(Fp::ZERO);
+        // across * goal_distance is goal·side; the widest radius is goal_distance / (2 across).
+        let twice = across * 2;
+        if twice == Fp::ZERO {
+            return Fp::MAX;
+        }
+        goal_distance.saturating_div(twice).max(self.radius)
     }
 
     /// Whether the goal is inside the circle this unit would turn in on that side, where
@@ -1001,6 +1076,14 @@ pub struct Builder {
     pub power: Fp,
     pub range: Fp,
     pub tasks: Vec<BuildTask>,
+    /// How many ticks its arms take to reach out into their build pose, or 0 for a builder that
+    /// works the moment it arrives. An engineer's do: it works only once they are out.
+    pub arm_ticks: u8,
+    /// How far out its arms are, in ticks, up to `arm_ticks`. They reach out a tick at a time
+    /// while it stands at its work, and fold back a tick at a time otherwise.
+    pub arms: u8,
+    /// Whether it stood at its work this tick, with its arms out or reaching out.
+    pub arms_held: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1174,6 +1257,25 @@ mod tests {
         }
         assert!((19..=21).contains(&ticks), "took {ticks} ticks");
         assert!(turret.aim(behind), "it stays on target");
+    }
+
+    #[test]
+    fn a_turret_raises_its_barrels_to_the_shot_before_it_fires() {
+        // A shot climbing at 45 degrees, straight ahead: laid level, at 9 degrees a tick, the
+        // barrels are within 6 degrees of it only after 5 ticks.
+        let mut turret = Turret::new(east(), 90);
+        let climb = Vec3Fp::new(fp_int(10), Fp::ZERO, fp_int(10));
+        let mut ticks = 1;
+        while !turret.lay(climb) {
+            ticks += 1;
+            assert!(ticks < 20, "it never came up");
+        }
+        assert_eq!(ticks, 5, "took {ticks} ticks");
+        assert!(turret.lay(climb), "it stays on it");
+        // Nearly straight up, it need hardly turn: the barrels point up either way.
+        let mut turret = Turret::new(east(), 90);
+        turret.elevation = Vec2Fp::new(Fp::from_bits(200), Fp::ONE).normalized();
+        assert!(turret.lay(Vec3Fp::new(-Fp::from_bits(200), Fp::ZERO, fp_int(4))), "a gun pointing up fires straight up, whichever way it faces");
     }
 
     #[test]

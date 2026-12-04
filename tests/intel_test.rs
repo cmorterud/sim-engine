@@ -7,6 +7,8 @@ use sim_engine::sim::components::{Blueprinted, Combat, Intel, SimId, Team};
 use sim_engine::sim::config::{SimConfig, TerrainStyle};
 use sim_engine::sim::world::{decoy_spot, SimWorld};
 
+mod common;
+
 fn point(x: i32, y: i32) -> Vec2Fp {
     Vec2Fp::new(fp_int(x), fp_int(y))
 }
@@ -15,6 +17,8 @@ fn point(x: i32, y: i32) -> Vec2Fp {
 fn foggy_world() -> SimWorld {
     let config = SimConfig { map_units: 5_120, terrain: TerrainStyle::Flat, fog_of_war: true, ..SimConfig::default() };
     let mut world = SimWorld::new(config, 1);
+    // Thermal Camouflage is out of the roster; cloaking is tested here.
+    common::retire_into(&mut world);
     for economy in &mut world.economies {
         for value in [&mut economy.base_mass_capacity, &mut economy.mass_capacity, &mut economy.mass] {
             *value = Res::from_num(100_000);
@@ -204,8 +208,8 @@ fn a_radar_upgrades_in_place_to_a_t2_radar_and_then_an_deep_scan_array() {
     let radar = structure(&mut world, "radar", Team::Blue, 50, 50);
     let key = |world: &SimWorld| world.blueprints.get(world.ecs.get::<&Blueprinted>(world.unit_entity(radar).unwrap()).unwrap().0).key.clone();
     world.advance_tick(&[SimCommand::Upgrade { units: vec![radar] }]);
-    // 780 build time at its own 10 build power is 78 seconds.
-    run(&mut world, 800);
+    // 1,244 build time at its own 10 build power is 124.4 seconds.
+    run(&mut world, 1_260);
     assert_eq!(key(&world), "radar_t2");
     world.advance_tick(&[SimCommand::Upgrade { units: vec![radar] }]);
     // 2,400 at the T2 radar's 20 is 120 seconds.

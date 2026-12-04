@@ -78,12 +78,175 @@ artillery = [1.0, 1.3]
 # units spend five energy for each materiel at every tier, and their prices are scaled to stay
 # their mass, so this changes no land unit's price. Air keeps its heavy energy costs, as in the
 # inspiration, where going air means building power; this only counts them.
-energy_per_materiel = [5, 100, 100]
+# T4 (experimentals) at T3's (2026-11-27).
+energy_per_materiel = [5, 100, 100, 100]
+# What income is worth (2026-11-27, the design owner's plan): a tier's extractors and generators
+# pay back what they cost, energy at the tier's rate, in about this many seconds of what they
+# make, an upgraded extractor of what it adds (today T1's 54 and 56, T2's 238 and 264, the T3
+# extractor's 410), so a unit's own income is priced at its tier's ([price_list]). T4 at T3's.
+payback_seconds = [55, 250, 400, 400]
+# Every extractor and generator costs its tier's payback of what it makes, an upgrade of what it
+# adds, energy at the tier's rate (tests/payback_test.rs). These pay back in their own: the T3
+# Power Generator keeps its cost (the design owner's pick, 2026-11-27; a 400-second payback would
+# make it 10,000, from 3,816), and the soaks may revisit T3 energy's price; and the Geothermal
+# Plant, whose vent is a map's resource, scarce, so it pays back fast.
+payback_held = { power_generator_t3 = 153, geothermal_plant = 16 }
+# Fabricators turn energy into materiel at their tier's rate (energy_per_materiel). Their costs are
+# the design owner's: at the rate, they make nothing net.
+# How much they make (2026-11-29, Pass 7's pick): the T2 Materiel Fabricator's 1 a second is the
+# anchor, the lowest tier that has one, and the T3 one goes up the multiple through its 16.
+fabricator_income_t2 = 1
+fabricator_tier_multiple = 16
+# Sensors' upkeep (Pass 7, 2026-11-29): the T1 Radar's 10 and the T1 Sonar's 20 are the anchors,
+# and each line up its own multiple a tier, through its top tier's: the Radar, the T2 Radar and
+# the Deep Scan Array 10, 141 (from 150) and 2,000; the sonars 20 and 100. The Stealth Field
+# Generator, the one there is, at T2, is its own anchor.
+sensor_upkeep_t1 = { radar = 10, sonar = 20 }
+sensor_upkeep_tier_multiple = { radar = 14.142, sonar = 5 }
+stealth_field_upkeep_t2 = 25
+# A sensor's build power drives its upgrade: the T1 Radar's and T1 Sonar's 13 is the anchor, and
+# it goes up the multiple through the T2 Radar's 20, the top tier that upgrades.
+sensor_build_power_t1 = 13
+sensor_build_power_tier_multiple = 1.538
+# Energy a shot for the artillery installations (Pass 7): the T2 Artillery Installation's 1,000 is
+# the anchor, the lowest tier that has one, and the T3 one goes up the multiple through its 16,000.
+artillery_energy_per_shot_t2 = 1000
+artillery_energy_tier_multiple = 16
+# Build time stays each unit's own, an identity knob (the design owner's pick, 2026-11-27): land
+# units take 6 seconds of build power a materiel, aircraft 2.0 to 6.5 and ships 3.4 to 4.9. One
+# number a domain would have had the T1 Bomber build 75% slower and the Gunship 46% faster.
 # One T1 extractor's income buys an anchor every this many seconds: cheaper units for their
 # income than the inspiration's, for bigger armies.
 t1_extractor_seconds_per_anchor = [17, 21]
 # Tech costs (factory upgrades, T2 and T3 structures) scale with income, so the timings in [pace]
 # hold.
+# Incomes by tier (Pass 7, the design owner's pick, 2026-11-28: one T1 anchor a family, and one
+# multiple a tier, fitted so the soaks keep [pace]). The T1 Materiel Extractor's 2 a second and its
+# upkeep of 2, and the T1 Power Generator's 20 a second, are the anchors.
+# Extractors: each tier's buys its tier's land line unit's mass in the T1 extractor's time, 20
+# seconds, so 2, 6 and 18 a second as the Medium Tank, Heavy Tank and Heavy Walker go 40, 120 and
+# 360 (tests/payback_test.rs). That is today's: deposits are fixed, so this is what sets how fast
+# income grows.
+extractor_income_t1 = 2
+# Generators: times this a tier, the multiple nearest today's 500 and 2,500 (a fit of logs): 262
+# and 3,432. Each generator costs its payback of what it makes, so its size moves little but how
+# many are built: the soaks (2026-11-28) had the first T3 factory about a minute sooner, the first
+# T2 and the match lengths unchanged.
+generator_income_t1 = 20
+generator_tier_multiple = 13.1
+# Extractor upkeep: times this a tier, the multiple through the T3 extractor's 54 (3 to the 1.5),
+# which puts the T2 extractor's at 10.4, from 9.
+extractor_upkeep_t1 = 2
+extractor_upkeep_tier_multiple = 5.196
+# Storage (Pass 7): one structure a kind, at T1, so each is its own anchor.
+mass_storage_t1 = 500
+energy_storage_t1 = 10000
+# The Geothermal Plant's income: one plant, at T1, on a map's vents, its own anchor (5 T1
+# generators' worth).
+geothermal_income_t1 = 100
+# Build power by tier (Pass 7, the same pick): the T1 factories' 20 and the T1 engineer's 5 are
+# the anchors, and each kind of factory, and the engineers, go up a multiple a tier, the one through
+# today's T3 (a fit of logs, whole points): land 20, 42, 90; air 20, 49, 120; naval 20, 55, 150;
+# engineers 5, 12, 30. Support factories build at their headquarters' power. A factory's cost
+# follows its build power ([price_list.factories]). The soaks (2026-11-28) kept the first T2 and
+# T3 factories and the match lengths within a minute or two.
+# Naval factories keep today's 20, 90 and 150, the design owner's knob (2026-11-29): by the rule,
+# 20, 55 and 150, the T2 naval factory built 39% slower, and on Scattered Isles each side's fleet
+# by 20 minutes was a third smaller (over four seeds), with 10% more aircraft.
+factory_build_power_t1 = 20
+factory_build_power_tier_multiple = { land = 2.121, air = 2.449 }
+factory_build_power_held = ["naval"]
+engineer_build_power_t1 = 5
+engineer_build_power_tier_multiple = 2.449
+# An extractor's build power drives its own upgrade: the T1 extractor's 10 is the anchor, and it
+# goes up the multiple through the T2 extractor's 15, the top tier that upgrades (2026-11-29).
+extractor_build_power_t1 = 10
+extractor_build_power_tier_multiple = 1.5
+
+[adjacency]
+# Adjacency by contact (Pass 7, the design owner's pick, 2026-11-28): each giver has one anchor an
+# effect, what it gives a finished neighbor of its team no bigger than itself, in hundred-
+# thousandths; a bigger neighbor gets the share of its edge the giver touches, the giver's
+# footprint over its own size class (sim::blueprints::by_contact), so a full ring of givers gives
+# every size about the same. Factories count as size 4. The anchors are the inspiration's bonuses
+# to the smallest neighbor: its table follows this rule but for a few cases, which the rule moves:
+# an extractor's discount to a factory falls from 7.5% to 2.5% (a fabricator's from 1.25% to
+# 0.625%); the T3 fabricator's to a size-3 neighbor rises 12.5% to 20%; and the largest neighbors'
+# odd values (a T1 generator's energy discount to size 5, 0.25% to 1.25%). The AI does not plan
+# around adjacency, so no soak moves.
+anchors = { t1_power = { energy_active = 6250, upkeep = 6250, weapon_energy = 2500, rate_of_fire = 4000 }, t2_power = { energy_active = 12500, upkeep = 12500, weapon_energy = 5000, rate_of_fire = 6250 }, geothermal = { energy_active = 12500, upkeep = 12500, weapon_energy = 5000, rate_of_fire = 6250 }, t3_power = { energy_active = 18750, upkeep = 18750, weapon_energy = 7500, rate_of_fire = 10000 }, t1_extractor = { mass_active = 10000 }, t2_extractor = { mass_active = 15000 }, t3_extractor = { mass_active = 20000 }, t1_fabricator = { mass_active = 2500 }, t3_fabricator = { mass_active = 20000 }, mass_storage = { mass_output = 12500 }, energy_storage = { energy_output = 25000 } }
+
+[inherited]
+# Pass 9 of the stat audit (2026-11-29, the design owner's pick, "take it, nuke rings too"): the rules
+# carried over from the inspiration get a rule where a fight or a tier sets them, and the design
+# owner's own numbers, written down here, where nothing does (tests/inherited_rules_test.rs).
+# Veterancy's mass a rank and the wrecks' share by tier are in [constants.veterancy] and
+# [constants.wreckage].
+#
+# A strategic missile's inner ring destroys every unit and structure short of an experimental: its
+# damage is the toughest one's health (the battleship's). Its outer ring destroys every T1 land unit,
+# the same floor as the Discharge's least ([commander]): the toughest one's health (the Mobile
+# Anti-Air's). Blasts pass through shields, so domes do not count. The rings' sizes are the design
+# owner's.
+nuke_inner_kills_all_but_experimentals = true
+nuke_outer_kills_every_t1_land_unit = true
+nuke_ring_radii = { inner = 600, outer = 800 }
+# Missiles a launcher or a defense holds: the design owner's, as the game-ending costs are ([missiles]).
+max_stock = { tactical_missile_launcher = 6, strategic_missile_launcher = 5, t3_missile_sub = 3, strategic_missile_defense = 7 }
+# A fabrication pack, or the field rig's Rapid Fabricator, gives its tier's Land Factory's build
+# power ([economy] factory_build_power_t1 and its multiple). The Heavy Cannon doubles the Command
+# Rig's gun. Every other enhancement effect is the design owner's.
+fabrication_is_its_tiers_land_factory = true
+heavy_cannon_over_rig_gun = 2.0
+# Each transport's room in small, medium and large units: the design owner's. No rule tried landed
+# within 15% (T1's room and one multiple a tier cut T2's large room by a third).
+transport_room = { t1_light_transport = [6, 2, 1], t2_transport = [14, 6, 3], t3_heavy_transport = [28, 12, 6] }
+# The Discharge's store, scaling and limits are the design owner's; its least is the [commander]
+# rule's floor, checked there.
+discharge = { energy_required = 7500, energy_share_permille = 900, energy_per_damage = 6, min_damage = 1250, max_damage = 15000, commander_damage = 400, structure_damage = 800 }
+# Anti-torpedo charges: the Destroyer's, one every 10 seconds, is the anchor, and every ship that
+# carries them drops them as often, but the Torpedo Boat, three times as often by its rule
+# ([price_list.decoy_share]).
+decoy_anchor = "t2_destroyer"
+decoy_more_often = { t2_torpedo_boat = 3 }
+
+# Reloads (2026-11-29, the design owner's pick, "write all 36 down as yours"): the kill-time rule (a
+# weapon kills its hit count's target in the [model] time to kill) landed on only three of the
+# fifteen reloads it pins, and moved the rest 22% to 9 times against the bands they were set by, so
+# each held reload is the design owner's, in ticks, by weapon: its index on the unit (the main
+# weapon 0, then its others in order) and its reload. Reloads that a rule sets ([kill_times],
+# [volleys], [broadsides], [model] battleship_broadside_seconds, a land role) are not here.
+[inherited.reloads]
+t1_point_defense = [[0, 3]]
+tactical_missile_launcher = [[0, 150]]
+field_rig = [[0, 10]]
+t1_interceptor = [[0, 10]]
+t1_bomber = [[0, 50]]
+t1_aa_turret = [[0, 7]]
+t1_mobile_aa = [[0, 10]]
+t2_gunship = [[0, 3]]
+t3_air_superiority = [[0, 10]]
+t3_heavy_gunship = [[0, 4], [1, 13]]
+t2_flak = [[0, 8]]
+t2_point_defense = [[0, 17]]
+t2_artillery = [[0, 200]]
+t3_artillery = [[0, 133]]
+t2_fighter_bomber = [[0, 100], [1, 10]]
+t1_frigate = [[0, 17], [1, 10]]
+t2_destroyer = [[0, 40], [1, 40], [2, 14], [3, 40]]
+t2_cruiser = [[1, 40]]
+t3_battleship = [[3, 17]]
+t3_battlecruiser = [[0, 20], [1, 20], [2, 100]]
+t1_attack_sub = [[0, 40], [1, 10]]
+t2_torpedo_bomber = [[0, 100]]
+t1_torpedo_launcher = [[0, 40]]
+t2_torpedo_launcher = [[0, 10]]
+t3_missile_sub = [[0, 100], [1, 100]]
+t2_combat_engineer = [[0, 5]]
+t2_torpedo_boat = [[0, 8]]
+t3_heavy_point_defense = [[0, 7]]
+t2_transport = [[0, 5]]
+t3_heavy_transport = [[0, 5], [1, 1]]
 
 [pace]
 # Minutes, AI against AI of equal skill.
@@ -135,7 +298,9 @@ micro_gain = [0.10, 0.25]
 # weak to hold the field (2026-11-21). Pricing T3 artillery by a field duel alone, before, cut its
 # reach below the T2 point defense's.
 outrange_defense_min = 0.15
-seconds_max = 60
+# By tier, T1 to T3 (T1 has no dome to break): 120 s at T3 since 2026-12-03, the design owner's
+# pick, once the point defenses' targets made the T3 position cheaper and tougher (114 s then).
+seconds_max = [60, 60, 120]
 
 [premiums]
 # A unit pays in strength per cost for what it can do that its counterpart cannot, and is made up
@@ -149,16 +314,44 @@ seconds_max = 60
 # is most of what it has over the line: by that measure alone the T2 one is a third the Heavy
 # Tank's, yet holds against twice its cost of them. Raised by damage at T3, where health would
 # slow the sieges `[siege]` and `[domains]` time, and by both at T1, which no siege measures.
+# The torpedo launchers too (2026-11-28), against their tier's line ship closing on them. The
+# point defenses only until 2026-12-03, when the design owner's [point_defenses] targets replaced
+# the rule for them; their hold is still measured, in the --balance-derive domains report.
 point_defense_holds_against_line_units = 1.5
+
 # Immobile: static anti-air's strength per cost against aircraft, √(anti-air damage a second ×
 # health) / cost, over the mobile anti-air of its tier's (T1 and T2; T3 has no mobile anti-air).
 # Measured by strength, since a mobile group is judged even and a position broken, which do not
 # compare as fights. Both were near 0.6 before, here and in the inspiration.
 static_anti_air_over_mobile = [1.5, 2.0]
+# Each static anti-air structure, and the mobile anti-air it is measured over (the Mobile Flak at
+# T3 prices for the SAM): each costs what puts it at the band's floor (2026-11-28, the design
+# owner's pick of the plan's 1.5).
+static_anti_air = { t1_aa_turret = "t1_mobile_aa", t2_flak = "t2_mobile_flak", t3_sam = "t2_mobile_flak" }
 # Amphibious: the hovercraft's strength per materiel over the Heavy Tank's on land, by break-even:
 # it pays for crossing water, as the inspiration's does, about three-quarters as strong for its
 # cost by the inspiration's ratios (0.71 against its line's 0.96). It was about even until today.
 hovercraft_over_heavy_tank_on_land = [0.65, 0.85]
+
+[point_defenses]
+# The design owner's targets (2026-12-03), which replace the hold rule above for point defenses:
+# - Cost: the T1 one roughly 5 Medium Tanks, the T2 one roughly 10, the Heavy roughly 4 T2 ones;
+#   each in materiel at its own tier, as balance::cost_at counts it.
+cost_in_t1_tanks = { t1_point_defense = 5, t2_point_defense = 10 }
+heavy_over_t2_cost = 4
+# - Reach: the T2 one roughly double the T1 one's, the Heavy nearly triple (2.92: 1,448).
+reach_over_t1 = { t2_point_defense = 2.0, t3_heavy_point_defense = 2.92 }
+# - Damage, by time to kill at its reload: the T1 one destroys a Medium Tank in just under 2 s
+#   and a commander with no upgrades in about 75 s, which its shots, in steps of its reload,
+#   cannot both meet exactly: just under 2 s read as 1.75 to 2, and 70 to 80 s, gives 68.7 a shot
+#   (1.8 s and 78.6 s). The T2 one destroys a
+#   Medium Tank in 3 to 3.5 s; the Heavy a commander, with no regeneration, in about 45 s. Each
+#   the middle of the damage that meets its count.
+t1_tank_seconds = { t1_point_defense = [1.75, 2.0], t2_point_defense = [3.0, 3.5] }
+commander_seconds = { t1_point_defense = [70, 80], t3_heavy_point_defense = [44, 46] }
+# - Health: a lone Medium Tank destroys a non-firing one in just under a minute (T1), about a
+#   minute and a half (T2) and about four and a half minutes (Heavy): its hit counts are in
+#   [kills] t1_medium_tank.
 
 [missiles]
 # Missile launchers do artillery's job, breaking positions from beyond their guns, but artillery
@@ -172,30 +365,72 @@ hovercraft_over_heavy_tank_on_land = [0.65, 0.85]
 # As a check, an equal materiel of launchers breaks a shield over three T2 point defenses, which
 # they outrange, within this many seconds, losing nothing. Its length cannot price them: twelve
 # launchers break it in a few volleys, so their reload sets it, at every strength tried.
-strength_over_artillery = 0.8
+# 0.54 since 2026-12-03 (the design owner's pick): Light Artillery's blast shrank and it grew a
+# third stronger, at which 0.8 beat the line and T1 artillery; 0.54 keeps them winning.
+strength_over_artillery = 0.54
 siege_seconds_max = 60
+# Game-ending weapons have no fight to price them (2026-11-27). Tech costs scale with income
+# ([economy]), so they are priced in minutes of a standard T3 economy: this many T3 extractors'
+# income, 144 a second, at T3 prices. Today's costs, written down as the design owner's numbers;
+# the step 5 soaks may move them against [pace]. The Heavy Artillery Installation, which reaches
+# across a map, and the Strategic Missile Defense, which answers the launcher, are priced the same
+# way (2026-11-28, the plan's pick: map-scale and game-ending numbers, today's written down).
+t3_economy_extractors = 8
+strategic_minutes = { strategic_missile = 2.98, strategic_missile_launcher = 2.27, strategic_interceptor = 0.79, t3_artillery = 9.95, strategic_missile_defense = 0.94 }
+# T2's siege weapons the same way, in minutes of a standard T2 economy, as many T2 extractors as a
+# T3 one has T3 extractors, 48 a second, at T2 prices (2026-11-28, today's written down): the T2
+# Artillery Installation, whose reach is past what the list's closing share prices, and the
+# Tactical Missile, the snipe its launcher builds, which the Tactical Missile Defense is priced
+# from.
+t2_minutes = { t2_artillery = 0.673, tactical_missile = 0.0946 }
+# A missile defense costs a share of the missile it stops, today's: an interceptor about a quarter
+# of a strategic missile; a Tactical Missile Defense about one tactical missile.
+defense_over_missile = { strategic_interceptor = 0.267, tactical_missile_defense = 1.09 }
+# Each missile builder's build power is its missile's build time over the seconds the design owner
+# wants one to take (2026-12-02, D1 of the plan for the last stats): how often a commander snipe
+# and a nuke can come are pacing choices. A strategic interceptor takes this share of a strategic
+# missile's seconds, so that one defense keeps pace with one launcher.
+build_seconds = { tactical_missile = 30, strategic_missile = 300 }
+interceptor_over_strategic = 0.8
+# Reaches by the maps (2026-12-02, the plan for the last stats): a tactical missile that snipes,
+# from a launcher or a submarine, reaches this share of the side of the smallest bundled map (the
+# standard 10 km); a strategic missile from a launcher reaches the side of the largest bundled map,
+# and from a submarine, which sails in close, the side of the smallest (tests/stat_sources_test.rs).
+tactical_reach_over_smallest_map = 0.5
+strategic_reach_over_largest_map = 1.0
+submarine_strategic_reach_over_smallest_map = 1.0
+# The Missile Sub's tactical missiles do the Cruiser's missiles' damage a second, at the reload the
+# design owner wrote down ([inherited.reloads]).
+submarine_tactical_at_cruiser = 1.0
 
 [splash]
-# Formations keep units 2.5 radii apart, center to center (FORMATION_SPACING_RADII). A blast's
-# reach is its splash plus its target's radius, measured here in those spacings against the line
-# unit of the weapon's own tier (radius 9 at T1, 11 at T2, 13 at T3), so it says how many units
-# in a tight formation one hit catches: within one spacing, a unit and its four neighbours; within
-# about one and a half, the three by three block round it; within about three, the 29 inside.
-# Line weapons splash no wider than their target's radius, so it is incidental.
-line_splash_over_target_radius_max = 1.0
-# Three sizes, by what the weapon is for (2026-11-21, to play as the inspiration does: its heavy
-# artillery and strategic bombers are known for wrecking whole clumps). Narrow, about 5 units: T1
-# artillery, grenadiers, the commander's Discharge. One size for every splash weapon, as first
-# written, had narrowed the heavy ones until they barely felt heavy.
-splash_reach_over_spacing = [1.0, 1.2]
-narrow = ["t1_light_artillery", "t2_grenadier_walker"]
-# Medium, about 9: tactical bombers, whose runs drop a spread of bombs.
-medium_reach_over_spacing = [1.45, 1.95]
-medium = ["t1_bomber", "t2_fighter_bomber"]
-# Wide, about 29: heavy artillery and strategic bombers, devastating against a clump and a base,
-# much less so against units spread out, which is the answer to them.
-wide_reach_over_spacing = [2.85, 3.15]
-wide = ["t2_artillery", "t3_artillery", "t3_mobile_artillery", "t3_strategic_bomber"]
+# Which weapons splash and how far (the design owner, 2026-12-02): blasts sized by what they are
+# for, against the footprints of the power generators, a square of TERRAIN_CELL_UNITS cells, its
+# blast half that square's width (10, 30 and 40 for the three tiers). Light Artillery a little
+# larger than the T1's, the T1 Bomber a little smaller than the T2's, the Fighter-Bomber, T2
+# Artillery and Mobile Heavy Artillery the T2's, the Strategic Bomber the T3's, the T3 Artillery a
+# little larger than it. "A little" is this share. Each is [tier, steps of slightly].
+slightly = 0.1
+by_power_generator = { t1_light_artillery = [1, 1], t1_bomber = [2, -1], t2_fighter_bomber = [2, 0], t3_strategic_bomber = [3, 0], t2_artillery = [2, 0], t3_artillery = [3, 1], t3_mobile_artillery = [3, 0] }
+# Every tactical missile, the Siege Walker's shell too, the size of this tank, its radius.
+tank_size = "t2_heavy_tank"
+tank_sized = ["t3_siege_walker"]
+# The Grenadier Walker a little smaller than about one formation spacing (2.5 radii) of a T2 line
+# unit (radius 11) in reach, splash plus target radius, as its grenades were sized until then.
+grenadier = { reach_over_spacing = 1.1, slightly = -1 }
+# Very small: a third of its target's radius, the line unit of its tier and domain, named here.
+very_small_over_target_radius = 0.333
+very_small = { t3_battleship = "t3_battleship", t2_destroyer = "t2_destroyer", t2_point_defense = "t2_heavy_tank", t3_heavy_point_defense = "t3_heavy_walker" }
+# Kept at today's bursts, each holding a target the design owner set (measured 2026-12-02): the
+# fleet beats air only with the Cruiser's anti-air burst (at none, -0.65, even at twice the
+# damage); Flak keeps its burst. None kept on the ground since 2026-12-03: the fleet beats
+# hovercraft by kiting them (+0.81 with no gun blasts), and the point defenses' [point_defenses]
+# targets replaced the hold their blasts were kept for (the T2 one held at 40, the Heavy at 20).
+kept_ground = {}
+kept_anti_air = { t2_flak = 70, t2_mobile_flak = 80, t2_cruiser = 80 }
+# Everything else does not splash: T1 defenses, the Assault Hovercraft, the Frigate, the SAM and
+# every gun not named here. A strategic missile's rings are [inherited]'s; blasts on death and the
+# Discharge are their own mechanics.
 
 [kills]
 # Hits to destroy a unit at its base health, with no veterancy or enhancements: exact counts, so
@@ -203,13 +438,19 @@ wide = ["t2_artillery", "t3_artillery", "t3_mobile_artillery", "t3_strategic_bom
 # A personal shield counts with the health it guards. These set damage and health where the duels
 # cannot: the strategic bomber is the T3 snipe weapon, fast, with one great bomb a pass, countered
 # by T3 fighters and SAMs; the tactical missile launcher snipes too, countered by missile defense.
-# The commander, tough against everything else, falls only to these.
+# The commander, tough against everything else, falls only to these two in a few hits. Since
+# 2026-11-28 (Pass 4) counts here also set the held sizes, each in the middle of what meets it.
 t1_bomber = { t1_medium_tank = 2, t1_mobile_aa = 2 }
 t3_strategic_bomber = { t3_heavy_walker = 1, t3_siege_walker = 3, t3_mobile_artillery = 1, t2_artillery = 2, command_rig = 4 }
 tactical_missile_launcher = { field_rig = 2, command_rig = 2 }
+# The T2 Artillery Installation breaks a T1 point defense in one shell and a T2 one in two,
+# hitting for the middle of what does: 1,755 to 2,715, 2,235 (2026-12-03, when the point defenses'
+# health came from the design owner's targets; until then two shells each, 2,077). The T3 one destroys every T3 land unit in one, at the least that does
+# (t3_artillery_kills_every_t3_land_unit; 11,500 to 11,010, the Siege Walker; 11,191 when the blasts were resized and the Siege Walker re-derived).
+t2_artillery = { t1_point_defense = 1, t2_point_defense = 2 }
 # The T3 SAM: two missiles bring down a Gunship, and eight a Strategic Bomber (2026-11-25), which
 # [kill_times] times.
-t3_sam = { t2_gunship = 2, t3_strategic_bomber = 8 }
+t3_sam = { t2_gunship = 2, t3_strategic_bomber = 8, t3_spy_plane = 3 }
 # Mobile Heavy Artillery is a glass cannon: it survives one shell from another of its kind, but not
 # two, and one shell kills a Medium Tank. Its shell keeps the damage the arcs pass gave it, 859, and
 # its spread, 60, makes it inaccurate, as heavy artillery is in the inspiration, so that it is for
@@ -217,12 +458,122 @@ t3_sam = { t2_gunship = 2, t3_strategic_bomber = 8 }
 # blast wide, it wiped out Heavy Walkers at the lowest strength the search allows. Since 2026-11-24
 # it fires about half as often, to sit under the battleship's turrets, and a swarm of Medium Tanks
 # of its cost overruns it; it is not asked to win that fight.
-t3_mobile_artillery = { t3_mobile_artillery = 2, t1_medium_tank = 1 }
+t3_mobile_artillery = { t3_mobile_artillery = 2, t1_medium_tank = 1, t3_siege_walker = 13 }
 # The T3 Artillery Installation destroys any T3 land unit with a direct hit, but its spread is
 # wide, so it is for base-sized targets; the T2 one, with a moderate spread, for small bases.
+# A Medium Tank breaks a Wall Section in 17 shots, about 17 seconds (2026-11-28, the plan's pick,
+# today's written down): a wall slows an attack; it does not stop one.
+t1_medium_tank.wall = 17
+t1_medium_tank.t1_engineer = 5
+# The navy's sizes (2026-11-28, the design owner's targets, Pass 4 of the derivation plan): each
+# held size takes one hit count, and its number is set in the middle of what meets it, as the
+# transports' health is. From the Medium Tank: a frigate's gun breaks one in 4 shots, and a
+# surfaced attack submarine in 11. From the commander ([kill_times]
+# destroyer_guns_commander_on_land): a destroyer's guns sink a cruiser in 11 shots and an escort
+# corvette, through its dome, in 24 (13 before its dome grew to 8,738 for the Torpedo Bombers, 2026-12-03). The torpedo launchers and the line ships they answer: a T1 launcher's volley
+# sinks a frigate in 7, a T2 launcher's torpedo a destroyer in 49; a frigate's gun breaks a T1
+# launcher in 26 shells, a destroyer's a T2 launcher in 27 (their counts since 2026-11-24).
+t1_torpedo_launcher = { t1_frigate = 7 }
+t2_torpedo_launcher = { t2_destroyer = 49 }
+t1_frigate = { t1_torpedo_launcher = 26, t1_medium_tank = 4, t1_attack_sub = 11 }
+t2_destroyer = { t2_torpedo_launcher = 27, t2_cruiser = 11, t2_escort_corvette = 24 }
+# The air's sizes and the land's (2026-11-28, the design owner's targets, Pass 4), the same way.
+# Aircraft from the anti-air already set: a Mobile Anti-Air brings an Air Scout down in 2 shots,
+# an Interceptor a Fighter-Bomber in 35 (which downs an Interceptor in about 2 seconds), and a SAM
+# a Spy Plane in 3 (above). Their weapons from what they strike: a Gunship breaks a Heavy Tank in
+# 62 shots, a Fighter-Bomber's bombs a commander in 15, a Torpedo Bomber's torpedoes a Destroyer in
+# 57. The land's from the line unit of their tier: a Medium Tank destroys a T1 Engineer in 5 shots
+# (above); a Heavy Tank a T2 Engineer in 4, a Combat Engineer in 11, a Mobile Shield through its
+# dome in 31 and a Mobile Flak in 10; a Heavy Walker a T3 Engineer in 12 and a Field Rig in 227;
+# and they break a Heavy Tank with a Combat Engineer's gun in 93 shots, a Heavy Walker with a Field
+# Rig's in 17 through its shield, and a Siege Walker with Mobile Heavy Artillery's shells in 13 (above).
+t1_mobile_aa = { t1_air_scout = 2 }
+t1_interceptor = { t2_fighter_bomber = 35 }
+t2_gunship = { t2_heavy_tank = 62 }
+t2_fighter_bomber = { command_rig = 15 }
+# The Torpedo Bomber's pass of five torpedoes (the design owner, 2026-12-03): exactly 4 sink a
+# Cruiser in one pass and exactly 10 a Destroyer, which only 230.5 to 235.6 a torpedo meets; the
+# middle, 233, sinks them in these many.
+t2_torpedo_bomber = { t2_destroyer = 46, t2_cruiser = 20 }
+t2_heavy_tank.t2_engineer = 4
+t2_heavy_tank.t2_combat_engineer = 11
+t2_heavy_tank.t2_mobile_shield = 31
+t2_heavy_tank.t2_mobile_flak = 10
+t3_heavy_walker.t3_engineer = 12
+t3_heavy_walker.field_rig = 227
+t2_combat_engineer = { t2_heavy_tank = 93 }
+field_rig = { t3_heavy_walker = 17 }
+# Structures' health (2026-11-28, Pass 8 of the derivation plan), the same way: each structure
+# takes one hit count from the line unit of its tier, a Medium Tank at T1, a Heavy Tank at T2 and
+# a Heavy Walker at T3, today's count, and its health sits in the middle of what meets it. A
+# shield generator counts through its dome, as the Escort Corvette and the Mobile Shield do. The
+# Wall Section's 17 is above; the torpedo launchers' counts are with the navy's.
+t1_medium_tank.land_factory_t1 = 134
+t1_medium_tank.mass_extractor = 14
+t1_medium_tank.power_generator = 20
+t1_medium_tank.mass_storage = 27
+t1_medium_tank.t1_point_defense = 59
+t1_medium_tank.t2_point_defense = 91
+t1_medium_tank.t3_heavy_point_defense = 271
+t1_medium_tank.radar = 1
+t1_medium_tank.geothermal_plant = 60
+t1_medium_tank.air_factory = 134
+t1_medium_tank.t1_aa_turret = 150
+t1_medium_tank.energy_storage = 17
+t1_medium_tank.naval_factory = 150
+t1_medium_tank.t1_sonar = 14
+t2_heavy_tank.land_factory_t2 = 78
+t2_heavy_tank.shield_generator = 129
+t2_heavy_tank.tactical_missile_launcher = 9
+t2_heavy_tank.tactical_missile_defense = 10
+t2_heavy_tank.stealth_field_generator = 3
+t2_heavy_tank.mass_extractor_t2 = 20
+t2_heavy_tank.mass_fabricator = 4
+t2_heavy_tank.air_factory_t2 = 78
+t2_heavy_tank.t2_flak = 113
+t2_heavy_tank.land_factory_t2_support = 39
+t2_heavy_tank.air_factory_t2_support = 39
+t2_heavy_tank.power_generator_t2 = 25
+t2_heavy_tank.radar_t2 = 1
+t2_heavy_tank.airfield = 5
+t2_heavy_tank.t2_artillery = 69
+t2_heavy_tank.naval_factory_t2 = 156
+t2_heavy_tank.naval_factory_t2_support = 78
+t2_heavy_tank.t2_sonar = 8
+t3_heavy_walker.strategic_missile_launcher = 57
+t3_heavy_walker.strategic_missile_defense = 54
+t3_heavy_walker.land_factory_t3 = 227
+t3_heavy_walker.deep_scan_array = 2
+t3_heavy_walker.rig_yard = 142
+t3_heavy_walker.mass_extractor_t3 = 100
+t3_heavy_walker.mass_fabricator_t3 = 85
+t3_heavy_walker.air_factory_t3 = 227
+t3_heavy_walker.t3_sam = 71
+t3_heavy_walker.land_factory_t3_support = 114
+t3_heavy_walker.air_factory_t3_support = 114
+t3_heavy_walker.power_generator_t3 = 128
+t3_heavy_walker.t3_artillery = 213
+t3_heavy_walker.naval_factory_t3 = 368
+t3_heavy_walker.naval_factory_t3_support = 227
+t3_heavy_walker.t3_heavy_shield = 517
 t3_artillery_kills_every_t3_land_unit = true
 t3_artillery_spread = [150, 200]
 t2_artillery_spread = [40, 60]
+
+# The same for a ship's other weapons (2026-11-28, Pass 4): hits for the weapon with that job, at
+# the surface, at aircraft, or under water, that is not the unit's first weapon and not a
+# missile: a cruiser's gun breaks a Heavy Tank in 7; a destroyer's anti-air brings down a T1
+# Bomber in 32 (about 43 seconds, twice the frigate's) and its torpedoes sink a Missile Submarine
+# in 22; a battleship's anti-air brings down a Gunship in 17 (about 27 seconds); a
+# battlecruiser's torpedo sinks a submerged attack submarine in 7; and an attack submarine's deck
+# gun breaks a Medium Tank in 19 (tests/kills_test.rs). A destroyer's anti-air brings down a
+# Torpedo Bomber in 81 (2026-11-28, with the air's sizes).
+[secondary_kills]
+t2_cruiser = { surface = { t2_heavy_tank = 7 } }
+t2_destroyer = { air = { t1_bomber = 32, t2_torpedo_bomber = 81 }, naval = { t3_missile_sub = 22 } }
+t3_battleship = { air = { t2_gunship = 17 } }
+t3_battlecruiser = { naval = { t1_attack_sub = 7 } }
+t1_attack_sub = { surface = { t1_medium_tank = 19 } }
 
 [volleys]
 # Volleys of a unit's anti-air, all its shots at one aircraft, to destroy each aircraft at its base
@@ -232,21 +583,54 @@ t2_artillery_spread = [40, 60]
 # the Fighter-Bomber, the Spy Plane and the Air Transport; three for the T3 fighter; four for the
 # Strategic Bomber; six, in under twelve seconds, for the Heavy Gunship. The Gunship's and the
 # Strategic Bomber's health were set by it, the bomber a little over four Gunships'.
+# A Cruiser destroys one Torpedo Bomber every two seconds (the design owner, 2026-12-03): one
+# volley each, a volley every two seconds (tests/kill_times_test.rs).
 t2_cruiser = { t1_air_scout = 1, t1_interceptor = 1, t1_bomber = 1, t1_light_transport = 1, t2_torpedo_bomber = 1, t2_gunship = 1, t2_fighter_bomber = 2, t3_spy_plane = 2, t2_transport = 2, t3_air_superiority = 3, t3_strategic_bomber = 4, t3_heavy_gunship = 6 }
 
 [broadsides]
 # Broadsides of a battleship, every shell of the volley landing, to destroy each target at its base
 # health, with no veterancy (2026-11-25, the design owner's numbers): a T3 extractor in one, and a
 # commander with no enhancements in two. And one takes down a T2 Shield Generator's dome, exactly:
-# the dome falls to the volley's last shell, and not before (tests/kill_times_test.rs).
-t3_battleship = { mass_extractor_t3 = 1, command_rig = 2 }
+# the dome falls to the volley's last shell, and not before (tests/kill_times_test.rs). Three sink a
+# battlecruiser, which sets its health (2026-11-28, Pass 4).
+t3_battleship = { mass_extractor_t3 = 1, command_rig = 2, t3_battlecruiser = 3 }
+
+[turrets]
+# The design owner's turret rule (2026-11-27): every gun that turns to its target turns fast enough
+# to stay laid on anything it shoots at (balance::turret_follow). A gun at the ground turns at
+# just that (2026-11-28): the quickest surface unit passing it at its least range, or brushing its
+# hull where it has none, while the gun drives the other way. A gun at aircraft turns at this
+# anchor, the design owner's (2026-11-28), above the 102 to 137 degrees a second that following
+# an aircraft straight overhead needs: anti-air is the part of a turret's turn the fights feel,
+# and any rule that moved it moved the air and navy bases by 9 to 22%.
+anti_air_degrees_a_second = 180
+
+[shells]
+# How fast shells fly, by family (2026-11-28, the derivation plan's Pass 2; balance::shell_speed).
+# A direct-fire gun at the ground reaches its full range in the anchor's flight time, as a line
+# weapon's shell does: [anchor] range over [anchor] projectile_speed. Ships' guns, torpedoes and
+# fighters' guns fly at their families' speeds in [constants]. Every other gun at aircraft flies at
+# this anchor, the speed most of them had, and a flak shell at its own. Measured first: a quarter
+# slower or a third quicker on every anti-air shell moved the T3 air base from 0.99 to 1.55 or 0.80
+# and the navy base from 0.67 to 0.82 or 0.62, so anti-air speed is anchored; the three anti-air
+# guns brought to it (the destroyer's and heavy transport's from 120, the battleship's from 180)
+# moved neither. Ground guns by the rule moved the T3 air base 1.5% and the T1 point defense's
+# price 2%.
+anti_air_speed = 90
+flak_speed = 40
 
 [kill_times]
+# The Escort Corvette's dome against Torpedo Bombers, which domes stop since 2026-12-03 (the design
+# owner): exactly 8 break it in one pass of five torpedoes each, 7 do not; its health the middle of
+# what does (35 to 40 torpedoes of 233: 8,155 to 9,320).
+torpedo_bombers_break_corvette_shield = 8
 # Seconds for these attackers, alone, to destroy one target that holds still and does not fire
 # back, timed from the first shot (2026-11-25, the design owner's numbers): a commander with no
 # enhancements, on land or walking the seabed; a submerged T1 Attack Submarine; and aircraft
 # hanging in the air. Each is "about" its number: a reload's width either side.
 cruiser_missiles_commander_on_land = [95, 105]
+# The destroyer's guns are set at the middle, 80 seconds (2026-11-28, Pass 4): 21 volleys, at 81.3
+# measured, and the damage in the middle of what takes 21.
 destroyer_guns_commander_on_land = [75, 85]
 five_destroyers_torpedoes_commander_under_water = [75, 85]
 destroyer_torpedoes_t1_sub_submerged = [22, 28]
@@ -256,10 +640,11 @@ two_torpedo_boats_commander_under_water = [55, 65]
 # submarine's health was kept, the design owner's pick). Timed from the first shot to the
 # destroyer's sinking, by tests/kill_times_test.rs.
 six_t1_subs_sink_a_destroyer = [34, 44]
-# A battleship's two broadsides destroy a commander on land in about 16 seconds: they are 13.5
-# seconds apart, which [model] sets (2026-11-26; 16 until then). The design owner's 26,
-# then anything up to 40 (2026-11-25).
-battleship_commander_on_land = [15, 40]
+# A battleship's two broadsides destroy a commander on land in about 15 seconds: they are 13.5
+# seconds apart, which [model] sets (2026-11-26; 16 until then), and the second takes its flight
+# to land, shorter since its shells flew faster (2026-12-03: 14.7 s). So at least the 13.5 s
+# between them. The design owner's 26, then anything up to 40 (2026-11-25).
+battleship_commander_on_land = [13.5, 40]
 # One battleship breaks an unassisted T3 Heavy Shield Generator's dome in about 45 seconds from
 # its first damage, a broadside every 13.5 that the dome cannot heal in time; the broadside that
 # breaks it destroys the generator (2026-11-25).
@@ -270,6 +655,11 @@ battleship_breaks_t3_shield = [40, 52]
 # check its health (between six bombs and twelve); its cost is then the price list's.
 frigate_anti_air_t1_bomber = [20, 22]
 six_t1_bombers_sink_a_frigate_passes = 2
+# Mobile Anti-Air against the T1 Bomber (2026-11-27, the design owner's rule): one destroys one
+# hanging in the air in about 24 seconds, as it did before. It sets Mobile Anti-Air's gun (a
+# bomber's 500 over 24 seconds, 20.8 a second), and through [air] anti_air_escort_share the T1
+# Bomber's cost and the T1 air base ([price_list] domain_base).
+mobile_aa_t1_bomber = [23, 25]
 # Air against air and the commander (2026-11-26, the design owner's rules): they set the T3
 # fighter's gun (1,070 a shot every second, in a 40-degree cone) and health (3,520), the heavy gunship's health (9,600, also the cruiser's six volleys) and gun (360
 # a second), and the fighter-bomber's anti-air (174 a second). Timed from the first shot, which
@@ -280,13 +670,33 @@ six_t1_bombers_sink_a_frigate_passes = 2
 t3_fighter_strategic_bomber = [8.5, 11]
 t3_fighter_t3_fighter = [4.5, 5.5]
 t3_fighter_heavy_gunship = [14, 16]
+# The heavy gunship's gun is set at the middle, 50 seconds (2026-11-28, Pass 4): 126 shots, at
+# 50.1 measured, and the damage in the middle of what takes 126.
 heavy_gunship_commander_on_land = [45, 55]
 fighter_bomber_interceptor = [1.5, 2.5]
 sam_t2_gunship = [1.5, 3.0]
 sam_t3_strategic_bomber = [9.5, 12.5]
+# The T2 Flak Cannon against air transports hanging in the air (2026-11-27, the design owner's
+# numbers): it destroys a Light Air Transport in about 4 seconds, an Air Transport in about 11, and
+# a Heavy Air Transport, through its shield and the shield's regeneration, in about 55. They set
+# the transports' health, in the middle of the health that takes that many shells.
+flak_t1_light_transport = [3.2, 4.8]
+flak_t2_transport = [10.2, 11.8]
+flak_t3_heavy_transport = [54.2, 55.8]
 # The cruiser's anti-air, its volleys timed by tests/kill_times_test.rs.
 cruiser_two_volleys_seconds_max = 4
 cruiser_six_volleys_seconds_max = 12
+
+[commander]
+# The Command Rig's gun (2026-11-27, the design owner's plan): holding its ground, it comes out
+# ahead of this many Medium Tanks attack-moving into it, and behind two more. Its damage is the
+# least that does: a Medium Tank in six shots, 70 (at seven shots, 60, it loses to them; measured
+# again, 69.9 loses). Its reach, 1.26 times the tank's, and its reload are the design owner's.
+holds_against_medium_tanks = 16
+# Discharge destroys any T1 land unit in one: its least damage is at least the toughest one's
+# health (the T1 Mobile Anti-Air's, 615). Its 1,250, its store and its scaling are the design
+# owner's.
+discharge_kills_every_t1_land_unit = true
 
 [air]
 # Air against land (2026-11-21). T1 air is set by these rules and [kills], one number each, not by
@@ -304,12 +714,45 @@ commander_seconds_five_bombers_t1 = [55, 85]
 anti_air_health_over_bomb = 1.5
 # One interceptor on a bomber's tail destroys it in about this long: what sets a bomber's health.
 interceptor_seconds_per_bomber_t1 = 10
+# An equal cost of Interceptors clears an equal cost of T1 Bombers, check_materiel a side, in
+# about the time it takes (2026-11-27, the design owner's rule, at what it measured: 8.9 s, and
+# 10.3 s once guns fired only when laid on their target). With the T1 air base pricing the Bomber
+# at its cost (0.294), the Interceptor cost 8% more and they took 11.2 s: the design owner kept
+# its size and took the dearer Interceptor (2026-11-27; 9 to 11 s until then). They take 9.2 s
+# today. A check, not what sets the size: sizes a tenth either side clear in 8.0 to 9.2 s,
+# jumping with whole units (2026-11-28).
+# With compact bomber passes, the measured clear takes about 7.5 s.
+interceptors_clear_bombers_seconds = [7, 12]
+# The Interceptor's size, √(health × damage a second): the design owner's anchor for T1 air's
+# scale (2026-11-28, at its size then), since every T1 air number above scales with it and no
+# fight pins it. Its health over its damage a second is the [model] time to kill in air-to-air
+# fights, which splits it into 445 health and a gun of 48.9 a second.
+interceptor_size = 147.5
 # A land army this share anti-air, by materiel, comes out about even with an equal materiel of
-# bombers ([counters] even_margin): what sets Mobile Anti-Air's gun.
+# bombers: what sets the T1 Bomber's cost, with Mobile Anti-Air's gun set
+# by [kill_times] mobile_aa_t1_bomber (2026-11-27; until then this set the gun, against a bomber
+# cost taken from the inspiration).
 anti_air_escort_share = 0.2
+# Compact passes leave the escorted army ahead by about 0.19 across nearby budgets.
+t1_escort_even_margin = 0.20
+# At T2 (2026-11-27, the design owner's pick), the tier's standard land army, about a third
+# anti-air by materiel, as the AI's T2 army has been measured since 2026-11-24, and an equal cost
+# of the tier's strike aircraft (the price list's T2 air force without its fighters, at the T2 air
+# base) break even, by efficiency within escort_efficiency, the mean over armies of
+# escort_squadrons squadrons (two to four tier fights' worth, [pace]), each unit in its own block,
+# the shortest reach in front and the anti-air behind. What sets the Mobile Flak's gun
+# (balance::derive_t2_flak, `--balance-derive air-bases`). T3's is measured in the battle line
+# instead ([battle_line] t3_air): measured this way, against a fifth flak, the answer turned on
+# which units made up the rest of the army and in what order they marched (Heavy Gunships 0.94 to
+# 1.66 times the better buy, 2026-11-27).
+escort_forces = { t2 = ["t2_land_army", "t2_strike_aircraft"] }
+escort_squadrons = { t2 = [3, 6] }
+escort_efficiency = [0.85, 1.15]
 # Checks. Bombers destroy an equal materiel with no anti-air within a tier fight's time ([pace]),
 # at a tier fight's size, ten anchors a side: bigger groups of bombers take longer, as more of
 # their bombs fall on the same targets. Pure anti-air keeps at least this share against an equal materiel of bombers.
+# The strike is measured, not held: T1 bombers clear ten undefended Medium Tanks in about 22
+# seconds, as T2 gunships clear ten Heavy Tanks (2026-11-27), a little under this.
 strike_seconds_t1 = [25, 45]
 anti_air_keeps_min = 0.7
 # The materiel a side for these fights, enough that a fifth of it is several anti-air.
@@ -319,6 +762,23 @@ check_materiel = 3000
 # a bomber cannot shake one off its tail (2026-11-22).
 fighter_turn_over_t1_bomber = 1.5
 fighters = ["t1_interceptor", "t2_fighter_bomber", "t3_air_superiority"]
+# Aircraft move by the role each plays, on the bombers' tiers (2026-11-28, Pass 5, the design
+# owner's pick). A strike aircraft (a bomber, the Fighter-Bomber, the Torpedo Bomber) flies at
+# [price_list] air_speed times its tier's thirds here: 20, 30 and 40. A fighter flies [air.t3_fighter]
+# speed_over_strategic_bomber times its tier's strike speed, and a scout that again over its tier's
+# fighter. The Fighter-Bomber, both, flies at the strike speed. The Gunship flies at the T2 strike
+# speed times the T2 line's share in balance::t2_land_roles, and a transport at the strike speed.
+# All are rounded to a tenth a tick (tests/stat_sources_test.rs). The Heavy Gunship keeps today's
+# 20 (the design owner's pick, 2026-11-28): at the T3 heavy role's 24 it was so much the better
+# against the T3 army that its price rose 21%, out of its [domains] strength_band.
+strike_speed_thirds = [2, 3, 4]
+gunship_roles = { t2_gunship = "line" }
+# The Heavy Gunship flies at the design owner's 20 (the pick of 2026-11-28, kept at D1 on 2026-12-02):
+# at the T3 heavy role's share of strike_speed_thirds it left its [domains] strength_band.
+heavy_gunship_speed = 20
+# A transport's weapons are weak (2026-11-27, the design owner's rule): together they do this share
+# of their tier's gunship's damage a second (tests/price_list_test.rs).
+transport_weapons_over_gunship = 0.25
 
 # The T3 fighter against the T1 interceptor (2026-11-22), so that teching up is worth it: about
 # this many times its damage a second; a shot that destroys one; a little more range and speed;
@@ -366,6 +826,17 @@ micro_cell_flip_min = 0.3
 # down on what it aims at (2026-11-21): a few small units charging it from the front now die on
 # the way, which is right, and raiders are for artillery left alone and caught close.
 artillery_counters_without_micro = ["artillery", "mobile_shield", "heavy", "bomber"]
+# Counters are priced by the duel they win (the design owner's call, 2026-11-26), solved in code
+# (balance::derive_counters, 2026-11-27). The Torpedo Boat costs the most it can and still keep
+# the top of winner_survivors against an equal cost of submarines, as the mean score over fleets of
+# these many squadrons of it: one size alone turns on how the submarines round, a step of a tenth
+# of the boat's cost. The Torpedo Bomber costs the least that keeps torpedo bombers needing twice
+# the T2 fleet's cost to break it ([domains.cells] torpedo_bombers_to_break_fleet_t2), and twice the
+# massed T3 fleet's (torpedo_bombers_to_break_fleet_t3, since its bomber's runs, 2026-11-27),
+# each the mean over the fleet sizes the battle line uses ([battle_line] squadrons, 2026-11-28, the
+# design owner's pick): at two squadrons alone it swung from 1.6 to 2.7 as the bomber's cost moved
+# a few percent, so its cost followed the noise.
+counter_squadrons = [4, 5, 6, 7]
 
 [strategy]
 # AI strategy variants (T2 rush, T1 spam, air-heavy, naval-heavy) each win within their timing
@@ -406,33 +877,34 @@ strength_band = [0.80, 1.25]
 
 [domains.strength_over_anchor]
 # The navy's by the ability price list's costs (2026-11-26, [price_list]): the submarine, destroyer,
-# cruiser, battleship and battlecruiser are their strength per cost at those costs.
+# cruiser, battleship and battlecruiser are their strength per cost at those costs, measured again
+# at the navy base from the battle line (2026-11-27).
 t1_frigate = 0.44
-t1_attack_sub = 0.20
-t1_torpedo_launcher = 0.45
-t2_torpedo_launcher = 0.64
-t2_destroyer = 0.34
-t2_cruiser = 0.19
+t1_attack_sub = 0.25
+t2_destroyer = 0.36
+t2_cruiser = 0.24
 t2_torpedo_boat = 0.32
-t3_battleship = 0.44
+t3_battleship = 0.54
 # The battlecruiser by the ability price list (2026-11-26), not the inspiration's 0.25: its
 # lasers at twice a battleship turret's damage a second, its cost paying for lasers that cannot
 # be dodged (reports/plans/2026-11-26-derived-stats.md).
 t3_battlecruiser = 0.45
 # T2 and T3 aircraft by the ability price list's costs (2026-11-26, [price_list]): their strength
-# per cost at those costs, their stats set by [kill_times] and [volleys].
+# per cost at those costs, their stats set by [kill_times] and [volleys]; T3's measured again at
+# the T3 air base from the battle line (2026-11-27).
 t2_gunship = 0.93
 # The torpedo bomber is a counter, its cost held by its cells (2026-11-26): this is its strength per
-# cost at 240, the price list's 131 only a check.
-t2_torpedo_bomber = 0.51
+# cost at 240, the price list's 131 only a check; 0.92 at 132 once it flew a bomber's runs and let
+# its torpedoes go along its heading (the design owner, 2026-11-27).
+t2_torpedo_bomber = 0.92
 t2_fighter_bomber = 0.31
-t3_heavy_gunship = 0.88
-t3_air_superiority = 0.79
-# The interceptor keeps the inspiration's ratio while T1 aircraft keep their costs
-# ([price_list] domain_base).
+t3_heavy_gunship = 0.98
+t3_air_superiority = 0.88
+# The interceptor by the ability price list at the T1 air base (2026-11-27, [price_list]
+# domain_base): its strength per cost at 175 (0.33 at 162, until the base priced the Bomber).
 t1_interceptor = 0.31
 # The mobile flak is not here: like the T1 mobile anti-air, it is set by the anti-air share rule
-# (air_force_against_land_army_t2_even), not by a ratio.
+# ([air] escort_forces), not by a ratio.
 
 # Standard forces, by how many of each a squadron has, bought by whole squadrons to the materiel of
 # a fight. The fleets are what a player fields: a T2 fleet is two destroyers, a couple of cruisers
@@ -442,20 +914,6 @@ t1_interceptor = 0.31
 # seven-tenths of its cost (2026-11-24): they carry its anti-air and its anti-torpedo charges, as in the
 # inspiration, whose battleships have next to no anti-air and no anti-torpedo charge, so a fleet
 # is as safe from the air as it is escorted. The AI's T3 naval factories build this mix.
-# Aircraft pay for the damage they land, not their card's (2026-11-26): anti-air against a bomber
-# flying its run (the Strategic Bomber at T3, the T1 Bomber below), bombs, guns and torpedoes against
-# a target holding still. The share each lands, as tests/kill_times_test.rs measures it.
-[price_list.landed_share]
-t1_interceptor = 0.91
-t2_fighter_bomber_anti_air = 1.0
-t3_air_superiority = 1.0
-t1_bomber = 0.52
-t2_fighter_bomber = 0.95
-t3_strategic_bomber = 0.89
-t2_torpedo_bomber = 0.82
-t2_gunship = 1.0
-t3_heavy_gunship = 1.0
-
 [domains.forces]
 t1_fleet = { t1_frigate = 3, t1_attack_sub = 1 }
 t2_fleet = { t2_destroyer = 2, t2_cruiser = 2, t2_escort_corvette = 1 }
@@ -476,8 +934,19 @@ t1_frigates = { t1_frigate = 1 }
 t1_bombers = { t1_bomber = 1 }
 t2_hovercraft = { t2_assault_hovercraft = 1 }
 t2_heavy_tanks = { t2_heavy_tank = 1 }
-# A T2 land army with a fifth anti-air by materiel, as [air] anti_air_escort_share has it at T1.
+# The standard T2 land army: about a third anti-air by materiel (two Mobile Flak, 320 of 884). It
+# was labelled a fifth from 2026-11-24 to 2026-11-27, which it never was; the design owner kept it
+# as it is ([air] escort_forces).
 t2_land_army = { t2_heavy_tank = 2, t2_grenadier_walker = 1, t2_mobile_missile_launcher = 1, t2_mobile_flak = 2 }
+# The T2 air force's strike aircraft, which hold the T2 air base ([price_list] domain_base).
+t2_strike_aircraft = { t2_gunship = 4, t2_fighter_bomber = 2 }
+# The standard T3 land army (2026-11-27): what the AI's T3 land factories build in turn
+# (data/ai_strategies.toml, Balanced: two Heavy Walkers, the Mobile Artillery, the Siege Walker, a
+# Heavy Tank and a Mobile Shield), and a fifth of it anti-air by cost, as at T1 (the design
+# owner's pick): four Mobile Flak, 640 of 3,018.
+t3_land_army = { t3_heavy_walker = 2, t3_mobile_artillery = 1, t3_siege_walker = 1, t2_heavy_tank = 1, t2_mobile_shield = 1, t2_mobile_flak = 4 }
+# The T3 air force's strike aircraft.
+t3_strike_aircraft = { t3_heavy_gunship = 1 }
 
 [domains.cells]
 # Each a fight at equal cost unless it says otherwise, scored as [counters] scores it: the first
@@ -489,7 +958,8 @@ t2_land_army = { t2_heavy_tank = 2, t2_grenadier_walker = 1, t2_mobile_missile_l
 fleet_beats_air_force_t2 = 0.40
 fleet_beats_air_force_t3 = 0.60
 # And it takes overwhelming torpedo bombers, this many times the fleet's cost, to break it: the
-# break-even's efficiency of the fleet against them. At least twice, for a T2 fleet and a massed,
+# break-even's efficiency of the fleet against them, the mean over the battle line's fleet sizes
+# (2026-11-28; the battleship-heavy fleet at two squadrons). At least twice, for a T2 fleet and a massed,
 # escorted T3 one (three times for T3 until 2026-11-24, when the escorts were chosen to carry it,
 # as in the inspiration). The upper ends only keep a wing of torpedo bombers from being worthless.
 torpedo_bombers_to_break_fleet_t2 = [2.0, 5.0]
@@ -502,8 +972,10 @@ battleship_heavy_fleet_breaks_to_torpedo_bombers_at_most = 1.0
 # shown by the balance report, not held.
 # The sub hunter is a hard counter (2026-11-26): Torpedo Boats beat an equal cost of submarines,
 # keeping at least [counters] winner_survivors. The ability price list averages a unit over an
-# enemy mix, half ships and half submarines, which undervalues a counter, so this duel holds the
-# Torpedo Boat's cost at 819 against the list's 634 (the design owner's call, 2026-11-26).
+# enemy mix, half ships and half submarines, which undervalues a counter, so the duel holds the
+# Torpedo Boat's cost against the list's (the design owner's call, 2026-11-26): 819, and 794 from
+# 2026-11-27, solved at the top of winner_survivors ([counters] counter_squadrons); 748 with the
+# submarines at the navy base from the battle line. This is its floor.
 torpedo_boats_beat_submarines = 0.40
 # Skipping the counter loses. A fleet with no anti-air loses to torpedo bombers; one with no
 # anti-submarine weapon loses to submarines. And submarines beat an equal cost of destroyers
@@ -515,8 +987,8 @@ torpedo_boats_beat_submarines = 0.40
 fleet_without_anti_air_loses_to_torpedo_bombers = -0.40
 submarines_beat_fleet_without_anti_submarine = 0.40
 submarines_beat_destroyers = 0.40
-# Air against a land army with a fifth anti-air, at T2: about even, as at T1 ([air]).
-air_force_against_land_army_t2_even = true
+# Air against the standard T2 land army is [air] escort_forces (2026-11-27; until then the T2 air
+# force, fighters and all, about even with it by an equal-cost score).
 # The hovercraft loses clearly to an equal cost of a fleet on the water. Its strength on land is
 # in [premiums], with the other capabilities a unit pays for.
 hovercraft_loses_to_fleet = -0.40
@@ -549,6 +1021,31 @@ battleship_breaks_shielded_t2_artillery = [40, 50]
 destroyers_break_torpedo_launchers = false
 frigates_break_t1_torpedo_launchers = false
 
+[battle_line]
+# The battle line (2026-11-27, the design owner's pick; balance::battle_line_fight): a force
+# standing in fixed ranks, by rule (balance::battle_rank): direct fire in front, the shortest
+# reach first; anti-air, and shields without a gun, in the middle; artillery and guns that lob
+# behind. An equal cost of aircraft comes at it from the front, a flank, and the rear, each from
+# four starting layouts and with the teams each way round, and the fight is measured at four
+# sizes. Where an army stood decided much of what aircraft did to it (Heavy Gunships 0.94 to 1.66
+# times the better buy by march order alone), so the ranks are set by rule and the approaches
+# averaged over. A standing army does worse against aircraft than one marching with its anti-air
+# behind: the T2 strike aircraft are 1.35 times the better buy against the T2 army here, where
+# the escort rule ([air]) has them even on the march.
+squadrons = { t2_land_army = [3, 6], t3_land_army = [2, 5], t2_fleet = [2, 5], t3_fleet = [1, 2] }
+# The T3 air base ([price_list] domain_base air_t3): the T3 strike aircraft against the standard
+# T3 army as good a buy as the T2 strike aircraft against the standard T2 army
+# (balance::derive_t3_air_base).
+t3_air = ["t3_land_army", "t3_strike_aircraft"]
+t3_air_as = ["t2_land_army", "t2_strike_aircraft"]
+# The navy base ([price_list] domain_base navy): the T2 fleet, in its battle line at sea, scores
+# this against an equal cost of the T2 air force (the design owner's target, 2026-11-27, at about
+# what it scored then; balance::derive_navy_base). The T3 fleet against the T3 air force is a
+# check, [domains.cells] fleet_beats_air_force_t3.
+navy = ["t2_fleet", "t2_air_force"]
+navy_t3 = ["t3_fleet", "t3_air_force"]
+navy_score = 0.6
+
 [model]
 # The model every stat not pinned above is derived from (2026-11-26, the design owner's rule: no
 # number borrowed or fitted, and no exceptions). reports/plans/2026-11-26-derived-stats.md works
@@ -557,14 +1054,17 @@ frigates_break_t1_torpedo_launchers = false
 # Time to kill, health over damage a second, between equal groups of the same unit:
 # base x tier x domain x role.
 time_to_kill_base_seconds = 14
-time_to_kill_tier = [1.0, 1.15, 1.3]
+# T4 continues the steps, 1.45 (2026-11-27), for experimentals; no unit is T4 yet.
+time_to_kill_tier = [1.0, 1.15, 1.3, 1.45]
 time_to_kill_domain = { land = 1.0, navy = 3.0, air_to_air = 0.65 }
 # Roles, as a factor on the line's time to kill and its closing share. The destroyer is the navy
 # line, measured on its guns, its torpedo a sub-hunting ability; the frigate a brawler; the
-# torpedo boat the sub hunter archetype; the cruiser and the escort corvette support.
-role_time_to_kill = { line = 1.0, sub_hunter = 0.4 }
+# torpedo boat the sub hunter archetype; the cruiser and the escort corvette support. Gun
+# artillery takes the Light Artillery's factor (2026-11-27), the missile launcher the line's.
+role_time_to_kill = { line = 1.0, sub_hunter = 0.4, artillery = 1.15 }
 # Reach: closing share x speed x time to kill. Navy closes at 0.57 of land's share.
-closing_share_land = [0.35, 0.44, 0.47]
+# T4 0.48: T2 to T3 added only 0.03 (2026-11-27).
+closing_share_land = [0.35, 0.44, 0.47, 0.48]
 closing_share_navy_over_land = 0.57
 closing_share_role = { brawler = 0.12, sub_hunter = 0.35 }
 # Base speeds: land, and navy at about 85 seconds to cross 10 km.
@@ -575,6 +1075,8 @@ speed_navy = 120.5
 #
 # Defense window: artillery reaches 1.7, 3 and 3 times its tier's line reach; a point defense
 # reaches the artillery's over 1.2, and outranges its tier's direct fire by at least 15%.
+# T3's 3.0 only until 2026-12-03: the Mobile Heavy Artillery now reaches [siege]
+# outrange_defense_min past the Heavy Point Defense, whose reach the design owner set (his pick).
 artillery_over_line = [1.7, 3.0, 3.0]
 point_defense_under_artillery = 1.2
 point_defense_over_direct_fire_min = 1.15
@@ -584,8 +1086,30 @@ missile_over_cannon = 2.0
 cruiser_min_range_share = 0.15
 # An aircraft's gun at ground targets reaches 0.7 of its tier's anti-air (T3: the Mobile Flak).
 aircraft_gun_over_anti_air = 0.7
+#
+# Secondary reaches (2026-11-27, BALANCE.md), each a
+# rule that already held at two tiers or comes from one above, tests/reach_test.rs:
+# - Mobile anti-air reaches 1.83 times its tier's line (the T1 and T2 lines both met it); static
+#   anti-air 1.25 times its tier's mobile anti-air (at T3, which has none, 1.83 times the T3 line);
+#   a ship's anti-air 1.2 times its tier's static anti-air, and the fleet's anti-air ship's 1.4.
+# - An aircraft's anti-air reaches its tier's fighter (T2: the Fighter-Bomber's).
+# - A sub-hunting torpedo reaches its tier's sub hunter: closing_share_role sub_hunter x
+#   speed_navy x the sub hunter's time to kill (T3 as T2, a tier up).
+# - A torpedo launcher reaches point_defense_over_direct_fire_min times its tier's navy direct
+#   fire; a support ship's gun reaches its tier's navy line.
+mobile_anti_air_over_line = 1.83
+static_anti_air_over_mobile = 1.25
+ship_anti_air_over_static = 1.2
+cruiser_anti_air_over_static = 1.4
+aircraft_anti_air_at_fighter = 1.0
+support_gun_at_line = 1.0
 # The battleship's broadside every 13.5 seconds, the model's damage a second in faster volleys.
 battleship_broadside_seconds = 13.5
+# The battlecruiser (2026-11-26, the design owner's targets): each of its lasers does at least
+# twice the damage a second of each of the battleship's turrets, and it sails half again the
+# battleship's top speed (tests/stat_sources_test.rs).
+battlecruiser_laser_over_turret_min = 2.0
+battlecruiser_speed_over_battleship = 1.5
 
 [price_list]
 # Step 3 of the model (2026-11-26): what a unit costs, from what it can do.
@@ -598,14 +1122,41 @@ battleship_broadside_seconds = 13.5
 # their own job; one weapon that can hit several kinds counts once, at its best job, with a
 # flexibility price. The anchor is the Medium Tank's strength per cost.
 anchor_strength_per_cost = 2.806
-tier_efficiency = [1.0, 1.0, 1.0]
-# The navy's base, solved by holding the T2 fleet (two destroyers, two cruisers) at its cost. Air's,
-# as the navy's, by holding the T2 air force's strike aircraft (four gunships, two fighter-bombers)
-# at their cost (2026-11-26). A price every aircraft would pay alike, for flying, cancels in it.
-# T1 aircraft keep their costs, held by [air] strike_seconds_t1: the list prices them at about a
-# third of them, which says it is missing something about aircraft against land, most likely that
-# only anti-air reaches them. That is open.
-domain_base = { land = 1.0, navy = 0.669, air = 0.902 }
+tier_efficiency = [1.0, 1.0, 1.0, 1.0]
+# The navy's base from the battle line ([battle_line] navy, 2026-11-27): the T2 fleet, its ships on
+# the list, scores +0.6 against an equal cost of the T2 air force; 0.669 until then, solved by
+# holding the T2 fleet (two destroyers, two cruisers) at its cost; 0.702, then 0.709 once every
+# sensor was priced over its domain base (2026-11-27). Air's at T2 by holding the T2 air force's
+# strike aircraft (four gunships, two fighter-bombers) at their cost (2026-11-26): 0.902, then
+# 0.904 with every sensor over the base. A price every aircraft would pay alike, for flying,
+# cancels in it. Each tier's air base comes from how deadly its anti-air is, which nothing else
+# sets: anti-air guns and aircraft costs are set by the escort rules ([air]). At T1 (2026-11-27),
+# Mobile Anti-Air downs a bomber in [kill_times] mobile_aa_t1_bomber, anti_air_escort_share then
+# sets the T1 Bomber's cost, and the T1 base is what prices the bomber at that
+# (balance::t1_air_base): 0.318, then 0.294 once the landed shares were measured again with turrets
+# that fire only once laid, then 0.315 once every sensor, the Bomber's radar too, was priced over
+# its domain base (2026-11-27), then 0.318 once aircraft flew on past the map's edge after a pass
+# rather than stop on it (2026-11-27), then 0.323 once aircraft stopped keeping apart in flight
+# (2026-11-27), then 0.345 once Mobile Anti-Air moved at the T1 line's speed and so kept up with
+# the tanks it escorts (2026-11-28), then 0.348 once no weapon held fire with an enemy in its
+# reach (2026-11-28), then 0.331 once ground units and ships turned on their tier's line unit's
+# circle (2026-11-28). The Interceptor is priced at it. At T2 the escort rule sets the
+# Mobile Flak's gun against the strike aircraft as they are. At T3 (2026-11-27), from the battle
+# line ([battle_line] t3_air): the base at which the Heavy Gunships are as good a buy against the
+# standard T3 army as the T2 strike aircraft against the T2 army, both standing in ranks; T2's
+# 0.902 until then.
+# With gunships hovering in a drifting blob (2026-11-27), re-derived: navy 0.709 to 0.744, air_t3
+# 1.005 to 0.972. With every shell flying by its family's rule ([shells], 2026-11-28), air_t3 0.988
+# to 0.946: the gunships' guns slower, the point defenses dearer. With the navy's sizes set by hit
+# counts ([kills], 2026-11-28), navy 0.670 to 0.664. With ships and land units at the speeds of
+# their roles (2026-11-28), air_t3 0.946 to 0.922. With aircraft at the speeds of their roles
+# ([air] strike_speed_thirds, 2026-11-28), air_t3 0.922 to 0.885: the Gunship slower, so the T2
+# strike aircraft do less against the T2 army, and the T3 ones are priced to match.
+# Compact passes re-derive the T1 air base from the escort matchup and the T3 air base from
+# the T2 and T3 battle lines.
+# With the design owner's splash sizes and point defenses (2026-12-03), air_t3 0.760 to 0.726;
+# with the Mobile Heavy Artillery's blast 40 and cost 480 (2026-12-03), back to 0.751.
+domain_base = { land = 1.0, navy = 0.664, air_t1 = 0.288, air_t2 = 0.904, air_t3 = 0.751 }
 # Reach past the line's: x = c (r / r_line - 1), price x h / (1 - x h), h about 1 for shells and
 # 0 for missiles. Short of it: -c (1 - r / r_line) (v_line / v). Speed: speed_share (1 - v_line / v).
 speed_share = 0.3
@@ -624,17 +1175,274 @@ first_volley_share = 0.5
 undodgeable = 0.34
 # Out of cannons' reach (submerged): sqrt(1 / (1 - f)) - 1, f the share of its tier's fleet's
 # anti-ship damage that cannot reach it. The T1 fleet for this is two frigates and two submarines,
-# f 0.63, so 0.65. A submarine's deck gun fires only on the surface and pays no premium.
+# f 0.63, so 0.65. A submarine's torpedoes and missiles fire from under the water and pay it; its
+# deck gun fires only on the surface and pays no premium. At every tier at T1's (2026-11-27, for
+# the Strategic Missile Submarine's cruise missiles), until a tier has a sub hunter of its own to
+# measure the share against.
 submerged_t1 = 0.65
 # A weapon with more than one kind of target: sqrt(1 / the largest share of the enemy mix a
 # single-target weapon could hit) - 1. A navy is taken as half ships, half submarines, so a torpedo
 # pays sqrt(2) - 1.
 torpedo_flexibility = 0.41
-# Torpedo decoys: as undodgeable, d the share of a submarine group's damage they stop, measured.
-# The sub hunter's decoys fire 3x as often as the destroyer's (its torpedoes do 3x the damage
-# a second): 33% stopped, so 0.22.
-torpedo_boat_decoys = 0.22
+# Torpedo decoys: as undodgeable, d the share of a submarine group's damage they stop, measured
+# ([price_list.decoy_share]), on every job the unit does. The sub hunter's decoys fire 3x as often
+# as the destroyer's (its torpedoes do 3x the damage a second): 33% stopped, so 0.22.
+# Cargo (2026-11-27, the design owner's pick), a utility job: room for a full load of its tier's
+# land line unit, at T2 energy prices, at the share of a full load the Light Air Transport, which
+# only carries, pays for its own (0.667). Not over the domain base: the load is land units. A
+# shield of a unit's own counts in its health, as a dome's does in its group's. Transports' weapons
+# do a quarter of their tier's gunship's damage a second (the design owner's rule).
+# Build power (2026-11-27), a utility job: its points at the least any unit that only builds pays
+# for one (the T1 and T3 Engineers, 10.4), over the domain base. Each engineer is priced by the
+# others. The Field Rig and the Command Rig carry it in their lists, still held.
+# Strategic launching (2026-11-27, the design owner's pick), for a unit that builds strategic
+# missiles and is not the launcher: the launcher's cost, half by its share of the launcher's build
+# power and half by its share of its stock. Not over the domain base: the launcher is priced in
+# minutes of a T3 economy ([economy]), not by a fight. Its build power is this job's, not a
+# builder's.
 # A sensor pays only for what it sees past its own vision, at the price per area of the cheapest
 # building that has it: (range^2 - vision^2) / building range^2 x building cost. A ship's radar is
 # shared by the radar ships of its tier's standard fleet, whose cover overlaps, so it pays that
-# over their number (2026-11-26).
+# over their number (2026-11-26). Every sensor is then over its unit's domain base, as every other
+# job is (2026-11-27, the design owner's pick), so that one radar is priced by one rule on a scout
+# and on a warship; a unit that only sees, as the Air Scout, costs its sensors.
+
+# Each tier's line, in its domain, which reach and speed are measured against (2026-11-27, as the
+# list was worked by hand): the land line, and the navy's ships of each tier's line (the
+# frigate at T1, the destroyer, the battleship). Aircraft have no line: speed is measured against
+# air_speed, the T2 strike aircraft's ([air] strike_speed_thirds; units a tick, as the unit data).
+line = { land = ["t1_medium_tank", "t2_heavy_tank", "t3_heavy_walker"], navy = ["t1_frigate", "t2_destroyer", "t3_battleship"] }
+air_speed = 30
+# A bomb's first-volley gap is between passes: its reload over the share it lands.
+# Every unit whose cost is not the list's names what holds it ([price_list.held]); the rest
+# must come within this of the list's price (tests/price_list_test.rs).
+drift_max = 0.07
+# A dome is priced by the strength it adds to the group it covers ([price_list.shield_groups],
+# 2026-11-27): the group's cost x (sqrt(1 + E / H) - 1), H the group's health and E the dome's
+# health, its regeneration over the [model] time to kill at its tier in its domain, and its hull's.
+# A dome that cannot move is worth this much more for its cost, as a point defense is ([premiums]
+# point_defense_holds_against_line_units).
+immobile = 1.5
+# A structure's reach (2026-11-27, the design owner's pick): priced as a unit's, past its tier's
+# line, at its own closing share, the same at every tier, since the line must close on it alone
+# under its fire. Solved (balance::derive_structure_closing_share): the share at which the list
+# prices the T2 Point Defense at the design owner's cost ([point_defenses], since 2026-12-03; until
+# then the Heavy at the most it could cost and still hold). The list prices the torpedo launchers
+# by it, and checks the point defenses; other armed structures keep their own rules. 0.535 until every gun turned
+# by the turret rule, then 0.5306 until every direct-fire shell flew by the shell rule ([shells],
+# 2026-11-28), 0.5350 until the point defenses' targets (2026-12-03).
+structure_closing_share = 0.5403
+
+# Each dome's group (2026-11-27): a force in [domains.forces], less the dome itself, or a position
+# below. The Mobile Shield covers the standard T2 land army; the Escort Corvette the T2 fleet's
+# destroyers and cruisers; the Shield Generator the [siege] T2 position's three point defenses; the
+# Heavy Shield Generator the T3 position's. The Corvette has no anti-torpedo charge (taken off,
+# 2026-11-27).
+[price_list.shield_groups]
+t2_mobile_shield = "t2_land_army"
+t2_escort_corvette = "t2_fleet"
+shield_generator = "position:t2"
+t3_heavy_shield = "position:t3"
+
+# The positions a static dome covers, as balance::T2_POSITION and T3_POSITION have them.
+[price_list.positions]
+t2 = { t2_point_defense = 3 }
+t3 = { t3_heavy_point_defense = 3 }
+
+# Splash, measured on a standing or marching formation of its tier's line (2026-11-26): the damage
+# one shot does across it over its listed damage. A unit not listed pays none.
+[price_list.splash]
+t2_grenadier_walker = 1.5
+t1_light_artillery = 1.5
+t3_mobile_artillery = 6.5
+t1_bomber = 1.88
+t2_fighter_bomber = 2.18
+t3_strategic_bomber = 3.03
+
+# The share of a submarine group's torpedo damage a unit's decoys stop, measured (2026-11-26): the
+# Torpedo Boat's of three attack submarines', the destroyer's of six.
+[price_list.decoy_share]
+t2_torpedo_boat = 0.33
+t2_destroyer = 0.07
+
+# Units the list prices whose cost something other than the list sets, and what. Every other such
+# unit costs the list's price (tests/price_list_test.rs).
+# The rigs' enhancements (2026-11-27, the design owner's pick): each costs what it adds to its rig
+# (`price_list::enhancement_price`, `--balance-derive enhancements`), at the tier it is fitted at:
+# its rig's, but no lower than T2, since a commander fits them once it has a T2 economy, and a
+# fabrication pack at the tier it unlocks. Its gun, sensors and build power cost what they add to
+# the rig's price on the list. Its health, its regeneration over the [model] time to kill and its
+# shields cost the snipe price a point: what the cheapest force that destroys a rig in one pass,
+# this weapon's, pays for a point of the health it takes ([kills]). Hiding it from radar costs
+# the cheapest Stealth Field Generator, and its income its tier's payback ([economy]). One that
+# builds on another pays only for what it adds, since it replaces it. Mass, energy and build time
+# go together.
+[price_list.enhancements]
+snipe = "t3_strategic_bomber"
+held = {}
+
+# Factories (2026-11-27, the design owner's pick): a factory's cost is its build power, its hull
+# and, for a headquarters and the Rig Yard, its tech. Build power at the build-power price, the
+# least any unit that only builds pays for a point (the engineers' 10.4), wherever the point sits;
+# health at the hull price, the plainest structure's cost a point of health (the Wall Section's,
+# 0.007); not over a domain base, since a factory is priced by an economy, not by a fight. The tech
+# price is what opening a tier costs: the design owner's knob, in materiel at its tier's prices,
+# kept at what it was when the split was made (a headquarters' cost over its support factory's,
+# the Rig Yard's over its build power and hull), to be tuned against [pace] with the AI's upgrade
+# rules. T1 and support factories have none. Mass, energy and build time go together.
+[price_list.factories]
+hull = "wall"
+tech = { land_factory_t2 = 851, air_factory_t2 = 486, naval_factory_t2 = 900, land_factory_t3 = 3941, air_factory_t3 = 3080, naval_factory_t3 = 7276, rig_yard = 1825 }
+
+[price_list.held]
+t1_medium_tank = "the anchor"
+t1_light_walker = "the land solver's targets ([roles])"
+t1_light_artillery = "the land solver's targets ([roles])"
+t1_land_scout = "the land solver's targets ([roles])"
+t2_heavy_tank = "the land solver's targets ([roles])"
+t2_grenadier_walker = "the land solver's targets ([roles])"
+t2_mobile_missile_launcher = "the land solver's targets ([roles])"
+t2_assault_hovercraft = "the land solver's targets ([roles])"
+t3_heavy_walker = "the land solver's targets ([roles])"
+t3_siege_walker = "the land solver's targets ([roles])"
+t1_mobile_aa = "its health per mass is the anchor's ([air] anti_air_health_over_bomb)"
+t2_mobile_flak = "ground anti-air: the list's price times what the Mobile Anti-Air pays over it, which its health per mass sets (1.44)"
+t3_mobile_artillery = "the T3 line's micro cell: the most it can cost and still hold (the design owner's pick, 2026-12-03; the middle until then)"
+t2_torpedo_bomber = "the duel it wins ([counters]): the least that needs twice the T2 fleet's cost, and the massed T3 fleet's, to break it"
+t2_torpedo_boat = "the duel it wins ([counters]): the most that keeps 0.70 against an equal cost of submarines"
+t1_point_defense = "the design owner's cost ([point_defenses] cost_in_t1_tanks)"
+t2_point_defense = "the design owner's cost ([point_defenses] cost_in_t1_tanks)"
+t3_heavy_point_defense = "the design owner's cost ([point_defenses] heavy_over_t2_cost); the list prices its reach far higher"
+# The commander is never built: its cost sets only its wreck and what destroying it is worth. Its
+# health is set by the snipe rules ([kills]), its gun by [commander] (2026-11-27).
+command_rig = "the design owner's cost: the commander is never built"
+# The Spy Plane can look anywhere, which the list prices only through what its radar sees past
+# its vision (42 at the T3 air base). Its cost is the design owner's until a price for seeing
+# anywhere exists (2026-11-27, the plan's pick).
+t3_spy_plane = "the design owner's cost until a price for seeing anywhere exists"
+
+# What sets the cost of every unit no rule above prices (2026-11-28; tests/price_list_test.rs,
+# `--balance-derive sources`). An anchor is the design owner's number that a rule prices others
+# from, as the Medium Tank is for strength. "Not derived yet" names a unit whose rule is still to
+# come, and what it will be.
+[price_list.unlisted]
+wall = "an anchor: the hull price ([price_list.factories] hull), the design owner's; a Medium Tank breaks one in 17 shots ([kills])"
+radar = "an anchor: the sensor rule's radar, the cheapest building with one, the design owner's"
+t1_sonar = "an anchor: the sensor rule's sonar, the cheapest building with one, the design owner's"
+stealth_field_generator = "an anchor: the stealth price, the cheapest stealth field ([price_list.enhancements]), the design owner's"
+t1_light_transport = "an anchor: the cargo price, the cheapest unit that only carries, the design owner's"
+mass_storage = "the design owner's: storage and adjacency keep their tables (the plan's pick)"
+energy_storage = "the design owner's: storage and adjacency keep their tables (the plan's pick)"
+mass_fabricator = "the design owner's: at its tier's energy rate it makes nothing net ([economy])"
+mass_fabricator_t3 = "the design owner's: at its tier's energy rate it makes nothing net ([economy])"
+deep_scan_array = "an anchor: the sensor rule's deep scan, the only building with it, the design owner's"
+airfield = "the design owner's: its repair slots are a mechanic rule, which no fight prices"
+
+# Aircraft pay for the damage they land, not their card's (2026-11-26): anti-air against a bomber
+# flying its run (the Strategic Bomber at T3, the T1 Bomber below), bombs, guns and torpedoes against
+# a target holding still. The share each lands, as tests/kill_times_test.rs measures it (measured
+# again 2026-11-27, with turrets that fire only once laid on their target; the Fighter-Bomber's anti-air
+# again once its guns were fixed to its nose, 0.98 to 0.90). Re-measured the five changed
+# shares with compact passes and the 8-second Strategic Bomber reload.
+# Re-measured once aircraft had momentum and braked for tight turns (2026-12-01): the Interceptor
+# 0.91 to 1.01, the Torpedo Bomber 0.67 to 0.73.
+[price_list.landed_share]
+t1_interceptor = 1.01
+t2_fighter_bomber_anti_air = 1.01
+t3_air_superiority = 1.0
+t1_bomber = 0.75
+t2_fighter_bomber = 0.75
+t3_strategic_bomber = 0.80
+# The torpedo bomber flying a bomber's runs, five torpedoes a pass (2026-11-27): 0.82 to 0.87.
+t2_torpedo_bomber = 0.73
+t2_gunship = 1.0
+t3_heavy_gunship = 1.0
+
+[constants]
+# Shared constants (2026-11-27, the design owner's OK to the plan): each is a family rule that
+# every unit of the family follows, an identity knob the design owner owns, or a mechanic rule, at
+# the numbers they have today (tests/constants_test.rs). Speeds are units a tick, as in
+# data/units.toml. Land units' shells take their flight times from their roles ([micro],
+# balance::t1_land_roles and on).
+#
+# Family rules. Every ship's gun at the surface flies at one speed, but the battleship's lobbed
+# shells, which its broadside and [micro] set.
+ship_gun_speed = 60
+# Every torpedo: from a ship, a submarine, an aircraft or a launcher.
+torpedo_speed = 30
+# Every tactical missile at one speed, whatever launches it: the design owner's (2026-12-04,
+# "320/s, the ships' speed"; it was 28 from a structure, 32 from a ship, 40 from a vehicle).
+# Every strategic missile at its own one speed.
+tactical_missile_speed = 32
+strategic_missile_speed = 25
+# The design owner's (2026-12-02, "Own them at today's values"): how high each missile cruises,
+# by what launches it, a ship's high over its own fleet, a submarine's and a structure's low, a
+# vehicle's lowest; every strategic missile at one height. Every tactical missile defense mount,
+# on a structure or a ship, reaches and reloads the same; the cruiser and the battleship carry two,
+# the battlecruiser one. Every strategic missile defense reaches the same.
+tactical_cruise_height = { structure = 60, ship = 400, submarine = 60, vehicle = 40 }
+strategic_cruise_height = 2000
+tactical_defense_mount = { range = 620, reload_ticks = 18 }
+tactical_defense_mounts = { tactical_missile_defense = 1, t2_cruiser = 2, t3_battleship = 2, t3_battlecruiser = 1 }
+strategic_defense_range = 1800
+# A fighter's gun: the T1 Interceptor's, the T3 fighter's, and the Fighter-Bomber's anti-air.
+fighter_gun_speed = 180
+# The T1 Bomber and the Fighter-Bomber turn on one radius, in units, each at its own speed. The
+# Interceptor did too until it flew at 26 (2026-11-28, [air] strike_speed_thirds): it keeps its
+# turn rate, as [air] fighter_turn_over_t1_bomber asks, and so turns tighter, on 55.
+fighter_turn_radius = 64
+# Every unit on the ground or at sea turns on its tier's line unit's circle ([price_list] line;
+# the design owner's pick, 2026-11-28, Pass 5): its turn rate is the line unit's times its speed
+# over the line unit's, to a whole degree a second, so that a faster unit turns faster and all
+# take the same room to come about. The six line units' turn rates are the anchors. The builders,
+# whose speed is held, keep their own.
+hull_turning = { holds = ["command_rig", "field_rig", "t1_engineer", "t2_engineer", "t3_engineer"] }
+# The design owner's anchors (2026-12-02, D1 of the plan for the last stats: "I am fine with just
+# owning these"). The Command Rig and every engineer move at this share of the Medium Tank's
+# speed, as slow beside the army as the design owner wants builders; the Command Rig turns at the
+# Medium Tank's rate, the design owner's, so that a microed rig still dodges a battleship's shells
+# (the hull rule would halve it). Every hull on the ground or at sea that has a tightest arc turns
+# on as many of its own radii as this unit's does, the design owner's anchor: the Medium Tank's 30
+# on its 9, a third more than the 3 radii first proposed, since its arc at 27 broke [domains]'s
+# hold of three T1 point defenses against Medium Tanks (2026-12-02).
+builder_speed_over_anchor = 0.5
+command_rig_turn_rate = 90
+hull_arc_anchor = "t1_medium_tank"
+#
+# Identity knobs, the design owner's, kept in data/units.toml: each line unit's turn rate and each
+# engineer's; each unit's speed, under [air]'s ratio rules; each aircraft's turn rate outside the
+# radius family (the T3 fighter's, the gunships', the Strategic Bomber's, the scouts' and the
+# transports'); each anti-air gun's shell speed outside the fighters'; each weapon's spread; each
+# reload that no [kills], [volleys] or broadside rule sets; and the split of a ship's or an
+# aircraft's cost between mass and energy (land units spend 5 energy a materiel, the anchor's).
+
+[constants.veterancy]
+# A unit reaches each rank by destroying its own mass this many times over, in thousandths, by its
+# tier (a field rig as T1); the commander by its own steps of mass destroyed. Each rank adds this
+# share of its base health, in thousandths, and reaching one heals this share at once (the
+# commander more at each rank). Each rank regenerates this much a second, by row: T1, T2, T3 and
+# commanders, field rigs, experimentals; ships take the row above their tier.
+# The mass a rank by tier is a rule (2026-11-29, Pass 9): T1's twice its own mass is the anchor, and
+# each tier takes one multiple more, through T3's 1.25 times, so T2's 1.5 moved to 1.581.
+max_rank = 5
+mass_permille_t1 = 2000
+mass_permille_tier_multiple = 0.7906
+mass_permille_by_tier = [2000, 1581, 1250]
+mass_permille_field_rig = 2000
+commander_mass = [1000, 2250, 4000, 6500, 10000]
+rank_health_permille = 100
+promotion_heal_permille = 100
+commander_promotion_heal_permille = [100, 200, 300, 400, 500]
+regen_rows = [1, 3, 6, 9, 25]
+
+[constants.wreckage]
+# A wreck keeps this share of the unit's mass cost, in thousandths, then this share again by its
+# tier (T1 to experimental; commanders and field rigs as T1), and this share again if it sank. It
+# has this share of the unit's health. The share by tier is a rule (2026-11-29, Pass 9): T1's 90%,
+# less 10 points each tier up; the rest are the design owner's numbers.
+mass_permille = 900
+tech_permille_t1 = 900
+tech_permille_step = 100
+tech_permille = [900, 800, 700, 600]
+sunk_permille = 600
+health_permille = 900

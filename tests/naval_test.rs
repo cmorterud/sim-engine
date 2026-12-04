@@ -4,7 +4,7 @@
 use sim_engine::math::fp::{fp_int, Fp, Vec2Fp};
 use sim_engine::sim::blueprints::Res;
 use sim_engine::sim::commands::SimCommand;
-use sim_engine::sim::components::{Blueprinted, LeavingFactory, OrderKind, SimId, Team};
+use sim_engine::sim::components::{Blueprinted, LeavingFactory, MoveClass, OrderKind, SimId, Team};
 use sim_engine::sim::config::{SimConfig, TerrainStyle};
 use sim_engine::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
 use sim_engine::sim::world::SimWorld;
@@ -62,10 +62,13 @@ fn distance(world: &SimWorld, id: SimId, to: Vec2Fp) -> i64 {
     (dx * dx + dy * dy).isqrt()
 }
 
+/// Whether a ship is on navigable water, by the sim's own rule for the cell a unit is in
+/// (`Terrain::unit_cell_of`): a ship that comes to rest a few raw bits over a cell's edge, as a
+/// frigate stopped at a shore did at 12.1 a tick (2026-11-28), is in the cell on the map
+/// center's side of it.
 fn on_water(world: &SimWorld, id: SimId) -> bool {
     let at = world.unit_position(id).unwrap().xy();
-    let (x, y) = world.terrain.cell_of(at);
-    world.terrain.cell_is_navigable(x as u32, y as u32)
+    world.terrain.passable_for(MoveClass::Naval, at)
 }
 
 #[test]
@@ -128,7 +131,13 @@ fn a_naval_factory_goes_on_the_water_and_launches_its_ships_onto_it() {
         world.units.iter().map(|unit| unit.0).find(|&id| world.ecs.get::<&Blueprinted>(world.unit_entity(id).unwrap()).is_ok_and(|unit| unit.0 == frigate))
     });
     let ship = built.expect("it should build a frigate");
-    // It is built in the dock, then sails out of its open end onto the water.
+    // It is built in the dock, facing along the slip, north or south, and sails out of the
+    // open end it faces onto the water.
+    let center = world.unit_position(factory).unwrap().xy();
+    let exit = world.ecs.get::<&LeavingFactory>(world.unit_entity(ship).unwrap()).unwrap().exit;
+    assert_eq!(exit.x, center.x, "out of the north or south end: {exit:?} from {center:?}");
+    let facing = world.ecs.get::<&sim_engine::sim::components::Turning>(world.unit_entity(ship).unwrap()).unwrap().facing;
+    assert_eq!((facing.x, facing.y.signum()), (Fp::ZERO, (exit.y - center.y).signum()), "facing the way out");
     for _ in 0..100 {
         if world.ecs.get::<&LeavingFactory>(world.unit_entity(ship).unwrap()).is_err() {
             break;
@@ -298,6 +307,73 @@ fn a_torpedo_bomber_sinks_a_ship() {
         world.unit_health(destroyer).is_none()
     });
     assert!(sunk, "a torpedo bomber should sink an undefended destroyer within three minutes");
+}
+
+/// A torpedo bomber drops its torpedoes as a bomber drops its bombs (the design owner,
+/// 2026-11-27): only with its ship dead ahead, along its heading, five to a run; then it flies on
+/// past, turns round, and comes back for another run, rather than launch at any angle.
+#[test]
+fn a_torpedo_bomber_makes_runs_and_drops_along_its_heading() {
+    use sim_engine::sim::components::{Projectile, Turning};
+    let mut world = lake_world();
+    let destroyer = spawn(&mut world, "t2_destroyer", Team::Red, point(2_600, 1_000));
+    let entity = world.unit_entity(destroyer).unwrap();
+    world.ecs.get::<&mut sim_engine::sim::components::ExtraWeapons>(entity).unwrap().0.clear();
+    world.ecs.get::<&mut sim_engine::sim::components::TorpedoDefense>(entity).unwrap().range = Fp::ZERO;
+    let bomber = spawn(&mut world, "t2_torpedo_bomber", Team::Blue, point(1_600, 1_000));
+    world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target: destroyer }]);
+    let ship = world.unit_position(destroyer).unwrap().xy();
+    let (mut seen, mut drops, mut farthest) = (Vec::<SimId>::new(), Vec::new(), Vec::new());
+    let mut was_breaking_off = false;
+    let mut completed_legs = 0;
+    for tick in 0..1_200 {
+        world.advance_tick(&[]);
+        let Some(at) = world.unit_position(bomber) else { break };
+        let bomber_entity = world.unit_entity(bomber).unwrap();
+        let facing = world.ecs.get::<&Turning>(bomber_entity).unwrap().facing;
+        let breaking_off = world.ecs.get::<&sim_engine::sim::components::Flight>(bomber_entity).unwrap().breaking_off;
+        if was_breaking_off && !breaking_off {
+            completed_legs += 1;
+        }
+        was_breaking_off = breaking_off;
+        let fresh: Vec<SimId> = world.projectiles.iter().filter(|&&(id, e)| !seen.contains(&id) && world.ecs.get::<&Projectile>(e).is_ok_and(|shot| shot.source == bomber)).map(|&(id, _)| id).collect();
+        if !fresh.is_empty() {
+            let to = (ship - at.xy()).normalized();
+            let ahead = (facing.x * to.x + facing.y * to.y).to_num::<f64>();
+            // A run is the torpedoes let go within a second of one another.
+            if drops.last().is_none_or(|&(last, _, _)| tick > last + 10) {
+                farthest.push(0f64);
+            }
+            drops.push((tick, fresh.len(), ahead));
+        }
+        seen.extend(fresh);
+        // How far it flew out from the ship after each run.
+        if let Some(out) = farthest.last_mut() {
+            *out = out.max(at.xy().distance_squared(&ship).to_num::<f64>().sqrt());
+        }
+    }
+    let mut runs: Vec<usize> = Vec::new();
+    for (index, &(tick, count, _)) in drops.iter().enumerate() {
+        if index == 0 || tick > drops[index - 1].0 + 10 {
+            runs.push(0);
+        }
+        *runs.last_mut().unwrap() += count;
+    }
+    let ten_degrees = 10f64.to_radians().cos();
+    assert!(drops.iter().all(|&(_, _, ahead)| ahead >= ten_degrees - 1e-3), "it let go off its heading: {drops:?}");
+    assert!(runs.len() >= 5, "it made {} runs in two minutes: {drops:?}", runs.len());
+    assert!(runs[..runs.len() - 1].iter().all(|&count| count == 5), "not five torpedoes a run: {runs:?}");
+    assert!(farthest.iter().rev().skip(1).all(|&out| out > 400.0), "it did not fly on past the ship between runs: {farthest:.0?}");
+    assert!(completed_legs >= 3, "it must finish repeated outbound legs");
+    // How far it flies out from the ship on each loop, turn and all. Compact runs (#114) measured
+    // where it stopped breaking off, 834 at most here, against 1,222 with the original outbound
+    // logic. Since aircraft have momentum (2026-12-01) it brakes into the turn back, so the turn
+    // takes less room and less time, and it spends the time its torpedoes still need to reload
+    // breaking off a little further (856): the whole loop is what got shorter. Its farthest point on
+    // any loop was 1,003 before momentum; it must stay inside that.
+    const FARTHEST_BEFORE_MOMENTUM: f64 = 1_003.0;
+    let farthest_loop = farthest.iter().rev().skip(1).copied().fold(0.0, f64::max);
+    assert!(farthest_loop <= FARTHEST_BEFORE_MOMENTUM, "torpedo bomber flew {farthest_loop:.0} out from the ship, past the {FARTHEST_BEFORE_MOMENTUM} it reached before momentum");
 }
 
 #[test]
@@ -507,8 +583,9 @@ fn a_escort_corvettes_dome_moves_with_it_and_stops_shells() {
 
 #[test]
 fn anti_torpedo_charges_shoot_torpedoes_down() {
-    // The destroyer's charge, and the escort corvette's.
-    for key in ["t2_destroyer", "t2_escort_corvette"] {
+    // The destroyer's charge, and the battlecruiser's. The escort corvette's was taken off
+    // (2026-11-27).
+    for key in ["t2_destroyer", "t3_battlecruiser"] {
         let damage_taken = |charges: bool| {
             let mut world = lake_world();
             let ship = spawn(&mut world, key, Team::Blue, point(2_000, 1_000));
@@ -525,7 +602,7 @@ fn anti_torpedo_charges_shoot_torpedoes_down() {
             }
             world.spawn_finished_structure(world.blueprints.id("t1_torpedo_launcher"), Team::Red, 120, 50).unwrap();
             let full = world.unit_health(ship).unwrap();
-            // Short enough that the corvette, the lighter of the two, is still afloat with them.
+            // Short enough that the destroyer, the lighter of the two, is still afloat with them.
             run_ticks(&mut world, 200);
             full - world.unit_health(ship).unwrap_or(Fp::ZERO)
         };
@@ -586,7 +663,6 @@ fn a_missile_sub_builds_nuclear_missiles_only_on_order_and_fires_cruise_missiles
 /// and rests facing the bow, or the stern for a turret aft: for every ship with mounted guns.
 #[test]
 fn every_mounted_gun_fires_from_its_own_turret() {
-    use sim_engine::sim::components::MoveClass;
     let db = sim_engine::sim::blueprints::BlueprintDb::standard();
     let ships: Vec<_> = db.iter().filter(|unit| unit.movement == MoveClass::Naval && unit.weapon.iter().chain(&unit.extra_weapons).any(|weapon| weapon.mount != [Fp::ZERO; 2])).collect();
     assert!(!ships.is_empty(), "the battleship's turrets are mounted");
@@ -770,7 +846,6 @@ fn the_battleships_turrets_fire_as_one_broadside_and_outrange_the_battlecruisers
 #[test]
 fn ships_domes_stay_beneath_the_aircraft_that_attack_them() {
     use sim_engine::sim::blueprints::{BlueprintDb, Targets};
-    use sim_engine::sim::components::MoveClass;
     let db = BlueprintDb::standard();
     let attacks_below = |unit: &sim_engine::sim::blueprints::Blueprint| unit.weapon.iter().chain(&unit.extra_weapons).any(|weapon| weapon.targets != Targets::Air);
     let mut checked = 0;
@@ -950,4 +1025,33 @@ fn a_torpedo_bombers_torpedo_comes_down_on_its_ship() {
     assert!(gaps.len() > 2, "no torpedo was dropped");
     assert!(gaps.windows(2).all(|pair| pair[1] < pair[0]), "it did not close on the ship every tick: {gaps:.0?}");
     assert!(world.unit_health(destroyer).unwrap() < full, "the torpedo never hit");
+}
+
+/// A bomb dropped on a ship bursts on the water's surface, and does not sink through it to the
+/// sea floor to burst there (the user's call, 2026-11-27). Torpedoes still run under the water.
+#[test]
+fn a_bomb_bursts_on_the_waters_surface() {
+    let mut world = lake_world();
+    let frigate = spawn(&mut world, "t1_frigate", Team::Red, point(2_000, 1_000));
+    let bomber = spawn(&mut world, "t1_bomber", Team::Blue, point(1_000, 1_000));
+    world.advance_tick(&[SimCommand::Attack { units: vec![bomber], target: frigate }]);
+    let full = world.unit_health(frigate).unwrap();
+    let water = world.terrain.water_level();
+    let (mut bombs, mut lowest) = (0usize, Fp::MAX);
+    for _ in 0..900 {
+        world.advance_tick(&[]);
+        for &(_, entity) in &world.projectiles {
+            if world.ecs.get::<&sim_engine::sim::components::Falling>(entity).is_err() {
+                continue;
+            }
+            bombs += 1;
+            lowest = lowest.min(world.ecs.get::<&sim_engine::sim::components::Position>(entity).unwrap().0.z);
+        }
+        if world.unit_health(frigate).is_none_or(|health| health < full) && bombs > 0 && world.projectiles.is_empty() {
+            break;
+        }
+    }
+    assert!(bombs > 0, "the bomber dropped no bombs");
+    assert!(lowest >= water - Fp::ONE, "a bomb sank to {lowest}, below the water at {water}");
+    assert!(world.unit_health(frigate).is_none_or(|health| health < full), "the bombs never hurt the frigate");
 }

@@ -1,0 +1,781 @@
+# What sets each stat of each unit (2026-11-28; src/stat_sources.rs, `--balance-derive
+# stat-sources`), as `[price_list.unlisted]` and price_list::cost_rule say what sets each cost.
+#
+# Every number in data/units.toml other than cost is in one of ten families: health; body
+# (radius, footprint, adjacency size); damage; range; speed; turning (turn rate and radius, and an
+# aircraft's handling and height); timing (reload, volley, shell or missile speed, blast, spread,
+# turret swivel, firing arc, setup, cruise height); sensors; economy (income, storage, build power
+# and range, upkeep, energy a shot, adjacency); and special (domes, missile and torpedo defense,
+# cargo, pads, stock, blasts on death, the Discharge, stealth and jamming). A family is derived
+# only when every number in it is.
+#
+# Each unit names, for each family it has, what sets it, in words that start:
+# - "rule: " a rule of the model or a target the design owner set, citing it as
+#   `[section] key` in data/balance_targets.toml or as `module::function` in the code;
+# - "anchor: " the design owner's own number, which others are set from, cited the same way;
+# - "not derived yet: " and why: "held" (today's value, which no rule sets), "the
+#   inspiration's", "kept" (inside a band or past a floor that does not pin it), "today's value
+#   written down" (as a target), or "an identity knob" (one `[constants]` names, at today's).
+#
+# tests/stat_sources_test.rs holds this table to the unit data: every family a unit has is
+# named, every citation resolves, the rules no other test checks are checked there, and the count
+# not derived yet can only fall. Each pass of the derivation plan (2026-11-28, the design owner's
+# "Yes" to deriving every stat in passes) turns some of these into rules.
+
+[units.command_rig]
+health = "rule: the snipes that destroy it, [kills] t3_strategic_bomber.command_rig, [kills] tactical_missile_launcher.command_rig and [broadsides] t3_battleship.command_rig"
+body = "not derived yet: held, today's radius"
+damage = "rule: [commander] holds_against_medium_tanks, the least gun that does"
+range = "anchor: the design owner's reach, 1.26 times the Medium Tank's ([commander] holds_against_medium_tanks)"
+speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of the anchor's"
+turning = "anchor: the design owner's turn rate, [constants] command_rig_turn_rate, so that a microed rig dodges"
+timing = "rule: its shell reaches full range in the anchor's flight time (balance::shell_speed), its reload is the design owner's ([commander] holds_against_medium_tanks), its turret's swivel balance::turret_swivel"
+sensors = "not derived yet: held, its deep scan; its vision is a little past its longest gun, as the land line sees (balance::gun_sight)"
+economy = "not derived yet: held, its income, storage and build power"
+special = "anchor: the design owner's Discharge, at least [commander] discharge_kills_every_t1_land_unit; its reactor's blast is its own health"
+
+[units.t1_engineer]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_engineer"
+body = "not derived yet: held, today's radius"
+speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of the anchor's"
+turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, today's build range; its build power is the anchor, [economy] engineer_build_power_t1"
+
+[units.t1_light_walker]
+health = "rule: its role's time to kill in balance::t1_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t1_land_roles"
+damage = "rule: its role's time to kill in balance::t1_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t1_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t1_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tier's line unit's circle ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t1_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "rule: its role's sight over its reach in balance::t1_land_roles"
+
+[units.t1_light_artillery]
+health = "rule: its role's time to kill in balance::t1_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t1_land_roles"
+damage = "rule: its role's time to kill in balance::t1_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t1_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t1_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t1_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "rule: its role's sight over its reach in balance::t1_land_roles"
+
+[units.t2_heavy_tank]
+health = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t2_land_roles"
+damage = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t2_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t2_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t2_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "rule: its role's sight over its reach in balance::t2_land_roles"
+
+[units.land_factory_t1]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.land_factory_t1"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: today's T1 build power, [economy] factory_build_power_t1 (the design owner's pick of one T1 anchor a family, 2026-11-28)"
+
+[units.land_factory_t2]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.land_factory_t2"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.mass_extractor]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_extractor"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: its income, upkeep and the build power that drives its upgrade ([economy] extractor_income_t1, [economy] extractor_upkeep_t1, [economy] extractor_build_power_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
+
+[units.power_generator]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.power_generator"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: its income ([economy] generator_income_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
+
+[units.mass_storage]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.mass_storage"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: its storage ([economy] mass_storage_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
+
+[units.t1_point_defense]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_point_defense"
+body = "not derived yet: held, its footprint"
+damage = "rule: the middle of what meets [point_defenses] t1_tank_seconds and commander_seconds, the design owner's (balance::point_defense_damage)"
+range = "rule: [model] point_defense_under_artillery, a fifth inside T1 artillery's"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.shield_generator]
+health = "rule: the middle of what a Heavy Tank destroys, through its dome, in [kills] t2_heavy_tank.shield_generator"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+special = "not derived yet: held, its dome's size and upkeep; its health and regeneration are the design owner's, one cruiser held and two break it, one broadside takes it down ([broadsides] t3_battleship)"
+
+[units.tactical_missile_launcher]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_launcher"
+body = "not derived yet: held, its footprint"
+damage = "rule: the middle of what meets [kills] tactical_missile_launcher, two to a commander or a field rig"
+range = "rule: [missiles] tactical_reach_over_smallest_map of the smallest bundled map's side"
+timing = "anchor: its cruise height [constants] tactical_cruise_height, the design owner's; its reload the design owner's ([inherited] reloads), its missile at [constants] tactical_missile_speed"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its missile's build time over the design owner's seconds, [missiles] build_seconds"
+special = "anchor: the design owner's stock ([inherited] max_stock)"
+
+[units.tactical_missile_defense]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.tactical_missile_defense"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+special = "anchor: a mount's reach and reload [constants] tactical_defense_mount, the same wherever it is carried, the design owner's; its one mount [constants] tactical_defense_mounts"
+
+[units.strategic_missile_launcher]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_launcher"
+body = "not derived yet: held, its footprint"
+damage = "rule: its inner ring destroys every unit and structure short of an experimental ([inherited] nuke_inner_kills_all_but_experimentals), its outer every T1 land unit ([inherited] nuke_outer_kills_every_t1_land_unit), at the design owner's sizes ([inherited] nuke_ring_radii)"
+range = "rule: [missiles] strategic_reach_over_largest_map of the largest bundled map's side"
+timing = "anchor: its cruise height [constants] strategic_cruise_height, the design owner's; its missile at [constants] strategic_missile_speed"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its missile's build time over the design owner's seconds, [missiles] build_seconds"
+special = "anchor: the design owner's stock ([inherited] max_stock)"
+
+[units.strategic_missile_defense]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.strategic_missile_defense"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its interceptor's build time over [missiles] interceptor_over_strategic of the strategic missile's [missiles] build_seconds"
+special = "anchor: its reach [constants] strategic_defense_range, the design owner's; its stock is the design owner's ([inherited] max_stock)"
+
+[units.land_factory_t3]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.land_factory_t3"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.t2_engineer]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_engineer"
+body = "not derived yet: held, today's radius"
+speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of the anchor's"
+turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, today's build range; its build power by rule, [economy] engineer_build_power_tier_multiple"
+
+[units.t3_engineer]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_engineer"
+body = "not derived yet: held, today's radius"
+speed = "rule: the design owner's builder speed, [constants] builder_speed_over_anchor of the anchor's"
+turning = "not derived yet: an identity knob ([constants]), today's turn rate and radius"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, today's build range; its build power by rule, [economy] engineer_build_power_tier_multiple"
+
+[units.radar]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.radar"
+body = "not derived yet: held, its footprint"
+sensors = "not derived yet: held, its sensors' reach"
+economy = "anchor: its upkeep and the build power that drives its upgrade ([economy] sensor_upkeep_t1, [economy] sensor_build_power_t1)"
+
+[units.deep_scan_array]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.deep_scan_array"
+body = "not derived yet: held, its footprint"
+sensors = "not derived yet: held, its sensors' reach"
+economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple"
+
+[units.stealth_field_generator]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.stealth_field_generator"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: its upkeep, the one of its kind ([economy] stealth_field_upkeep_t2)"
+special = "not derived yet: held, its stealth field and decoys"
+
+[units.rig_yard]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.rig_yard"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: the inspiration's build power"
+
+[units.field_rig]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.field_rig, inside [kills] tactical_missile_launcher.field_rig"
+body = "not derived yet: held, today's radius"
+damage = "rule: the middle of what breaks a Heavy Walker in [kills] field_rig.t3_heavy_walker"
+range = "not derived yet: held, a little past the commander's"
+speed = "not derived yet: the inspiration's"
+turning = "not derived yet: the inspiration's"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
+sensors = "not derived yet: the inspiration's deep scan; its vision is a little past its longest gun, as the land line sees (balance::gun_sight)"
+economy = "not derived yet: the inspiration's"
+special = "not derived yet: held, its blast on death"
+
+[units.mass_extractor_t2]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_extractor_t2"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its income its tier's line unit's mass in the T1 extractor's time ([economy] extractor_income_t1), its upkeep [economy] extractor_upkeep_tier_multiple, the build power that drives its upgrade [economy] extractor_build_power_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
+
+[units.mass_extractor_t3]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_extractor_t3, inside [broadsides] t3_battleship.mass_extractor_t3, one broadside"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its income its tier's line unit's mass in the T1 extractor's time ([economy] extractor_income_t1), its upkeep [economy] extractor_upkeep_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
+
+[units.geothermal_plant]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.geothermal_plant"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: its income ([economy] geothermal_income_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
+
+[units.mass_fabricator]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.mass_fabricator"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its income is the anchor ([economy] fabricator_income_t2), its rate [economy] energy_per_materiel, its tier's; its adjacency its anchors given by contact ([adjacency] anchors)"
+special = "not derived yet: held, its blast on death while running"
+
+[units.mass_fabricator_t3]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.mass_fabricator_t3"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its income [economy] fabricator_tier_multiple, its rate [economy] energy_per_materiel, its tier's; its adjacency its anchors given by contact ([adjacency] anchors)"
+special = "not derived yet: held, its blast on death while running"
+
+[units.air_factory]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.air_factory"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: today's T1 build power, [economy] factory_build_power_t1 (the design owner's pick of one T1 anchor a family, 2026-11-28)"
+
+[units.t1_air_scout]
+health = "rule: the middle of what a Mobile Anti-Air brings down in [kills] t1_mobile_aa.t1_air_scout"
+body = "not derived yet: held, today's radius"
+speed = "rule: a scout, [air.t3_fighter] speed_over_strategic_bomber times the T1 fighter's speed"
+turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t1_air_scout of the Spy Plane's, which is held"
+sensors = "not derived yet: held, its vision, radar and sonar"
+
+[units.t1_interceptor]
+health = "anchor: [air] interceptor_size, the design owner's for T1 air's scale, the root of health times damage a second; [model] time_to_kill_domain air_to_air splits it (balance::derive_t1_air)"
+body = "not derived yet: held, today's radius"
+damage = "anchor: [air] interceptor_size, the design owner's for T1 air's scale; [model] time_to_kill_domain air_to_air splits it (balance::derive_t1_air)"
+range = "not derived yet: held, its gun's reach"
+speed = "rule: a fighter, [air.t3_fighter] speed_over_strategic_bomber times the T1 strike speed ([air] strike_speed_thirds)"
+turning = "not derived yet: an identity knob ([constants]), today's turn rate, at least [air] fighter_turn_over_t1_bomber, so it turns inside [constants] fighter_turn_radius since its speed fell (2026-11-28); its height [air.heights] t1_interceptor of the Spy Plane's, which is held"
+timing = "not derived yet: held, its 30-degree arc; its reload the design owner's ([inherited] reloads), its shell speed [constants] fighter_gun_speed"
+sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
+
+[units.t1_bomber]
+health = "rule: [air] interceptor_seconds_per_bomber_t1, ten seconds of the Interceptor's gun (balance::derive_t1_air)"
+body = "not derived yet: held, today's radius"
+damage = "rule: [kills] t1_bomber.t1_medium_tank, at [air] line_health_over_bomb (balance::derive_t1_air)"
+range = "not derived yet: held, where it lets its bomb go"
+speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T1"
+turning = "not derived yet: the inspiration's turn; its turn radius is [constants] fighter_turn_radius; its height [air.heights] t1_bomber of the Spy Plane's, which is held"
+timing = "not derived yet: held, its bomb speed; its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, a little under the T2 generator's"
+sensors = "not derived yet: held, its vision and radar"
+
+[units.t1_aa_turret]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_aa_turret"
+body = "not derived yet: held, its footprint"
+damage = "not derived yet: held, the inspiration's two shots as one"
+range = "rule: [model] static_anti_air_over_mobile"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is the [shells] anti_air_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.t1_mobile_aa]
+health = "rule: [air] anti_air_health_over_bomb, a bomb and a half (balance::derive_t1_air)"
+body = "not derived yet: held, today's radius"
+damage = "rule: [kill_times] mobile_aa_t1_bomber (balance::derive_t1_air)"
+range = "rule: [model] mobile_anti_air_over_line"
+speed = "rule: the T1 line's speed in balance::t1_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is the [shells] anti_air_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.air_factory_t2]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.air_factory_t2"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.air_factory_t3]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.air_factory_t3"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.t2_gunship]
+health = "rule: [volleys] t2_cruiser.t2_gunship and [kills] t3_sam.t2_gunship"
+body = "not derived yet: held, today's radius"
+damage = "rule: the middle of what breaks a Heavy Tank in [kills] t2_gunship.t2_heavy_tank"
+range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Anti-Air's"
+speed = "rule: a gunship, the T2 strike speed ([air] strike_speed_thirds) at the T2 line's share in balance::t2_land_roles ([air] gunship_roles)"
+turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t2_gunship of the Spy Plane's, which is held"
+timing = "not derived yet: held, its spread; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed"
+sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
+
+[units.t3_spy_plane]
+health = "rule: the middle of what a SAM brings down in [kills] t3_sam.t3_spy_plane"
+body = "not derived yet: held, today's radius"
+speed = "rule: a scout, [air.t3_fighter] speed_over_strategic_bomber times the T3 fighter's speed"
+turning = "not derived yet: held, its height, the highest, which every aircraft's is a share of; an identity knob ([constants]), its turn and fuel"
+sensors = "not derived yet: held, its vision, radar and deep scan"
+
+[units.t3_air_superiority]
+health = "rule: [kill_times] t3_fighter_t3_fighter and t3_fighter_strategic_bomber"
+body = "not derived yet: held, today's radius"
+damage = "rule: [kill_times] t3_fighter_strategic_bomber, t3_fighter_t3_fighter and t3_fighter_heavy_gunship"
+range = "not derived yet: kept inside [air.t3_fighter] range_over_interceptor, which does not pin it"
+speed = "rule: [air.t3_fighter] speed_over_strategic_bomber"
+turning = "not derived yet: held, its fuel and break-off; its turn is [air.t3_fighter] turn_over_interceptor, its least speed the design owner's quarter of its top, its height [air.heights] t3_air_superiority of the Spy Plane's"
+timing = "anchor: its reload the design owner's ([inherited] reloads), its 40-degree arc the design owner's, its shell [constants] fighter_gun_speed"
+sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
+
+[units.t3_strategic_bomber]
+health = "rule: [volleys] t2_cruiser.t3_strategic_bomber and [kill_times] sam_t3_strategic_bomber"
+body = "not derived yet: held, today's radius"
+damage = "rule: the hits it takes to destroy what it is for, [kills] t3_strategic_bomber"
+range = "not derived yet: held, where it lets its bomb go"
+speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T3"
+turning = "not derived yet: an identity knob ([constants]), today's turn, fuel and break-off; its least speed the design owner's nine tenths, its height [air.heights] t3_strategic_bomber of the Spy Plane's"
+timing = "not derived yet: held, its bomb's speed; its reload is its pass, the design owner's rule, its blast [splash] by_power_generator, the T3 generator's"
+sensors = "not derived yet: held, its vision and radar"
+
+[units.t3_heavy_gunship]
+health = "rule: [kill_times] t3_fighter_heavy_gunship and [volleys] t2_cruiser.t3_heavy_gunship"
+body = "not derived yet: held, today's radius"
+damage = "not derived yet: the inspiration's railgun; its gun is the middle of what destroys a commander in [kill_times] heavy_gunship_commander_on_land's middle"
+range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Flak's, and [model] aircraft_anti_air_at_fighter"
+speed = "anchor: the design owner's top speed, [air] heavy_gunship_speed (2026-11-28, kept 2026-12-02)"
+turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t3_heavy_gunship of the Spy Plane's, which is held"
+timing = "not derived yet: held, its spread; its reloads the design owner's ([inherited] reloads), its gun's shell balance::shell_speed, its anti-air's the [shells] anti_air_speed anchor"
+sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
+
+[units.t2_flak]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_flak"
+body = "not derived yet: held, its footprint"
+damage = "not derived yet: held, its shell"
+range = "rule: [model] static_anti_air_over_mobile"
+timing = "not derived yet: held, its spread; its burst [splash] kept_anti_air, the design owner's; its reload the design owner's ([inherited] reloads), its shell the [shells] flak_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.t3_sam]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_sam"
+body = "not derived yet: held, its footprint"
+damage = "rule: [kills] t3_sam.t2_gunship and t3_sam.t3_strategic_bomber"
+range = "rule: [model] static_anti_air_over_mobile, over what T3's mobile anti-air would reach"
+timing = "rule: its missile does not splash ([splash], the design owner's); its missile flies at the [shells] anti_air_speed anchor (balance::shell_speed), its reload is [kill_times] sam_t2_gunship and sam_t3_strategic_bomber, its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.t2_mobile_flak]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_mobile_flak"
+body = "not derived yet: held, today's radius"
+damage = "rule: [air] escort_forces, the T2 army and the T2 strike aircraft even (balance::derive_t2_flak)"
+range = "rule: [model] mobile_anti_air_over_line"
+speed = "rule: the T2 line's speed in balance::t2_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "not derived yet: the inspiration's spread; its burst [splash] kept_anti_air, the design owner's; its shell is the [shells] flak_speed anchor (balance::shell_speed), its turret's swivel the [turrets] anti_air_degrees_a_second anchor (balance::turret_swivel)"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.land_factory_t2_support]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.land_factory_t2_support"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.land_factory_t3_support]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.land_factory_t3_support"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.air_factory_t2_support]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.air_factory_t2_support"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.air_factory_t3_support]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.air_factory_t3_support"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: the T1 factory's build power times its kind's multiple a tier, [economy] factory_build_power_tier_multiple"
+
+[units.power_generator_t2]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.power_generator_t2"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its income [economy] generator_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
+special = "not derived yet: held, its blast on death"
+
+[units.power_generator_t3]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.power_generator_t3"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its income [economy] generator_tier_multiple; its adjacency its anchors given by contact ([adjacency] anchors)"
+special = "not derived yet: held, its blast on death"
+
+[units.radar_t2]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.radar_t2"
+body = "not derived yet: held, its footprint"
+sensors = "not derived yet: held, its sensors' reach"
+economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple, the build power that drives its upgrade [economy] sensor_build_power_tier_multiple"
+
+[units.t2_point_defense]
+health = "rule: the middle of what a lone Medium Tank destroys in [kills] t1_medium_tank.t2_point_defense, the design owner's"
+body = "not derived yet: held, its footprint"
+damage = "rule: the middle of what meets [point_defenses] t1_tank_seconds, the design owner's (balance::point_defense_damage)"
+range = "rule: [point_defenses] reach_over_t1, the design owner's (balance::point_defense_reach)"
+timing = "not derived yet: the inspiration's spread; its blast very small ([splash] very_small), the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.airfield]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.airfield"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+special = "anchor: the design owner's pads and repair, a mechanic rule ([price_list.unlisted] airfield)"
+
+[units.energy_storage]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.energy_storage"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: its storage ([economy] energy_storage_t1); its adjacency its anchors given by contact ([adjacency] anchors)"
+
+[units.t2_artillery]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_artillery, inside [kills] t3_strategic_bomber.t2_artillery, two bombs"
+body = "not derived yet: held, its footprint"
+damage = "rule: the middle of what meets [kills] t2_artillery, two to a T1 or T2 point defense"
+range = "rule: the battleship's reach over the middle of [domains.cells] battleship_over_t2_artillery_reach"
+timing = "not derived yet: the inspiration's shell; its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, the T2 generator's, its spread [kills] t2_artillery_spread, its turret's swivel balance::turret_swivel"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "anchor: its energy a shot ([economy] artillery_energy_per_shot_t2)"
+
+[units.t3_artillery]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_artillery"
+body = "not derived yet: held, its footprint"
+damage = "rule: the least that meets [kills] t3_artillery_kills_every_t3_land_unit, the Siege Walker's health"
+range = "not derived yet: the inspiration's, across a map"
+timing = "not derived yet: the inspiration's shell; its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, a little over the T3 generator's, its spread [kills] t3_artillery_spread, its turret's swivel balance::turret_swivel"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "rule: its energy a shot [economy] artillery_energy_tier_multiple"
+
+[units.t3_mobile_artillery]
+health = "rule: [kills] t3_mobile_artillery.t3_mobile_artillery, it survives one of its own shells and not two"
+body = "not derived yet: held, today's radius"
+damage = "rule: the middle of what breaks a Siege Walker in [kills] t3_mobile_artillery.t3_siege_walker, inside its counts for its own kind and a Medium Tank"
+range = "rule: [siege] outrange_defense_min past the Heavy Point Defense's reach, the design owner's pick (2026-12-03; three times the T3 line's until then, [model] artillery_over_line), a quarter of it its least range"
+speed = "rule: the artillery role's speed in balance::t2_land_roles (T3 has none), a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "not derived yet: the inspiration's spread, with its shell speed and setup held, its blast [splash] by_power_generator, the T3 generator's (the design owner's, 2026-12-03); its reload is [model] role_time_to_kill artillery, its turret's swivel balance::turret_swivel"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.t2_fighter_bomber]
+health = "rule: the middle of what an Interceptor brings down in [kills] t1_interceptor.t2_fighter_bomber, inside [volleys] t2_cruiser.t2_fighter_bomber"
+body = "not derived yet: held, today's radius"
+damage = "rule: its bomb the middle of what destroys a commander in [kills] t2_fighter_bomber.command_rig; its railguns [kill_times] fighter_bomber_interceptor"
+range = "not derived yet: held, its bomb's and its railguns' reach"
+speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T2"
+turning = "not derived yet: an identity knob ([constants]), today's turn rate; its turn radius is [constants] fighter_turn_radius; its height [air.heights] t2_fighter_bomber of the Spy Plane's, which is held"
+timing = "not derived yet: held, its 35-degree arc; its reloads the design owner's ([inherited] reloads), its railguns' shell speed [constants] fighter_gun_speed"
+sensors = "not derived yet: held, its vision and radar"
+
+[units.naval_factory]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.naval_factory"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
+
+[units.t1_frigate]
+health = "rule: its gun's damage a second times the [model] time_to_kill_domain navy at T1"
+body = "not derived yet: held, today's radius"
+damage = "rule: its gun the middle of what breaks a Medium Tank in [kills] t1_frigate.t1_medium_tank; its anti-air [kill_times] frigate_anti_air_t1_bomber"
+range = "rule: [model] closing_share_role brawler, and its anti-air [model] ship_anti_air_over_static"
+speed = "rule: [model] speed_navy at the T1 line's share (balance::t1_land_roles)"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
+timing = "rule: its gun does not splash ([splash], the design owner's); its reloads the design owner's ([inherited] reloads), its gun's shell speed [constants] ship_gun_speed, its anti-air's the [shells] anti_air_speed anchor (balance::shell_speed), its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+
+[units.naval_factory_t2]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
+
+[units.naval_factory_t3]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
+
+[units.naval_factory_t2_support]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.naval_factory_t2_support"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
+
+[units.naval_factory_t3_support]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.naval_factory_t3_support"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+economy = "not derived yet: held, its build power, the design owner's knob ([economy] factory_build_power_held)"
+
+[units.t2_destroyer]
+health = "rule: the [model] time_to_kill_domain navy, the navy line's, measured on its guns"
+body = "not derived yet: held, today's radius"
+damage = "rule: its guns the middle of what destroys a commander in [kill_times] destroyer_guns_commander_on_land's middle; its anti-air [secondary_kills] t2_destroyer.air; its torpedo [kill_times] destroyer_torpedoes_t1_sub_submerged"
+range = "rule: [model] closing_share_navy_over_land, the navy line's reach; its anti-air [model] ship_anti_air_over_static; its torpedo [model] closing_share_role sub_hunter"
+speed = "rule: [model] speed_navy at the T2 line's share (balance::t2_land_roles)"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
+timing = "not derived yet: held, its spread; its guns' blasts very small ([splash] very_small, by its own radius), the design owner's, the fleet beating hovercraft by kiting; its reloads the design owner's ([inherited] reloads), its guns' shell speed [constants] ship_gun_speed, its anti-air's the [shells] anti_air_speed anchor (balance::shell_speed), its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+special = "anchor: its anti-torpedo charges, one every 10 seconds, the design owner's ([inherited] decoy_anchor)"
+
+[units.t2_cruiser]
+health = "rule: the middle of what a destroyer's guns sink in [kills] t2_destroyer.t2_cruiser"
+body = "not derived yet: held, today's radius"
+damage = "rule: its gun [secondary_kills] t2_cruiser.surface; its missiles [kill_times] cruiser_missiles_commander_on_land, its anti-air [volleys] t2_cruiser"
+range = "not derived yet: held, its missiles twice a cannon cruiser's reach that no table sets ([model] missile_over_cannon); its least range [model] cruiser_min_range_share, its gun [model] support_gun_at_line, its anti-air [model] cruiser_anti_air_over_static"
+speed = "rule: [model] speed_navy at the artillery role's share (balance::t2_land_roles), for its missiles"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "anchor: its missiles at [constants] tactical_missile_speed and tactical_cruise_height, a ship's, the design owner's; its missiles' blast a tank's ([splash] tank_size), its guns none (the design owner's, the fleet beating hovercraft by kiting), its anti-air's [splash] kept_anti_air; its guns' reloads the design owner's ([inherited] reloads), its guns' shells at [constants] ship_gun_speed, its anti-air missiles at the [shells] anti_air_speed anchor (balance::shell_speed), its volleys [volleys] t2_cruiser, its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+special = "anchor: its missile defense mounts [constants] tactical_defense_mount and tactical_defense_mounts, the design owner's"
+
+[units.t3_battleship]
+health = "rule: the [model] time_to_kill_domain navy at T3, the T3 heavy role's (balance::t3_land_roles)"
+body = "not derived yet: held, today's radius"
+damage = "rule: its broadside [broadsides] t3_battleship; its anti-air [secondary_kills] t3_battleship.air"
+range = "rule: [domains.cells] battleship_over_t2_artillery_reach; its anti-air [model] ship_anti_air_over_static"
+speed = "rule: [model] speed_navy at the T3 heavy role's share (balance::t3_land_roles)"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
+timing = "rule: its guns' blasts very small, a third of its own radius ([splash] very_small); its anti-air's reload the design owner's ([inherited] reloads), its broadside [model] battleship_broadside_seconds, lobbed at the middle of the speeds at which a microed commander only just walks out of its broadsides at full reach and not from 2,200, the design owner's target (143 to 158 a tick with its very small blast, 150; 110 until 2026-12-03), its anti-air's shell the [shells] anti_air_speed anchor (balance::shell_speed), its turrets' swivel balance::turret_swivel, the anti-air's the [turrets] anti_air_degrees_a_second anchor"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+special = "anchor: its missile defense mounts [constants] tactical_defense_mount and tactical_defense_mounts, the design owner's"
+
+[units.t3_battlecruiser]
+health = "rule: the middle of what a battleship's broadsides sink in [broadsides] t3_battleship.t3_battlecruiser"
+body = "not derived yet: held, today's radius"
+damage = "rule: its lasers the least whole hit that meets [model] battlecruiser_laser_over_turret_min; its torpedo [secondary_kills] t3_battlecruiser.naval"
+range = "rule: [model] closing_share_navy_over_land at its speed; its torpedo [model] closing_share_role sub_hunter a tier up"
+speed = "rule: [model] battlecruiser_speed_over_battleship, the design owner's"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning), faster than the battleship's, as the design owner asked"
+timing = "anchor: its reloads the design owner's ([inherited] reloads); its turrets' swivel is balance::turret_swivel"
+sensors = "not derived yet: held, its radar and sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+special = "anchor: its missile defense mount [constants] tactical_defense_mount and tactical_defense_mounts, the design owner's; its anti-torpedo charges are the Destroyer's ([inherited] decoy_anchor)"
+
+[units.t1_attack_sub]
+health = "rule: the middle of what a frigate's gun sinks surfaced in [kills] t1_frigate.t1_attack_sub"
+body = "not derived yet: held, today's radius"
+damage = "rule: its torpedo [kill_times] six_t1_subs_sink_a_destroyer; its deck gun [secondary_kills] t1_attack_sub.surface"
+range = "not derived yet: held, from the derived-stats pass, which no [model] closing_share_role reproduces today"
+speed = "rule: [model] speed_navy at the T1 line's share (balance::t1_land_roles)"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "anchor: its reloads the design owner's ([inherited] reloads); its deck gun's shell flies at [constants] ship_gun_speed, its torpedo at [constants] torpedo_speed, its deck gun's swivel balance::turret_swivel"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+
+[units.t2_torpedo_bomber]
+health = "rule: the middle of what a destroyer's anti-air brings down in [secondary_kills] t2_destroyer.air"
+body = "not derived yet: held, today's radius"
+damage = "rule: the middle of what lets exactly 4 sink a Cruiser and 10 a Destroyer in one pass of five torpedoes ([kills] t2_torpedo_bomber)"
+range = "not derived yet: held, where it lets its torpedoes go"
+speed = "rule: a strike aircraft, [price_list] air_speed at [air] strike_speed_thirds for T2"
+turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is held"
+timing = "anchor: its run every 10 seconds the design owner's ([inherited] reloads); its five torpedoes within 10 degrees of its nose are the design owner's, at [constants] torpedo_speed"
+sensors = "not derived yet: held, its vision and sonar"
+
+[units.t1_sonar]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.t1_sonar"
+body = "not derived yet: held, its footprint"
+sensors = "not derived yet: held, its sensors' reach"
+economy = "anchor: its upkeep and the build power that drives its upgrade ([economy] sensor_upkeep_t1, [economy] sensor_build_power_t1)"
+
+[units.t2_sonar]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_sonar"
+body = "not derived yet: held, its footprint"
+sensors = "not derived yet: held, its sensors' reach"
+economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple"
+
+[units.t1_torpedo_launcher]
+health = "rule: the middle of what a frigate's gun breaks in [kills] t1_frigate.t1_torpedo_launcher, the design owner's count"
+body = "not derived yet: held, its footprint"
+damage = "rule: the middle of what sinks a frigate in [kills] t1_torpedo_launcher.t1_frigate, the design owner's count"
+range = "rule: [model] point_defense_over_direct_fire_min, past the frigate's gun"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its torpedo at [constants] torpedo_speed"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+
+[units.t2_torpedo_launcher]
+health = "rule: the middle of what a destroyer's guns break in [kills] t2_destroyer.t2_torpedo_launcher, the design owner's count"
+body = "not derived yet: held, its footprint"
+damage = "rule: the middle of what sinks a destroyer in [kills] t2_torpedo_launcher.t2_destroyer, the design owner's count"
+range = "rule: [model] point_defense_over_direct_fire_min, past the destroyer's guns"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its torpedoes at [constants] torpedo_speed"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+
+[units.t2_assault_hovercraft]
+health = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t2_land_roles"
+damage = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t2_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t2_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t2_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "rule: its role's sight over its reach in balance::t2_land_roles"
+
+[units.t2_escort_corvette]
+health = "rule: the middle of what a destroyer's guns sink, through its dome, in [kills] t2_destroyer.t2_escort_corvette"
+body = "not derived yet: held, today's radius"
+speed = "rule: [model] speed_navy at the T2 line's share (balance::t2_land_roles)"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+special = "not derived yet: held, its dome's size, health and regeneration; its recharge is the design owner's 20 seconds"
+
+[units.t3_missile_sub]
+health = "rule: the middle of what a destroyer's torpedoes sink in [secondary_kills] t2_destroyer.naval"
+body = "not derived yet: held, today's radius"
+damage = "rule: its tactical missiles do the Cruiser's damage a second, [missiles] submarine_tactical_at_cruiser; its strategic missile's rings are the launcher's ([inherited] nuke_inner_kills_all_but_experimentals, [inherited] nuke_outer_kills_every_t1_land_unit, [inherited] nuke_ring_radii)"
+range = "rule: its tactical missiles reach [missiles] tactical_reach_over_smallest_map of the smallest bundled map's side, its strategic missile [missiles] submarine_strategic_reach_over_smallest_map"
+speed = "rule: [model] speed_navy at the artillery role's share (balance::t2_land_roles, as T3 has none)"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "anchor: its cruise heights [constants] tactical_cruise_height, a submarine's, and strategic_cruise_height, the design owner's; its reloads the design owner's ([inherited] reloads)"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+economy = "not derived yet: the inspiration's"
+special = "anchor: its stock is the design owner's ([inherited] max_stock)"
+
+[units.t2_mobile_missile_launcher]
+health = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t2_land_roles"
+damage = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+range = "rule: [model] artillery_over_line, three times the T2 line's reach, its least range its role's share of it"
+speed = "rule: its role's speed in balance::t2_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "anchor: its missile at [constants] tactical_missile_speed and tactical_cruise_height, a vehicle's, the design owner's; its reload and blast are its role's"
+sensors = "rule: its role's sight over its reach in balance::t2_land_roles"
+
+[units.t1_land_scout]
+health = "rule: its role's time to kill in balance::t1_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t1_land_roles"
+damage = "rule: its role's time to kill in balance::t1_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t1_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t1_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t1_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "not derived yet: held, its radar; its vision is its role's sight over its reach (balance::t1_land_roles)"
+
+[units.t1_medium_tank]
+health = "anchor: [anchor] health"
+body = "anchor: [anchor] radius"
+damage = "anchor: [anchor] dps, a copy of itself in [ratios] anchor_time_to_kill"
+range = "anchor: [anchor] range, its closing time [ratios] closing_over_time_to_kill of its time to kill"
+speed = "anchor: [anchor] speed"
+turning = "anchor: its tightest arc, the design owner's, which every hull's is set from ([constants] hull_arc_anchor); its turn rate is the anchor its tier's units turn on the circle of ([constants] hull_turning)"
+timing = "anchor: its shell is [anchor] projectile_speed, a shot a second (balance::t1_land_roles), and its turret's swivel is balance::turret_swivel"
+sensors = "anchor: [anchor] vision"
+
+[units.t2_grenadier_walker]
+health = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t2_land_roles"
+damage = "rule: its role's time to kill in balance::t2_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t2_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t2_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tier's line unit's circle ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t2_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "rule: its role's sight over its reach in balance::t2_land_roles"
+
+[units.t2_mobile_shield]
+health = "rule: the middle of what a Heavy Tank destroys, through its dome, in [kills] t2_heavy_tank.t2_mobile_shield"
+body = "not derived yet: held, today's radius"
+speed = "rule: the T2 line's speed in balance::t2_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+special = "not derived yet: held, its dome's size, health and regeneration; its recharge is the design owner's 20 seconds"
+
+[units.t2_combat_engineer]
+health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_combat_engineer"
+body = "not derived yet: held, today's radius"
+damage = "rule: the middle of what breaks a Heavy Tank in [kills] t2_combat_engineer.t2_heavy_tank"
+range = "not derived yet: the inspiration's"
+speed = "rule: the T2 line's speed in balance::t2_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed, its turret's swivel balance::turret_swivel"
+sensors = "not derived yet: the inspiration's radar; its vision is a little past its longest gun, as the land line sees (balance::gun_sight)"
+economy = "not derived yet: the inspiration's"
+
+[units.t3_heavy_walker]
+health = "rule: its role's time to kill in balance::t3_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t3_land_roles"
+damage = "rule: its role's time to kill in balance::t3_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t3_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t3_land_roles, a multiple of [anchor] speed"
+turning = "anchor: its turn rate, which its tier's units turn on the circle of ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t3_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "rule: its role's sight over its reach in balance::t3_land_roles"
+special = "not derived yet: held, its personal shield"
+
+[units.t3_siege_walker]
+health = "rule: its role's time to kill in balance::t3_land_roles, splitting the strength its duel target solves"
+body = "rule: its role's radius in balance::t3_land_roles"
+damage = "rule: its role's time to kill in balance::t3_land_roles, splitting the strength its duel target solves"
+range = "rule: its role's reach in balance::t3_land_roles, a multiple of [anchor] range"
+speed = "rule: its role's speed in balance::t3_land_roles, a multiple of [anchor] speed"
+turning = "rule: its tier's line unit's circle ([constants] hull_turning)"
+timing = "rule: its reload, shell flight, blast and spread are its role's in balance::t3_land_roles, and its turret's swivel is balance::turret_swivel"
+sensors = "rule: its role's sight over its reach in balance::t3_land_roles"
+
+[units.t2_torpedo_boat]
+health = "rule: [model] role_time_to_kill sub_hunter, splitting its strength"
+body = "not derived yet: held, today's radius"
+damage = "rule: [kill_times] two_torpedo_boats_commander_under_water"
+range = "rule: [model] closing_share_role sub_hunter"
+speed = "rule: [model] speed_navy at the T2 assault role's share (balance::t2_land_roles), as the sub hunter"
+turning = "rule: its tightest arc is as many of its own radii as the anchor's, [constants] hull_arc_anchor; its turn rate is its tier's line unit's circle ([constants] hull_turning)"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its torpedo at [constants] torpedo_speed"
+sensors = "not derived yet: held, its sonar, by its role; its vision is its tier's line unit's, of its domain's line ([price_list] line), the navy's for a ship or a structure on the water (balance::tier_sight)"
+special = "rule: its decoys three times as often as the destroyer's, as its torpedoes do three times its damage a second ([price_list] decoy_share)"
+
+[units.t3_heavy_point_defense]
+health = "rule: the middle of what a lone Medium Tank destroys in [kills] t1_medium_tank.t3_heavy_point_defense, the design owner's"
+body = "not derived yet: held, its footprint"
+damage = "rule: the middle of what meets [point_defenses] commander_seconds, the design owner's (balance::point_defense_damage)"
+range = "rule: [point_defenses] reach_over_t1, the design owner's (balance::point_defense_reach)"
+timing = "not derived yet: the inspiration's spread; its blast very small ([splash] very_small), the design owner's; its reload the design owner's ([inherited] reloads), its shell balance::shell_speed, its turret's swivel balance::turret_swivel"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+
+[units.t3_heavy_shield]
+health = "rule: the middle of what a Heavy Walker destroys, through its dome, in [kills] t3_heavy_walker.t3_heavy_shield"
+body = "not derived yet: held, its footprint"
+sensors = "rule: its tier's line unit's vision, of the land line ([price_list] line) (balance::tier_sight)"
+special = "not derived yet: held, its dome's size and upkeep; its health and regeneration [kill_times] battleship_breaks_t3_shield"
+
+[units.wall]
+health = "rule: the middle of what a Medium Tank destroys in [kills] t1_medium_tank.wall"
+body = "not derived yet: held, its footprint"
+sensors = "not derived yet: held, today's vision"
+
+[units.t1_light_transport]
+health = "rule: [kill_times] flak_t1_light_transport"
+body = "not derived yet: held, today's radius"
+speed = "rule: a transport, at the T1 strike speed ([air] strike_speed_thirds)"
+turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t1_light_transport of the Spy Plane's, which is held"
+sensors = "not derived yet: held, today's vision"
+special = "anchor: the design owner's cargo room ([inherited] transport_room)"
+
+[units.t2_transport]
+health = "rule: [kill_times] flak_t2_transport"
+body = "not derived yet: held, today's radius"
+damage = "rule: a quarter of the Gunship's damage a second, [air] transport_weapons_over_gunship"
+range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Anti-Air's"
+speed = "rule: a transport, at the T2 strike speed ([air] strike_speed_thirds)"
+turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t2_transport of the Spy Plane's, which is held"
+timing = "anchor: its reload the design owner's ([inherited] reloads); its shell is balance::shell_speed"
+sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
+special = "anchor: the design owner's cargo room ([inherited] transport_room)"
+
+[units.t3_heavy_transport]
+health = "rule: [kill_times] flak_t3_heavy_transport, through its shield"
+body = "not derived yet: held, today's radius"
+damage = "rule: a quarter of the Heavy Gunship's damage a second, [air] transport_weapons_over_gunship"
+range = "rule: [model] aircraft_gun_over_anti_air, 0.7 of the Mobile Flak's, and [model] aircraft_anti_air_at_fighter"
+speed = "rule: a transport, at the T3 strike speed ([air] strike_speed_thirds)"
+turning = "not derived yet: an identity knob ([constants]), today's turn and fuel; its height is [air.heights] t3_heavy_transport of the Spy Plane's, which is held"
+timing = "anchor: its reloads the design owner's ([inherited] reloads); its gun's shell is balance::shell_speed, its anti-air's the [shells] anti_air_speed anchor"
+sensors = "rule: it sees a little past its longest gun, as the land line does (balance::gun_sight)"
+special = "not derived yet: held, its shield's size and regeneration; its cargo room is the design owner's ([inherited] transport_room)"

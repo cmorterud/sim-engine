@@ -232,6 +232,19 @@ fn a_sam_launcher_destroys_a_gunship_and_a_strategic_bomber_in_time() {
     }
 }
 
+/// The T2 Flak Cannon destroys each air transport hanging in the air in about the design owner's
+/// time (2026-11-27): a Light Air Transport in about 4 seconds, an Air Transport in about 11, and a
+/// Heavy Air Transport, through its shield, in about 55.
+#[test]
+fn the_flak_cannon_destroys_each_air_transport_in_time() {
+    for (name, key) in [("flak_t1_light_transport", "t1_light_transport"), ("flak_t2_transport", "t2_transport"), ("flak_t3_heavy_transport", "t3_heavy_transport")] {
+        let mut world = world();
+        let aircraft = target(&mut world, key, (7_600, 5_000));
+        let flak = place(&mut world, "t2_flak", Team::Blue, (7_000, 5_000));
+        assert_within(name, ticks_to_kill(&mut world, &[flak], aircraft, 1_000));
+    }
+}
+
 /// Aircraft against aircraft hanging in the air, and the heavy gunship against a commander on
 /// land, each alone, in about the design owner's times (2026-11-26).
 #[test]
@@ -259,6 +272,16 @@ fn a_frigates_anti_air_destroys_a_t1_bomber_in_time() {
     let bomber = target(&mut world, "t1_bomber", (3_700, 5_000));
     let frigate = place(&mut world, "t1_frigate", Team::Blue, (3_000, 5_000));
     assert_within("frigate_anti_air_t1_bomber", ticks_to_kill(&mut world, &[frigate], bomber, 600));
+}
+
+/// Mobile Anti-Air destroys one T1 bomber hanging in the air in about 24 seconds (2026-11-27, the
+/// design owner's number), which sets its gun and, through the escort rule, the bomber's cost.
+#[test]
+fn mobile_anti_air_destroys_a_t1_bomber_in_time() {
+    let mut world = world();
+    let bomber = target(&mut world, "t1_bomber", (SHORE_X + 1_400, 5_000));
+    let anti_air = place(&mut world, "t1_mobile_aa", Team::Blue, (SHORE_X + 1_000, 5_000));
+    assert_within("mobile_aa_t1_bomber", ticks_to_kill(&mut world, &[anti_air], bomber, 600));
 }
 
 /// Six T1 bombers sink a frigate that fires back in two passes and lose none (2026-11-26, the
@@ -473,7 +496,8 @@ fn broadside_guns(unit: &Blueprint) -> usize {
 }
 
 /// Each [broadsides] rule holds in the sim: a battleship offshore destroys each target in its
-/// number of broadsides, every shell landing, and a commander within [kill_times]
+/// number of broadsides, every shell landing (an extractor in one, a commander in two, a
+/// battlecruiser out at sea in three), and a commander within [kill_times]
 /// battleship_commander_on_land. Its guns fire as one volley, a ripple apart.
 #[test]
 fn a_battleships_broadsides_destroy_an_extractor_in_one_and_a_commander_in_two() {
@@ -488,7 +512,8 @@ fn a_battleships_broadsides_destroy_an_extractor_in_one_and_a_commander_in_two()
         let broadsides = usize::try_from(broadsides.as_integer().expect("a count")).unwrap();
         let mut world = world();
         let battleship = place(&mut world, "t3_battleship", Team::Blue, (SHORE_X - 600, 5_000));
-        let at = (SHORE_X + 800, 5_000);
+        // A ship on the water, out at sea from it; anything else ashore.
+        let at = if db.get(db.id(&key)).move_class() == sim_engine::sim::components::MoveClass::Naval { (SHORE_X - 2_000, 5_000) } else { (SHORE_X + 800, 5_000) };
         if db.get(db.id(&key)).requires_deposit {
             world.deposits.push((at.0 as u32 / 20, at.1 as u32 / 20));
         }
@@ -689,4 +714,44 @@ fn aircraft_land_the_share_of_their_damage_their_price_assumes() {
         }
     }
     assert!(off.is_empty(), "{off:#?}");
+}
+
+/// Domes stop torpedoes (the design owner, 2026-12-03), and exactly [kill_times]
+/// torpedo_bombers_break_corvette_shield Torpedo Bombers break an Escort Corvette's dome in one
+/// pass: its health is the middle of what that many torpedoes break and one bomber fewer do not,
+/// and in the sim that many break it without a torpedo reaching the hull, and one fewer leave it up.
+#[test]
+fn torpedo_bombers_break_a_corvettes_dome_in_one_pass() {
+    let db = std::sync::Arc::new(BlueprintDb::standard());
+    let wanted = number(&targets()["kill_times"]["torpedo_bombers_break_corvette_shield"]) as u32;
+    let bomber = db.get(db.id("t2_torpedo_bomber"));
+    let torpedo = bomber.weapon.expect("torpedoes");
+    let per_pass = f64::from(torpedo.salvo.expect("a salvo of torpedoes").shots) * torpedo.damage.to_num::<f64>();
+    let shield = db.get(db.id("t2_escort_corvette")).shield.expect("a dome").health.to_num::<f64>();
+    let middle = (per_pass * f64::from(wanted - 1) + per_pass * f64::from(wanted)) / 2.0;
+    assert!((shield - middle).abs() <= 1.0, "the corvette's dome is {shield}, the middle of what {wanted} bombers break, {middle:.1}");
+    for (count, breaks) in [(wanted - 1, false), (wanted, true)] {
+        let config = SimConfig { map_units: 5_120, terrain: TerrainStyle::Flat, fog_of_war: false, ..SimConfig::default() };
+        let mut world = sim_engine::balance::Ground::Water.world(config, 1);
+        world.blueprints = std::sync::Arc::clone(&db);
+        world.prepare_map();
+        let blue = &mut world.economies[Team::Blue.index()];
+        for value in [&mut blue.base_energy_capacity, &mut blue.energy_capacity, &mut blue.energy] {
+            *value = Res::from_num(100_000_000);
+        }
+        let corvette = world.spawn_mobile(db.id("t2_escort_corvette"), Team::Blue, Vec2Fp::new(fp_int(2_000), fp_int(2_560)));
+        for _ in 0..250 {
+            world.advance_tick(&[]);
+        }
+        let bombers: Vec<SimId> = (0..count as i32).map(|i| world.spawn_mobile(db.id("t2_torpedo_bomber"), Team::Red, Vec2Fp::new(fp_int(3_600 + i / 5 * 40), fp_int(2_480 + i % 5 * 40)))).collect();
+        world.advance_tick(&[SimCommand::Attack { units: bombers, target: corvette }]);
+        let hull = world.unit_health(corvette).expect("afloat");
+        let mut broken = false;
+        for _ in 0..150 {
+            world.advance_tick(&[]);
+            broken |= world.snapshot().shields.iter().all(|shield| shield.health_permille == 0);
+        }
+        assert_eq!(broken, breaks, "{count} Torpedo Bombers' pass and the corvette's dome");
+        assert_eq!(world.unit_health(corvette), Some(hull), "a torpedo reached the hull through the dome ({count} bombers)");
+    }
 }
