@@ -1891,12 +1891,27 @@ impl SimWorld {
             }
             return orders;
         }
+        // On a formation move, aircraft keep a formation of their own in the air, on a route of
+        // their own, and the units on the ground keep theirs: they could not keep one grid, as
+        // aircraft fly straight to the goal and over whatever is in the way.
+        if travel && follow.is_none() && matches!(kind, OrderKind::Move | OrderKind::AttackMove) {
+            let flies = |world: &Self, id: SimId| world.find_unit(id).is_some_and(|(_, entity)| world.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.move_class == MoveClass::Air));
+            let aloft: Vec<SimId> = units.iter().copied().filter(|&id| flies(self, id)).collect();
+            if !aloft.is_empty() && aloft.len() < units.len() {
+                let grounded: Vec<SimId> = units.iter().copied().filter(|&id| !flies(self, id)).collect();
+                let mut orders = self.plan_orders(&grounded, kind, goal, follow, from_planned_end, travel);
+                orders.extend(self.plan_orders(&aloft, kind, goal, follow, from_planned_end, travel));
+                return orders;
+            }
+        }
         // Keeps the order given, because units take their orders in that order.
         let mut seen = BTreeSet::new();
         let mut members = Vec::with_capacity(units.len());
         let mut walkers = Vec::with_capacity(units.len());
         let mut largest_radius = 0;
         let mut fliers = Vec::new();
+        // Each one's top and slowest speeds, for a flight that keeps formation.
+        let mut flier_speeds = Vec::new();
         let mut largest_flier = 0;
         // Whose units they are, whose share of the field builds their route draws on.
         let mut owner = 0;
@@ -1911,10 +1926,13 @@ impl SimWorld {
                     owner = stats.owner.index();
                 }
                 largest_radius = largest_radius.max(stats.radius.to_bits());
-                // Aircraft fly straight to their own spots, and keep no formation on the way.
+                // Aircraft fly straight to their own spots, and keep no formation on the way,
+                // except on a formation move.
                 if stats.move_class == MoveClass::Air {
                     largest_flier = largest_flier.max(stats.radius.to_bits());
                     fliers.push((id, self.ecs.get::<&Position>(entity).expect("units have positions").0.xy()));
+                    let floor = self.ecs.get::<&Flight>(entity).map_or(stats.max_speed, |flight| flight.min_speed);
+                    flier_speeds.push((stats.max_speed, floor));
                 } else if !stats.is_structure {
                     let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
                     let start = if from_planned_end { self.planned_end(entity, here) } else { here };
@@ -1957,10 +1975,24 @@ impl SimWorld {
         // spot (the design owner, 2026-11-27). They fly to it straight from wherever they are,
         // so that they cross paths only as their ways there happen to. An attack-move sweeps to
         // its goal, and each lands on the nearest free spot after.
-        if follow.is_none() && kind == OrderKind::Move && fliers.len() >= 2 {
-            let formation = plan_formation(&fliers, goal, Fp::from_bits(largest_flier.saturating_mul(AIR_FORMATION_SPACING_RADII)));
+        //
+        // On a formation move they keep that grid on the way there too, as a group on the ground
+        // does (the design owner, 2026-12-05): it moves with them at the pace of the slowest, and
+        // they land on it, an attack-move's too, where it stands at the goal.
+        let flight_formation = travel && walkers.is_empty() && matches!(kind, OrderKind::Move | OrderKind::AttackMove);
+        if follow.is_none() && (kind == OrderKind::Move || flight_formation) && fliers.len() >= 2 {
+            let spacing = Fp::from_bits(largest_flier.saturating_mul(AIR_FORMATION_SPACING_RADII));
+            let formation = plan_formation(&fliers, goal, spacing);
             for (&(id, _), &slot) in fliers.iter().zip(&formation.slots) {
                 slots.push((id, slot, 0));
+            }
+            if flight_formation {
+                let members: Vec<(SimId, Vec2Fp, Fp, Fp)> = fliers.iter().zip(&flier_speeds).map(|(&(id, at), &(top, floor))| (id, at, top, floor)).collect();
+                let flight = Travel::plan_aloft(&members, &formation, goal, spacing);
+                if flight.members.len() >= 2 {
+                    arrive_radius = arrive_radius.max(formation.approach_radius);
+                    keep_formation = Some(flight);
+                }
             }
         }
         let route = self.flow_field.create_route_for(class, clearance, &self.terrain, self.current_tick, goal, members.len() as u32, arrive_radius, follow, owner).or_else(|| {
@@ -2146,7 +2178,7 @@ impl SimWorld {
                 travel.leader = goal;
                 return true;
             }
-            let direction = if self.flow_field.goal_cell(route) == Some(self.terrain.unit_cell_of(leader)) {
+            let direction = if travel.aloft || self.flow_field.goal_cell(route) == Some(self.terrain.unit_cell_of(leader)) {
                 (goal - leader).normalized()
             } else {
                 match self.flow_field.sample(route, tick, leader, &self.terrain) {

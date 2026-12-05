@@ -4,7 +4,7 @@
 use std::hash::Hasher;
 
 use super::components::SimId;
-use crate::math::fp::{wide_mul, Fp, Vec2Fp, FP_FRAC_BITS};
+use crate::math::fp::{mul_toward_zero, wide_mul, Fp, Vec2Fp, FP_FRAC_BITS};
 
 /// The grid for a group order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,6 +176,10 @@ fn spread_hash(id: SimId) -> u64 {
 const LAG_SPACINGS: i64 = 4;
 /// Further than this from its spot, a member follows the route on its own to catch up.
 const CATCH_UP_SPACINGS: i64 = 12;
+/// A plane keeping formation aims this many ticks of the pace ahead of its spot.
+const AIM_AHEAD_TICKS: i32 = 8;
+/// And makes up the distance it is behind its spot, or ahead of it, over about this many ticks.
+const CATCH_UP_TICKS: i32 = 8;
 /// The most a formation turns in a tick, in radians: about 6 degrees.
 const MAX_TURN_RAW: i32 = 430;
 
@@ -196,6 +200,9 @@ pub struct Travel {
     pub held_ticks: u32,
     /// Each member's spot, ahead of the leader and to its right. Sorted by id.
     pub members: Vec<(SimId, Fp, Fp)>,
+    /// A flight of aircraft, whose leader flies straight to the goal rather than along the
+    /// ground's route, and whose members steer onto their spots as planes do (`step_aircraft`).
+    pub aloft: bool,
 }
 
 impl Travel {
@@ -226,7 +233,44 @@ impl Travel {
             catch_up_distance: spacings(CATCH_UP_SPACINGS),
             held_ticks: 0,
             members: spots,
+            aloft: false,
         }
+    }
+
+    /// The same for a flight of aircraft (see `aloft`). `members` are each plane's id, start, top
+    /// speed and slowest speed. The pace is the slowest's, with some to spare as on the ground,
+    /// but never below what any member can fly at: a plane cannot hang back as a tank can. One
+    /// that cannot fly as slowly as the slowest can fly fast (an attack bomber with a strategic
+    /// bomber) flies to its spot on its own, as aircraft did before they kept formation.
+    pub fn plan_aloft(members: &[(SimId, Vec2Fp, Fp, Fp)], formation: &Formation, goal: Vec2Fp, spacing: Fp) -> Self {
+        let slowest = members.iter().map(|member| member.2).min().unwrap_or(Fp::ONE);
+        let floor = members.iter().map(|member| member.3.min(member.2)).filter(|&floor| floor <= slowest).max().unwrap_or(Fp::ZERO);
+        let pace = (slowest * 9 / 10).max(floor).min(slowest);
+        let walkers: Vec<(SimId, Vec2Fp, Fp)> = members.iter().map(|&(id, start, top, _)| (id, start, top)).collect();
+        let mut travel = Self::plan(&walkers, formation, goal, spacing);
+        let keeps_up: Vec<SimId> = members.iter().filter(|member| member.3.min(member.2) <= pace).map(|member| member.0).collect();
+        travel.members.retain(|member| keeps_up.contains(&member.0));
+        travel.speed = pace;
+        travel.aloft = true;
+        // A plane far off its spot, such as one still lifting off, catches up from further out
+        // than a tank would: a few seconds' flight.
+        let seconds = |ticks: i32| pace * ticks;
+        travel.lag_distance = travel.lag_distance.max(seconds(10));
+        travel.catch_up_distance = travel.catch_up_distance.max(seconds(40));
+        travel
+    }
+
+    /// Where a member of a flight aims for, and how fast it flies, to keep its spot: a point a
+    /// little ahead of its spot along the way, so that it flies alongside the others rather than
+    /// chasing a point, and the pace, sped up while it is behind its spot and eased off while
+    /// it is ahead, within what it can fly.
+    pub fn aloft_steer(&self, id: SimId, here: Vec2Fp, floor: Fp, top: Fp) -> Option<(Vec2Fp, Fp)> {
+        let spot = self.spot(id)?;
+        let lead = self.speed * AIM_AHEAD_TICKS;
+        let offset = spot - here;
+        let behind = mul_toward_zero(offset.x, self.heading.x) + mul_toward_zero(offset.y, self.heading.y);
+        let speed = (self.speed + behind / CATCH_UP_TICKS).clamp(floor.min(top), top);
+        Some((spot + self.heading.scaled(lead), speed))
     }
 
     /// A member's spot right now, if it is a member.
@@ -242,6 +286,7 @@ impl Travel {
             hasher.write(&value.to_bits().to_le_bytes());
         }
         hasher.write(&self.held_ticks.to_le_bytes());
+        hasher.write(&[u8::from(self.aloft)]);
         hasher.write(&(self.members.len() as u64).to_le_bytes());
         for &(id, ahead, aside) in &self.members {
             hasher.write(&id.0.to_le_bytes());

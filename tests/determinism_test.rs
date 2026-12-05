@@ -364,6 +364,9 @@ fn every_formation_field_changes_the_checksum() {
         edit(world.formations.get_mut(&route).unwrap(), -one_bit);
         assert_eq!(world.compute_checksum(), baseline, "undoing {name} did not restore the checksum");
     }
+    world.formations.get_mut(&route).unwrap().aloft ^= true;
+    assert_ne!(world.compute_checksum(), baseline, "aloft is not covered by the checksum");
+    world.formations.get_mut(&route).unwrap().aloft ^= true;
     let member = world.formations.get_mut(&route).unwrap().members.pop().unwrap();
     assert_ne!(world.compute_checksum(), baseline, "membership is not covered by the checksum");
     world.formations.get_mut(&route).unwrap().members.push(member);
