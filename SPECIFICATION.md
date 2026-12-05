@@ -315,6 +315,7 @@ A single 256 × 256 field gives cells 320 units wide on a maximum-size map, whic
 6. **Moving Destinations:** A moving goal is re-routed only when it changes cells, and at most once every 10 ticks per group.
 7. **Steering & Local Separation:**
    * Units sample the flow direction of the cell they occupy.
+   * **Look-ahead avoidance:** before separation, a unit on the ground or the water checks every friend near enough to meet within `LOOK_AHEAD_TICKS` (20, 2 s), assuming each keeps last tick's velocity. A friend whose closest approach falls inside that horizon, before the unit reaches its goal, and closer than touching plus half the unit's radius, bends the unit's heading away from where the friend will be, weighted by how soon and how close; dead on, both bear right. Bends sum (order-independent, no id tie-breaks), speed is kept, a bend into a wall is dropped, and friends already touching and all enemies are left to separation and the fight.
    * If two units overlap within their radii, apply a soft repelling push impulse:
      $$\vec{F}_{\text{push}} = \frac{\vec{Pos}_A - \vec{Pos}_B}{\|\vec{Pos}_A - \vec{Pos}_B\|} \cdot (\text{Radius}_A + \text{Radius}_B - \text{Dist})$$
    * The total push per tick is capped at the larger of half the unit's radius and its speed, so that fast units cannot simply overpower separation.
