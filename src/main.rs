@@ -944,7 +944,7 @@ fn run_headless(seed: u64, ticks: u32, battle: bool, map: &MapSource, fog: bool,
     let opening = scenario.opening_commands;
     let mut world = scenario.world;
     let mut brains: Vec<AiBrain> = (0..world.players.len()).map(|player| AiBrain::for_player(&world, sim_engine::sim::components::PlayerId(player as u8), seed, Difficulty::Normal, Strategy::balanced())).collect();
-    let mut replay = record.as_ref().filter(|_| !battle).map(|(_, map_ref)| Replay::new(Replay::header_for(&world, seed, map_ref.clone(), map.per_team(), |slot| format!("AI {}", slot + 1))));
+    let mut replay = record.as_ref().filter(|_| !battle).map(|(_, map_ref)| Replay::new(Replay::header_for(&world, seed, map_ref.clone(), map.per_team(), |slot| sim_engine::observer::default_name(&world.players, slot, false))));
     let started = Instant::now();
     while world.current_tick < ticks && world.match_result.is_none() {
         if battle {
@@ -1233,7 +1233,8 @@ struct RecordAs {
 impl Session {
     fn start(scenario: Scenario, source: CommandSource, options: DriverOptions, record: Option<RecordAs>) -> Self {
         let header = record.map(|record| {
-            Replay::header_for(&scenario.world, record.seed, record.map, record.per_team, |slot| if slot == 0 && record.human { "Player".to_string() } else { format!("AI {}", slot + 1) })
+            let players = scenario.world.players.clone();
+            Replay::header_for(&scenario.world, record.seed, record.map, record.per_team, |slot| if slot == 0 && record.human { "Player".to_string() } else { sim_engine::observer::default_name(&players, slot, false) })
         });
         Self {
             colors: PlayerColors::assign(&scenario.world.players),
@@ -2212,10 +2213,22 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario, linger: watching && autotest_seconds.is_none() };
     // Every match and watched AI match is recorded, for saving as a replay; a replay itself,
     // the battle and the playtest scenarios are not.
+    let players_of_match = scenario.world.players.clone();
     let record = (is_match && replay.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
     let mut session = Session::start(scenario, source, driver_options, record.clone());
     // The tick a replay's timeline is being dragged to, while it is.
     let mut scrub: Option<u32> = None;
+    // Observer mode (observer.rs): each player's name, the player picked, what the graph shows,
+    // and each player's figures over the match.
+    let player_names: Vec<String> = match replay {
+        Some(replay) => replay.header.players.iter().map(|player| player.name.clone()).collect(),
+        None => (0..players_of_match.len()).map(|slot| sim_engine::observer::default_name(&players_of_match, slot, !watching)).collect(),
+    };
+    let mut watch_focus: Option<usize> = None;
+    let mut observer_measure = sim_engine::observer::Measure::default();
+    let mut observer_history = sim_engine::observer::History::default();
+    #[cfg(not(target_arch = "wasm32"))]
+    let replay_figures = replay.map(sim_engine::observer::backfill);
 
     let event_loop = EventLoop::new().expect("event loop starts");
     let builder = WindowBuilder::new().with_title("sim-engine");
@@ -2889,7 +2902,16 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         // Take the newest snapshots. The frame draws between the last two.
                         if let Some(driver) = session.driver.as_ref() {
                             let mut arrived = false;
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if let Some(figures) = &replay_figures {
+                                for (second, stats) in figures.try_iter() {
+                                    observer_history.insert(second, stats);
+                                }
+                            }
                             while let Some(snapshot) = driver.try_snapshot() {
+                                if watching {
+                                    observer_history.note(&snapshot);
+                                }
                                 session.previous = std::mem::replace(&mut session.current, snapshot);
                                 session.current_arrived = now;
                                 arrived = true;
@@ -3240,8 +3262,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             if watching {
                                 ui::world_overlay(ctx, &camera, &snapshot, &selected, &map.blueprints, pixels_per_point);
                                 let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
-                                let state = ui::WatchState { map: &map_name, seed, view: watch_view, speed, paused: game_paused, replay: replay.is_some() };
+                                let state = ui::WatchState { map: &map_name, seed, view: watch_view, speed, paused: game_paused, replay: replay.is_some(), focus: watch_focus.and_then(|index| Some((index, player_names.get(index)?.as_str()))) };
                                 ui::watch_bar(ctx, &snapshot, &map.blueprints, &state, &mut range_toggles, &mut actions);
+                                let observer_state = sim_engine::observer::ObserverState { names: &player_names, focus: watch_focus, measure: observer_measure };
+                                sim_engine::observer::panel(ctx, &snapshot, &observer_history, &observer_state, &mut observer_measure, &mut actions);
                                 if let Some(replay) = replay {
                                     let seeking = session.driver.as_ref().is_some_and(SimDriver::seeking);
                                     let timeline = ui::TimelineState { tick: snapshot.tick, end: replay.end.tick, seeking };
@@ -3384,7 +3408,17 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     }
                                 }
                                 UiAction::Batch(_) => unreachable!("batches were flattened above"),
+                                UiAction::WatchPlayer(player) => {
+                                    watch_focus = player;
+                                    let view = player.and_then(|player| players_of_match.get(player).copied());
+                                    watch_view = view;
+                                    driver_options.viewer = view;
+                                    if let Some(driver) = &session.driver {
+                                        driver.set_viewer(view);
+                                    }
+                                }
                                 UiAction::SetView(view) => {
+                                    watch_focus = None;
                                     watch_view = view;
                                     driver_options.viewer = view;
                                     if let Some(driver) = &session.driver {
@@ -3414,6 +3448,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 }
                                 UiAction::WatchSeed(next) => {
                                     seed = next;
+                                    observer_history.clear();
                                     let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });
                                     session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units()), driver_options, record);
@@ -3422,6 +3457,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     }
                                 }
                                 UiAction::Restart => {
+                                    // A replay's figures stay: it is the same match again.
+                                    if replay.is_none() {
+                                        observer_history.clear();
+                                    }
                                     attack_alarm = AttackAlarm::default();
                                     control_groups = ControlGroups::default();
                                     order_drag = None;
