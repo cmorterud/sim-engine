@@ -118,6 +118,8 @@ jobs:
   soak:
     name: Soak (${{ matrix.name }})
     needs: [plan, build]
+    # The shards play the build's binary on the plan's shards, so they need both.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -146,7 +148,7 @@ jobs:
           ./sim-engine ${{ matrix.args }} --threads "$(nproc)" --no-tick-gate | tee soak.txt
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: strategy-soak-${{ strategy.job-index }}
           path: soak.txt
@@ -155,7 +157,7 @@ jobs:
   summary:
     name: Summary
     needs: soak
-    if: always() && needs.soak.result != 'skipped'
+    if: ${{ !cancelled() && needs.soak.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

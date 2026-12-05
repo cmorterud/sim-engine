@@ -80,7 +80,7 @@ jobs:
           grep -q "^autotest: tick" battle.txt
 
       - name: Summary
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           {
             echo "## Autotest"

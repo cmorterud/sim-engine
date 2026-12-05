@@ -57,7 +57,7 @@ jobs:
   coverage:
     name: Coverage
     needs: changed
-    if: needs.changed.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     # The tests alone take 50 to 60 minutes instrumented; 60 cut some runs off just short.
     timeout-minutes: 120

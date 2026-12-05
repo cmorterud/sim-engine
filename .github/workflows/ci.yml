@@ -135,25 +135,26 @@ jobs:
 
       # Every target, the tests, examples, and benchmarks too, with warnings as errors. Once, in
       # the release tests job.
+      # Lint and the benchmarks run even when the tests failed, so one run shows every problem.
       - name: Lint
-        if: matrix.tests == 'all-but-balance'
+        if: ${{ !cancelled() && matrix.tests == 'all-but-balance' }}
         run: cargo clippy --locked --release --all-targets -- -D warnings
 
       # So that a failure from a full disk says so.
       - name: Disk space left
-        if: always()
+        if: ${{ !cancelled() }}
         run: df -h / && du -sh target
 
       # Compiled but not run: timing limits would give false failures on shared runners.
       - name: Check that benchmarks compile
-        if: matrix.tests == 'all-but-balance'
+        if: ${{ !cancelled() && matrix.tests == 'all-but-balance' }}
         run: cargo bench --no-run --locked
 
   # The check main's rules require: the release tests and the balance duels both passed.
   release-gate:
     name: Build and test (release)
     needs: build-and-test
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -223,7 +224,7 @@ jobs:
         run: cargo test --locked --release --test determinism_test
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: determinism-${{ matrix.platform }}
           path: determinism-checksums/*.txt
@@ -235,7 +236,7 @@ jobs:
     # This is now the four-platform aggregate gate, not just an ARM test.
     name: Determinism on ARM
     needs: determinism
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
