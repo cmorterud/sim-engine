@@ -39,7 +39,10 @@ fn every_polish_view_looks_at_a_real_fight_or_map() {
         let [x, y, altitude] = view.look_at;
         let size = f64::from(map_units);
         assert!((0.0..size).contains(&x) && (0.0..size).contains(&y), "{} looks off its map at ({x}, {y})", view.name);
-        assert!((50.0..2_000.0).contains(&altitude), "{} looks from {altitude} up, too far for detail", view.name);
+        // As high as the camera goes, which shows the whole map (camera.rs: 100,000 up for an
+        // 81,920-unit map).
+        let highest = size * 100_000.0 / 81_920.0;
+        assert!((50.0..=highest).contains(&altitude), "{} looks from {altitude} up, outside the camera's 50 to {highest}", view.name);
         assert!(view.tick > 0, "{}: the first picture needs a tick to have played", view.name);
         assert!(view.frames.unwrap_or(1) >= 1 && view.every.unwrap_or(1) >= 1, "{}: frames and every are at least 1", view.name);
     }
