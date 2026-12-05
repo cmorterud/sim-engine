@@ -42,6 +42,11 @@ const SMOKE_DARK: [f32; 3] = [0.24, 0.23, 0.22];
 const SMOKE_PALE: [f32; 3] = [0.45, 0.44, 0.42];
 /// The thick black smoke of something burning.
 const SMOKE_BLACK: [f32; 3] = [0.1, 0.095, 0.09];
+/// Sparks off armor where a gun's shell strikes a unit (`Effects::sparks`): how many, their
+/// color, and how near a unit's middle, as a share of its radius, a shell must strike.
+const SPARKS: u64 = 6;
+const SPARK: [f32; 3] = [1.0, 0.9, 0.6];
+const SPARK_REACH: f64 = 1.4;
 /// Steam from cooling towers: white as it leaves, greying as it thins.
 const STEAM: [f32; 3] = [0.92, 0.93, 0.95];
 const STEAM_OLD: [f32; 3] = [0.7, 0.72, 0.75];
@@ -784,6 +789,29 @@ impl Effects {
         }
     }
 
+    /// Sparks off armor where a shell traveling along `travel` struck at `at`: a few short,
+    /// bright streaks thrown back and out from the hit, gone in a moment, bigger for a bigger gun.
+    fn sparks(&mut self, at: [f64; 3], travel: glam::Vec3, scale: f32, time: f64, seed: u64) {
+        let back = -travel;
+        let side = back.any_orthonormal_vector();
+        let up = back.cross(side);
+        for index in 0..SPARKS {
+            let seed = seed ^ (index + 1).wrapping_mul(0x51_7cc1);
+            let around = (noise(seed ^ 0x1) * std::f64::consts::TAU) as f32;
+            let spread = 0.4 + 0.9 * noise(seed ^ 0x2) as f32;
+            let direction = (back + (side * around.cos() + up * around.sin()) * spread + glam::Vec3::Z * 0.3).normalize_or_zero();
+            self.add_flash(Flash {
+                at,
+                direction: direction.to_array(),
+                length: (3.5 + 4.5 * noise(seed ^ 0x3) as f32) * scale.max(0.6),
+                width: 0.8 * scale.max(0.6),
+                born: time,
+                life: 0.15 + 0.15 * noise(seed ^ 0x4),
+                color: SPARK,
+            });
+        }
+    }
+
     /// A tactical missile's blast: its fireball and smoke, and a ring of dust or foam.
     fn missile_burst(&mut self, at: [f64; 3], size: f32, on_water: bool, time: f64, seed: u64) {
         let life = self.fireball(at, size, time, seed);
@@ -958,6 +986,20 @@ impl Effects {
                 let life = self.fireball(at, across, time, seed);
                 self.smoke(at, across, life, 3, time, seed);
                 return;
+            }
+            // A gun's shell that strikes a unit's armor throws sparks back the way it came.
+            let direct = matches!(style.look, ShotLook::Tracer | ShotLook::Cannon | ShotLook::HeavyGun);
+            if projectile.kind == ProjectileKind::Shell && direct && !on_water && struck.is_some() {
+                let struck_unit = current.units.iter().any(|unit| {
+                    let reach = f64::from(unit.radius) * RAW_TO_WORLD * SPARK_REACH;
+                    let center = raw_point(unit.x, unit.y, unit.z);
+                    unit.team != projectile.team && (0..3).map(|axis| (center[axis] - at[axis]).powi(2)).sum::<f64>() < reach * reach
+                });
+                if struck_unit {
+                    let before = raw_point(last_seen.x, last_seen.y, last_seen.z);
+                    let travel = glam::Vec3::from(std::array::from_fn(|axis| (at[axis] - before[axis]) as f32)).try_normalize().unwrap_or(glam::Vec3::NEG_Z);
+                    self.sparks(at, travel, style.scale, time, seed);
+                }
             }
             match projectile.kind {
                 ProjectileKind::Shell => self.burst(at, style, size, on_water, time, seed),
@@ -1915,6 +1957,29 @@ mod tests {
         assert_eq!(count(&mut effects, 0.01, Shape::Fireball), 1, "one hit, however many frames show it");
         assert_eq!(count(&mut effects, 5.0, Shape::Fireball), 0, "and it burns out");
         assert!(effects.is_empty());
+    }
+
+    /// A gun's shell that strikes an enemy unit throws sparks off it; one that lands clear of
+    /// any unit, or by a friendly one, throws none.
+    #[test]
+    fn a_shell_striking_armor_throws_sparks() {
+        let sparks = |team: Option<Team>| {
+            let mut before = snapshot(1);
+            before.projectiles = vec![shell(5, ProjectileKind::Shell)];
+            let mut after = snapshot(2);
+            after.landed = vec![ProjectileView { x: 4096 * 102, ..shell(5, ProjectileKind::Shell) }];
+            if let Some(team) = team {
+                after.units = vec![UnitView { team, x: 4096 * 103, y: 0, z: 4096 * 4, ..unit(9) }];
+            }
+            let mut effects = Effects::new();
+            effects.note_events(&before, &after, 0.0, &|_, _| 0.0, None, &[]);
+            // It bursts when the snapshot it landed in is due.
+            let due = 2.0 / crate::sim::blueprints::TICKS_PER_SECOND as f64;
+            count(&mut effects, due + 0.05, Shape::MuzzleFlash)
+        };
+        assert!(sparks(Some(Team::Red)) > 0, "sparks off an enemy's armor");
+        assert_eq!(sparks(None), 0, "none off bare ground");
+        assert_eq!(sparks(Some(Team::Blue)), 0, "nor by a friendly unit");
     }
 
     #[test]
