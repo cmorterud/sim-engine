@@ -72,6 +72,106 @@ pub fn plan_formation(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp) -> F
     Formation { slots, approach_radius: Fp::from_bits(reach as i32), center, forward }
 }
 
+/// A spread attack's plan (`plan_spread`): where each unit swings out to on the way in, and where
+/// it strikes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spread {
+    /// The lanes, from the left of the direction of travel to the right: each lane's units, as
+    /// indices into the units given, and the point the lane swings out to.
+    pub lanes: Vec<(Vec<usize>, Vec2Fp)>,
+    /// Each unit's own point on its lane's way in, in the order the units were given.
+    pub approach: Vec<Vec2Fp>,
+    /// Each unit's point over the target, in the order the units were given: spread across it
+    /// on the side the unit comes in from, so that the group strikes across a front rather than
+    /// one spot.
+    pub strike: Vec<Vec2Fp>,
+}
+
+/// The most lanes a spread attack fans into. Each lane has its own route, so this bounds the
+/// cost of the order.
+pub const SPREAD_LANES: usize = 12;
+
+/// Plans a spread attack on `goal`: rather than all making for one point and arriving as the
+/// block they set out in, the units fan out into lanes on the way in and come at the target from
+/// across an arc, each lane from its own side. Each unit takes the lane on its own side, in the
+/// order they stand across the way, so that no unit's way crosses another's on the way out, and
+/// within a lane the units are spread across it and staggered in depth, by a fixed hash of
+/// their ids, so that they arrive in ragged waves rather than rows. `aloft` is for a group
+/// that is all aircraft, which fans out wider. Integer math only, and the
+/// result does not depend on the order the units were given in.
+pub fn plan_spread(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp, aloft: bool) -> Spread {
+    let count = units.len();
+    let center = crate::math::fp::mean_about(units.iter().map(|&(_, position)| position), goal);
+    let travel = (goal - center).normalized();
+    let forward = if travel == Vec2Fp::ZERO { Vec2Fp::new(Fp::ZERO, Fp::ONE) } else { travel };
+    let (fx, fy) = (i64::from(forward.x.to_bits()), i64::from(forward.y.to_bits()));
+    let (rx, ry) = (fy, -fx);
+    let one = 1_i64 << FP_FRAC_BITS;
+    let along = |position: Vec2Fp, ax: i64, ay: i64| (i64::from((position.x - center.x).to_bits()) * ax + i64::from((position.y - center.y).to_bits()) * ay) / one;
+    let distance = i64::from(crate::math::fp::sqrt_wide(goal.distance_squared(&center)).to_bits());
+    let spacing_raw = i64::from(spacing.to_bits()).max(1);
+    // How far out from the target the lanes swing to: half the way there, but never so close
+    // that they have no room to fan, nor so far that a short hop goes backwards.
+    let reach = (distance / 2).max(spacing_raw * 6);
+    // How wide the fan is at that distance. Aircraft, which may overlap in flight and need no
+    // ground to stand on, take a spacing each, up to an arc about as wide as it is far out,
+    // about 50 degrees either side. A group on the ground fans out about three times as wide
+    // as its arrival grid would be, up to half that arc, so that it widens into a front
+    // without being thrown out over ground it cannot cross.
+    let width = if aloft { spacing_raw * count as i64 } else { spacing_raw * (count as u64).isqrt().max(1) as i64 * 3 }.min(if aloft { reach * 2 } else { reach }).max(spacing_raw);
+    let lanes = count.clamp(1, SPREAD_LANES);
+    // Left to right across the way, ties by id.
+    let mut order: Vec<usize> = (0..count).collect();
+    order.sort_unstable_by_key(|&index| (along(units[index].1, rx, ry), units[index].0));
+    let point = |dx: i64, dy: i64| Vec2Fp::new(Fp::from_bits(goal.x.to_bits().saturating_add(dx as i32)), Fp::from_bits(goal.y.to_bits().saturating_add(dy as i32)));
+    // The point on the arc `side` across from the middle, in raw units, `out` from the goal:
+    // straight back along the way in for the middle, and turned toward the side for the rest,
+    // so that the outer lanes come in from wider angles.
+    let on_arc = |side: i64, out: i64| {
+        let (bx, by) = (-fx * reach / one + rx * side / one, -fy * reach / one + ry * side / one);
+        let length = ((bx * bx + by * by) as u64).isqrt().max(1) as i64;
+        point(bx * out / length, by * out / length)
+    };
+    let mut approach = vec![goal; count];
+    let mut strike = vec![goal; count];
+    let mut planned = Vec::with_capacity(lanes);
+    let mut start = 0;
+    for lane in 0..lanes {
+        // As even as can be, the extra units in the middle lanes.
+        let size = count / lanes + usize::from(lane < count % lanes);
+        let members: Vec<usize> = order[start..start + size].to_vec();
+        start += size;
+        let lane_side = if lanes == 1 { 0 } else { (2 * lane as i64 - (lanes as i64 - 1)) * width / (2 * (lanes as i64 - 1)) };
+        planned.push((members.clone(), on_arc(lane_side, reach)));
+        let lane_width = width / lanes as i64;
+        for (slot, &index) in members.iter().enumerate() {
+            let hash = spread_hash(units[index].0);
+            // Across the lane, evenly, then nudged up to a third of a gap either way. Aircraft,
+            // which may cross in flight, are nudged as far as a file of the block they set out
+            // in is from the next once fanned out, so that the files break up into a cloud
+            // rather than carrying on as lines.
+            let gap = lane_width / members.len().max(1) as i64;
+            let nudge = if aloft { width / (count as u64).isqrt().max(1) as i64 * 3 / 5 } else { gap / 3 };
+            let across = lane_side - lane_width / 2 + gap * slot as i64 + gap / 2 + ((hash & 0xFFFF) as i64 - 0x8000) * nudge / 0x8000;
+            // Staggered in depth: up to four spacings further out, or ten for aircraft, so that
+            // they come in as ragged waves rather than one line.
+            let depth = ((hash >> 16) & 0xFF) as i64 * spacing_raw * if aloft { 10 } else { 4 } / 256;
+            approach[index] = on_arc(across, reach + depth);
+            // Over the target, the fan closes to a quarter of its width, still on its side.
+            strike[index] = point(rx * across / 4 / one, ry * across / 4 / one);
+        }
+    }
+    Spread { lanes: planned, approach, strike }
+}
+
+/// A fixed hash of an id, the same on every machine.
+fn spread_hash(id: SimId) -> u64 {
+    let mut value = u64::from(id.0).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^ (value >> 31)
+}
+
 /// How far a member may be from its spot before the formation waits for it, in spacings.
 const LAG_SPACINGS: i64 = 4;
 /// Further than this from its spot, a member follows the route on its own to catch up.
@@ -167,6 +267,58 @@ mod tests {
 
     fn line_of_units(count: u32) -> Vec<(SimId, Vec2Fp)> {
         (0..count).map(|id| (SimId(id), point(id as i32 * 10, 0))).collect()
+    }
+
+    /// A block of `columns` across (along y) and as many rows as it takes back along x, as a
+    /// group moving east would stand.
+    fn block(count: u32, columns: u32) -> Vec<(SimId, Vec2Fp)> {
+        (0..count).map(|id| (SimId(id), point(1000 - (id / columns) as i32 * 40, 5000 + (id % columns) as i32 * 40))).collect()
+    }
+
+    #[test]
+    fn a_spread_attack_puts_every_unit_in_one_lane_and_does_not_depend_on_their_order() {
+        let units = block(420, 30);
+        let goal = point(5000, 5000);
+        let spread = plan_spread(&units, goal, fp_int(40), true);
+        assert_eq!(spread.lanes.len(), SPREAD_LANES);
+        let mut seen: Vec<usize> = spread.lanes.iter().flat_map(|(members, _)| members.clone()).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..units.len()).collect::<Vec<_>>());
+        let mut reversed = units.clone();
+        reversed.reverse();
+        let again = plan_spread(&reversed, goal, fp_int(40), true);
+        for (index, &(id, _)) in units.iter().enumerate() {
+            let other = reversed.iter().position(|&(other, _)| other == id).expect("same units");
+            assert_eq!(spread.approach[index], again.approach[other]);
+            assert_eq!(spread.strike[index], again.strike[other]);
+        }
+    }
+
+    #[test]
+    fn a_spread_attack_fans_out_wide_and_breaks_up_the_block_it_set_out_in() {
+        let units = block(420, 30);
+        let goal = point(5000, 5000);
+        let spread = plan_spread(&units, goal, fp_int(40), true);
+        let ys: Vec<i32> = spread.approach.iter().map(|point| point.y.to_num::<i32>()).collect();
+        let span = ys.iter().max().unwrap() - ys.iter().min().unwrap();
+        assert!(span > 2500, "aircraft fan across an arc about as wide as it is far out: {span}");
+        // The units of one file of the block (one column) end up spread across far more than
+        // the block's own gap between files, and at different depths.
+        let file: Vec<Vec2Fp> = (0..14).map(|row| spread.approach[row * 30 + 7]).collect();
+        let (low, high) = file.iter().fold((i32::MAX, i32::MIN), |(low, high), point| (low.min(point.y.to_num()), high.max(point.y.to_num())));
+        assert!(high - low > 120, "a file breaks up: {low}..{high}");
+        let xs: Vec<i32> = file.iter().map(|point| point.x.to_num()).collect();
+        assert!(xs.iter().max().unwrap() - xs.iter().min().unwrap() > 100, "and comes in ragged: {xs:?}");
+        // On the ground, the same group spreads less wide, about three of its grids across.
+        let ground = plan_spread(&units, goal, fp_int(40), false);
+        let ground_span = ground.approach.iter().map(|point| point.y.to_num::<i32>()).max().unwrap() - ground.approach.iter().map(|point| point.y.to_num::<i32>()).min().unwrap();
+        assert!(ground_span < span && ground_span > 30 * 40, "{ground_span}");
+        // Every strike point is near the target, on the side the unit came from.
+        for (index, strike) in spread.strike.iter().enumerate() {
+            assert!(sqrt_wide(strike.distance_squared(&goal)) < fp_int(1000));
+            let came_from = spread.approach[index].y - goal.y;
+            assert!((strike.y - goal.y).signum() == came_from.signum() || (strike.y - goal.y).abs() < fp_int(200), "{index}: strikes at {} from {}", strike.y - goal.y, came_from);
+        }
     }
 
     #[test]

@@ -89,6 +89,8 @@ pub fn describe(command: &SimCommand, blueprints: &BlueprintDb) -> Option<(Marke
         SimCommand::QueueMove { units, attack: false, .. } => (MarkerKind::Move, format!("Queued move: {}", unit_count(units)), None),
         SimCommand::QueueMove { units, attack: true, .. } => (MarkerKind::AttackMove, format!("Queued attack-move: {}", unit_count(units)), None),
         SimCommand::QueueAttack { units, target } => (MarkerKind::Attack, format!("Queued attack: {}", unit_count(units)), Some(*target)),
+        SimCommand::SpreadAttack { units, queued: false, .. } => (MarkerKind::AttackMove, format!("Spread attack: {}", unit_count(units)), None),
+        SimCommand::SpreadAttack { units, queued: true, .. } => (MarkerKind::AttackMove, format!("Queued spread attack: {}", unit_count(units)), None),
         SimCommand::FormationMove { units, attack, queued, .. } => {
             let kind = if *attack { MarkerKind::AttackMove } else { MarkerKind::Move };
             let order = match (*queued, *attack) {

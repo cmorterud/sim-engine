@@ -173,6 +173,14 @@ impl Camera {
         self.orbit = Some((turned, (tilt + pitch).clamp(LOWEST_ORBIT_PITCH_DEGREES, FAR_PITCH_DEGREES)));
     }
 
+    /// Looks `yaw` degrees clockwise from north, seen from above, tilted down by `pitch` degrees,
+    /// or by the usual tilt for the altitude if not given, over the same point. For a camera
+    /// that follows a path (the set pieces, `crate::set_pieces`) rather than the player.
+    pub fn set_view(&mut self, yaw_degrees: f64, pitch: Option<f64>) {
+        let tilt = pitch.unwrap_or_else(|| self.zoom_pitch_degrees());
+        self.orbit = Some((yaw_degrees.to_radians().rem_euclid(std::f64::consts::TAU), tilt.clamp(LOWEST_ORBIT_PITCH_DEGREES, FAR_PITCH_DEGREES)));
+    }
+
     /// Back to the usual view, looking north and tilted by zoom, over the same point.
     pub fn end_orbit(&mut self) {
         self.orbit = None;
