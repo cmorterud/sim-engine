@@ -207,7 +207,7 @@ jobs:
   build:
     name: Build the release binary
     needs: plan
-    if: needs.plan.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.plan.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -252,7 +252,8 @@ jobs:
   soak:
     name: Soak (${{ matrix.name }})
     needs: [plan, build]
-    if: needs.plan.outputs.run == 'true'
+    # The shards play the build's binary, so they need it to have built.
+    if: ${{ !cancelled() && needs.plan.outputs.run == 'true' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -296,7 +297,7 @@ jobs:
           exit $status
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: soak-${{ strategy.job-index }}
           path: soak-*.txt
@@ -305,7 +306,7 @@ jobs:
   summary:
     name: Summary
     needs: soak
-    if: always() && needs.soak.result != 'skipped'
+    if: ${{ !cancelled() && needs.soak.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
