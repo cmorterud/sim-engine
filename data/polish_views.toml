@@ -14,6 +14,8 @@
 #   frames    how many pictures, one every `every` ticks: one is a still, more a strip for
 #             judging motion (optional; 1 and 1 otherwise)
 #   look_at   where the camera looks, and from how high: [x, y, altitude] in world units
+#   orbit     turns and tilts the camera round that point, as orbiting does: [degrees clockwise
+#             from north, degrees down from the horizontal] (optional; the usual view otherwise)
 #
 # Pictures are named by tick, `tick_00290.bmp`, in `<dir>/<name>/`.
 
@@ -138,3 +140,29 @@ name = "ground_close"
 map = "highland"
 tick = 10
 look_at = [1704, 6462, 80]
+
+[[view]]
+name = "horizon"
+map = "saddleback"
+tick = 10
+look_at = [4440, 2520, 300]
+orbit = [0, 20]
+
+[[view]]
+name = "horizon_sea"
+map = "scattered_isles"
+tick = 10
+look_at = [7330, 1420, 260]
+orbit = [0, 20]
+
+[[view]]
+name = "map_edge"
+map = "saddleback"
+tick = 10
+look_at = [300, 5000, 1500]
+
+[[view]]
+name = "whole_map"
+map = "saddleback"
+tick = 10
+look_at = [5120, 5120, 12500]

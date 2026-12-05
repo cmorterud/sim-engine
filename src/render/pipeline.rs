@@ -90,6 +90,8 @@ struct Globals {
     /// Bloom (bloom.rs): 1 while the scene is drawn untoned into bloom's bright target, then
     /// how much brighter glowing parts are drawn.
     post: [f32; 4],
+    /// From clip space back to camera-relative directions, for the sky.
+    inverse_view_proj: [[f32; 4]; 4],
 }
 
 /// How much the land and sea shaders draw. `Low` is for weak graphics, such as a laptop's
@@ -956,6 +958,7 @@ impl Renderer {
             water: [scene.time, self.grid_size as f32, strategic_share(camera.zoom_from_closest()), self.quality.shader_value()],
             lod: [screen_per_error as f32, coast_margin as f32, coast_step as f32, if self.coast_levels.is_some() { 1.0 } else { 0.0 }],
             post: if self.bloom_on { [1.0, bloom::EMISSIVE_GAIN, 0.0, 0.0] } else { [0.0, 1.0, 0.0, 0.0] },
+            inverse_view_proj: camera.view_projection().inverse().to_cols_array_2d(),
         };
         self.queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
         let placement = GridPlacement { first, step, size: self.grid_size, cell_units: self.cell_units, height_scale: f64::from(self.height_scale) };
@@ -1069,6 +1072,9 @@ impl Renderer {
                 pass.draw_indexed(run.clone(), 0, 0..1);
             }
         }
+        // The sky and the dark round the map, where the ground left the far plane showing.
+        pass.set_pipeline(&pipelines.sky);
+        pass.draw(0..3, 0..1);
         stamp(&mut pass, 1);
 
         pass.set_vertex_buffer(0, self.mesh_vertices.slice(..));
@@ -1302,6 +1308,8 @@ struct ScenePipelines {
     dome: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     smoke: wgpu::RenderPipeline,
+    /// The sky, and the dark round the map, wherever nothing else was drawn.
+    sky: wgpu::RenderPipeline,
 }
 
 impl ScenePipelines {
@@ -1615,6 +1623,28 @@ impl ScenePipelines {
             multiview: None,
         });
 
+        // Only where the depth is still as cleared, at the far plane: nothing else drawn there.
+        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sky"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: "vs_sky",
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: "fs_sky",
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth(false, wgpu::CompareFunction::Equal),
+            multisample,
+            multiview: None,
+        });
+
         Self {
             unit: unit_pipeline,
             shadow: shadow_pipeline,
@@ -1626,6 +1656,7 @@ impl ScenePipelines {
             dome: dome_pipeline,
             water: water_pipeline,
             smoke: smoke_pipeline,
+            sky: sky_pipeline,
         }
     }
 }

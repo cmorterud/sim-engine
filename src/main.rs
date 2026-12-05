@@ -1415,6 +1415,10 @@ struct PolishView {
     #[serde(default = "one")]
     every: u32,
     look_at: [f64; 3],
+    /// Turns and tilts the camera round the point it looks at, as orbiting does: degrees
+    /// clockwise from looking north, and degrees down from the horizontal (optional; the usual
+    /// view otherwise).
+    orbit: Option<[f64; 2]>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1499,6 +1503,9 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
         }
         let mut camera = Camera::new(map.map_units, [f64::from(size.width.max(1)), f64::from(size.height.max(1))]);
         camera.look_at(view.look_at[0], view.look_at[1], view.look_at[2]);
+        if let Some([yaw, pitch]) = view.orbit {
+            camera.orbit(yaw.to_radians(), pitch - camera.pitch_degrees());
+        }
         // The camera eases onto the ground's height under it.
         for _ in 0..100 {
             camera.update(0.1, &map.heights);
