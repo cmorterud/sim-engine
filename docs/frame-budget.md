@@ -39,7 +39,9 @@ their own pieces (one builder call each) so that they are found as fine parts.
 
 The polish views (`data/polish_views.toml`) are the same moments of the same fights, bases, and
 scenery every run. With `--landscape-frames <n>`, each view is also drawn n more times and the
-graphics card's time per pass is printed:
+time per frame is printed: the whole frame from start to finish, waited for (wall-clock), on
+every adapter, and the graphics card's time per pass where the adapter can write timestamps
+inside a pass. Apple GPUs (Metal on Apple Silicon) cannot, so a Mac prints the whole frame only:
 
     xvfb-run -a cargo run --release -- --polish out --landscape-frames 20
 
