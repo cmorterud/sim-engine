@@ -23,6 +23,8 @@ struct Globals {
     // Bloom (bloom.rs): 1 while the scene is drawn untoned into bloom's bright target, which
     // tones it after its glow is added, then how much brighter glowing parts are drawn.
     post: vec4<f32>,
+    // From clip space back to camera-relative directions, for the sky.
+    inverse_view_proj: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -121,6 +123,39 @@ fn hazed(color: vec3<f32>, relative: vec3<f32>) -> vec3<f32> {
     let down = -relative.z / max(distance, 0.001);
     let amount = (1.0 - exp(-max(distance - HAZE_START, 0.0) / HAZE_DISTANCE)) * (1.0 - smoothstep(0.2, 0.55, down)) * HAZE_MOST * climate.haze.w;
     return mix(color, climate.haze.rgb, clamp(amount, 0.0, 0.8));
+}
+
+// What is seen looking along `direction` where nothing of the map is: the sky above the
+// horizon, from the haze's color at the horizon up to the climate's sky overhead, and below it
+// the dark round the map, which brightens to the haze towards the horizon, so that the map's far
+// edge in a low view meets the sky in haze rather than at a dark line.
+const BEYOND_DARK: f32 = 0.025;
+fn beyond_the_map(direction: vec3<f32>) -> vec3<f32> {
+    let rise = direction.z;
+    if (rise >= 0.0) {
+        return mix(climate.haze.rgb, climate.sky_zenith.rgb, sqrt(smoothstep(0.0, 0.3, rise)) * 0.8);
+    }
+    return mix(climate.haze.rgb, climate.haze.rgb * BEYOND_DARK, smoothstep(0.0, 0.3, -rise));
+}
+
+// How far in from the map's edge the ground fades into the dark round it, as a share of the
+// map's side, and at least and at most in world units.
+const EDGE_FADE_SHARE: f32 = 0.025;
+const EDGE_FADE_LEAST: f32 = 150.0;
+const EDGE_FADE_MOST: f32 = 800.0;
+
+// A color on the map at camera-relative `relative` and map point `world`, as it is seen: through
+// the haze, and fading into what is beyond the map near its edge, so that the map ends softly.
+fn as_seen(color: vec3<f32>, relative: vec3<f32>, world: vec2<f32>) -> vec3<f32> {
+    let side = f32(globals.terrain_grid.w - 1) * globals.terrain_origin.w;
+    let fade = clamp(side * EDGE_FADE_SHARE, EDGE_FADE_LEAST, EDGE_FADE_MOST);
+    let inside = min(min(world.x, world.y), side - max(world.x, world.y));
+    let edge = 1.0 - smoothstep(0.0, fade, inside);
+    let seen = hazed(color, relative);
+    if (edge <= 0.0) {
+        return seen;
+    }
+    return mix(seen, beyond_the_map(normalize(relative)), edge * edge);
 }
 
 // A gentle film curve: colors up to the knee stay as they are, and brighter ones roll off
@@ -1337,7 +1372,7 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     let deep = water_transmittance(-above_water);
     if (max(deep.r, max(deep.g, deep.b)) < DEEP_SEABED) {
         let sea_floor = climate.dirt_damp.rgb * climate.sky.rgb * GROUND_AMBIENT * deep / max(dot(deep, vec3<f32>(1.0 / 3.0)), 0.05);
-        return vec4<f32>(tone(hazed(strategic_sight(sea_floor * sight, fog, input.fog_coordinates), input.relative)), 1.0);
+        return vec4<f32>(tone(as_seen(strategic_sight(sea_floor * sight, fog, input.fog_coordinates), input.relative, input.world)), 1.0);
     }
     // Favor broad relief and color patches as the close detail fades. Ease out again
     // in the strategic view, and keep the treatment inland so the surf stays distinct.
@@ -1489,7 +1524,7 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
             color = color * mix(1.0, 0.62, wet);
         }
     }
-    return vec4<f32>(tone(hazed(strategic_sight(color * sight, fog, input.fog_coordinates), input.relative)), 1.0);
+    return vec4<f32>(tone(as_seen(strategic_sight(color * sight, fog, input.fog_coordinates), input.relative, input.world)), 1.0);
 }
 
 // How far, in world units, a point on the map is from the water's edge: positive out to sea,
@@ -1683,7 +1718,32 @@ fn fs_water(input: WaterOutput) -> @location(0) vec4<f32> {
     // Sight and the film curve work on the color as it looks, before it is multiplied again.
     let sight = 0.18 + 0.82 * fog;
     let shown = color / max(alpha, 0.001) * sight;
-    return vec4<f32>(tone(hazed(strategic_sight(shown, fog, input.fog_coordinates), input.relative)) * alpha, alpha);
+    return vec4<f32>(tone(as_seen(strategic_sight(shown, fog, input.fog_coordinates), input.relative, at)) * alpha, alpha);
+}
+
+// ---- Sky ----
+
+// One triangle over the whole screen, at the far plane (0, as depth is reversed), drawn only
+// where nothing else has been: the sky, and the dark round the map.
+struct SkyOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) direction: vec3<f32>,
+};
+
+@vertex
+fn vs_sky(@builtin(vertex_index) index: u32) -> SkyOutput {
+    let corner = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    var out: SkyOutput;
+    out.clip = vec4<f32>(corner, 0.0, 1.0);
+    // A point on the near plane under this corner, relative to the camera at the origin.
+    let near = globals.inverse_view_proj * vec4<f32>(corner, 1.0, 1.0);
+    out.direction = near.xyz / near.w;
+    return out;
+}
+
+@fragment
+fn fs_sky(input: SkyOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(tone(beyond_the_map(normalize(input.direction))), 1.0);
 }
 
 // ---- Selection box ----
