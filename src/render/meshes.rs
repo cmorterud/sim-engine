@@ -545,6 +545,21 @@ impl Shape {
     pub const fn walks(self) -> bool {
         matches!(self, Self::CommanderLegs | Self::BotLegs | Self::HeavyWalkerLegs | Self::FieldRigLegs)
     }
+
+    /// How long a walker's legs are, from hip to sole, as a share of its size: its stride is
+    /// as long as a planted foot sweeps under it (`stride_share`).
+    pub const fn leg_length(self) -> f32 {
+        match self {
+            Self::CommanderLegs | Self::FieldRigLegs => 0.38,
+            _ => 0.45,
+        }
+    }
+
+    /// A walker's stride, as a share of its size: two sweeps of a planted foot, from `SWING_ANGLE`
+    /// ahead of its hip to as far behind, which the shader's gait keeps it on the ground for.
+    pub fn stride_share(self) -> f32 {
+        4.0 * self.leg_length() * SWING_ANGLE.sin()
+    }
 }
 
 /// What a part of a shape is made of, which decides its color.
@@ -619,6 +634,12 @@ pub fn engineer_tool_tips(arms: usize, reach: f32) -> impl Iterator<Item = [f32;
 pub const COMMANDER_TOOL_TIP: [f32; 3] = [-0.37, 0.34, -0.02];
 /// Where a field rig's build beam leaves it: the tip of the tool arm on its left.
 pub const FIELD_RIG_TOOL_TIP: [f32; 3] = [-0.22, 0.38, 0.05];
+
+/// How far a leg swings either way of straight down, in radians: the shader's match.
+pub const SWING_ANGLE: f32 = 0.45;
+/// How high a foot lifts at the middle of its swing forward, as a share of its leg, and how
+/// much less of that its hip and thigh lift: the shader's match.
+pub const FOOT_LIFT: f32 = 0.22;
 
 pub mod motion {
     /// Turns about the vertical line through the pivot, once per phase.
@@ -4972,6 +4993,27 @@ pub(super) mod tests {
 
     /// A far model is there to save work, so each is a small fraction of its shape, and the
     /// shapes that fill armies and bases all have one.
+    #[test]
+    fn the_shader_walks_as_the_legs_are_built() {
+        let shader = include_str!("shaders.wgsl");
+        assert!(shader.contains(&format!("const SWING_ANGLE: f32 = {SWING_ANGLE};")));
+        assert!(shader.contains(&format!("const FOOT_LIFT: f32 = {FOOT_LIFT};")));
+        assert!(shader.contains(&format!("const TREAD_LINKS: f32 = {:.1};", crate::render::ride::LINKS)));
+        assert!(shader.contains(&format!("const TREAD: u32 = {}u;", motion::TREAD)));
+    }
+
+    #[test]
+    fn leg_lengths_match_the_legs() {
+        let set = MeshSet::build();
+        for shape in Shape::ALL.into_iter().filter(|shape| shape.walks()) {
+            let range = &set.ranges[shape as usize];
+            let legs: Vec<&MeshVertex> = set.indices[range.start as usize..range.end as usize].iter().map(|&index| &set.vertices[index as usize]).filter(|vertex| vertex.material & motion::SWING != 0).collect();
+            let hip = legs.iter().map(|vertex| vertex.pivot[2]).fold(f32::MIN, f32::max);
+            let sole = legs.iter().map(|vertex| vertex.position[2]).fold(f32::MAX, f32::min);
+            assert!((hip - sole - shape.leg_length()).abs() < 0.02, "{shape:?}: legs {} long, said {}", hip - sole, shape.leg_length());
+        }
+    }
+
     #[test]
     fn mid_models_drop_only_small_plain_parts() {
         let set = MeshSet::build();

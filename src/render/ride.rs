@@ -50,6 +50,11 @@ const BOW_LIFT: f64 = 0.0012;
 const MOST_BOW_LIFT: f64 = 0.04;
 const SHIP_HEEL: f64 = 0.0012;
 const SHIP_KICK: f32 = 0.5;
+/// How much harder a hovercraft leans into its turns than a vehicle leans out of them.
+const HOVER_LEAN: f32 = 1.5;
+/// How far a hovercraft bobs on its cushion, in world units either way, and how often, a second.
+pub const HOVER_BOB: f64 = 0.5;
+pub const HOVER_BOB_HZ: f64 = 0.8;
 /// How far a submarine tips its nose to dive or surface, at most, in radians.
 const MOST_DIVE: f64 = 0.3;
 
@@ -143,6 +148,8 @@ pub struct Footing {
     /// Whether it floats, rolling on the swell (`ground` is then the water's height there),
     /// rather than riding the ground on tracks or wheels.
     pub afloat: bool,
+    /// Whether it rides a cushion of air, leaning into its turns rather than out of them.
+    pub hovers: bool,
 }
 
 /// Where to sample the ground for a vehicle: ahead, behind, right, and left of its middle.
@@ -207,6 +214,7 @@ impl Ride {
             } as f32;
             let heel = if footing.afloat { SHIP_HEEL } else { LEAN };
             let lean = (-self.speed * self.turning * heel).clamp(-MOST_SWAY, MOST_SWAY) as f32;
+            let lean = if footing.hovers { -lean * HOVER_LEAN } else { lean };
             let kick = if footing.afloat { KICK * SHIP_KICK } else { KICK };
             if let Some((at, aim, weight)) = footing.shot.filter(|(at, _, _)| *at > self.shot) {
                 self.shot = at;
@@ -364,7 +372,7 @@ mod tests {
     use super::*;
 
     fn flat(at: [f64; 3], heading: [f32; 2]) -> Footing {
-        Footing { at, heading, length: 20.0, ground: Some([0.0; 4]), bottom: 0.0, shot: None, afloat: false }
+        Footing { at, heading, length: 20.0, ground: Some([0.0; 4]), bottom: 0.0, shot: None, afloat: false, hovers: false }
     }
 
     #[test]
@@ -518,7 +526,7 @@ mod tests {
                 let at = [500.0, 500.0, 0.0];
                 let heading = [1.0_f32, 0.0];
                 let points = ground_points(at, heading, length);
-                Footing { at, heading, length, ground: Some(points.map(|point| swell_height(point, time))), bottom: -10.0, shot: None, afloat: true }
+                Footing { at, heading, length, ground: Some(points.map(|point| swell_height(point, time))), bottom: -10.0, shot: None, afloat: true, hovers: false }
             };
             let mut ride = Ride::new(&footing(0.0), 0.0);
             (1..1200).map(|frame| f64::from(frame) / 60.0).map(|time| ride.update(&footing(time), time).roll.abs()).fold(0.0_f32, f32::max)

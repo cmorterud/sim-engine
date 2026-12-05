@@ -13,9 +13,12 @@ use crate::sim::world::{ProjectileKind, ProjectileView, ShieldView, UnitView, Wo
 
 /// How long a gun's kick and flash last after it fires, in seconds.
 const RECOIL_SECONDS: f64 = 0.3;
-/// A stride's length, as a share of the unit's size, and how quickly legs settle when it stops.
-const STRIDE_SHARE: f64 = 1.6;
-const SETTLE_SHARE: f64 = 0.04;
+/// The most strides a walker takes a second: a fast one lengthens its stride instead.
+const MOST_STRIDES_A_SECOND: f64 = 2.5;
+/// How long a walker takes to fall into its stride or out of it, in seconds.
+const PACE_SECONDS: f64 = 0.3;
+/// How far a walker's body sways towards the leg it stands on, in radians, at full pace.
+const WALK_SWAY: f32 = 0.035;
 /// How quickly working lights pulse, in pulses a second, and how far they dip.
 const WORK_PULSES: f64 = 0.8;
 const WORK_DIP: f64 = 0.25;
@@ -207,11 +210,17 @@ impl InstanceBatches {
 /// Which way units are facing. Kept between frames, so that a unit that stops keeps its facing.
 pub type Headings = BTreeMap<SimId, [f32; 2]>;
 
-/// A walker's stride: where it was last frame, and how far it has walked.
+/// A walker's stride: where it was last frame, how far through its stride it is, and how much
+/// it is walking, from 0 standing to 1 in full stride, as of `time`.
 #[derive(Copy, Clone, Debug)]
 struct Stride {
     last: [f64; 2],
-    walked: f64,
+    /// How far through its stride it is, from 0 to 1.
+    phase: f64,
+    /// How fast it is walking, smoothed, in world units a second.
+    speed: f64,
+    pace: f64,
+    time: f64,
 }
 
 /// A unit's latest shot: the newest shell it fired, and when it was seen.
@@ -712,21 +721,45 @@ impl Motion {
         self.shots.get(&id).map_or(0.0, |shot| (1.0 - (self.time - shot.at) / RECOIL_SECONDS).clamp(0.0, 1.0) as f32)
     }
 
-    /// How far through a stride a walker is, from how far it has walked. Legs settle straight
-    /// once it stops.
-    fn stride(&mut self, id: SimId, at: [f64; 3], size: f32) -> f32 {
-        let length = f64::from(size) * STRIDE_SHARE;
-        let stride = self.strides.entry(id).or_insert(Stride { last: [at[0], at[1]], walked: 0.0 });
+    /// How far through a stride a walker is, from how far it has walked, and how much it is
+    /// walking, from 0 standing to 1 in full stride: its legs swing by that, and so come back
+    /// straight once it stops.
+    fn stride(&mut self, id: SimId, at: [f64; 3], size: f32, legs: Shape) -> (f32, f32) {
+        let reach = f64::from(size * legs.stride_share());
+        let time = self.time;
+        let stride = self.strides.entry(id).or_insert(Stride { last: [at[0], at[1]], phase: 0.0, speed: 0.0, pace: 0.0, time });
         let moved = (at[0] - stride.last[0]).hypot(at[1] - stride.last[1]);
         stride.last = [at[0], at[1]];
-        if moved > length * 0.002 && moved < length * 4.0 {
-            stride.walked += moved;
-        } else {
-            let half = length * 0.5;
-            let rest = (stride.walked / half).round() * half;
-            stride.walked += (rest - stride.walked).clamp(-length * SETTLE_SHARE, length * SETTLE_SHARE);
+        let seconds = (time - stride.time).clamp(0.0, 0.1);
+        stride.time = time;
+        let walking = moved > reach * 0.002 && moved < reach * 4.0;
+        let share = (seconds / PACE_SECONDS).min(1.0);
+        stride.pace += (f64::from(u8::from(walking)) - stride.pace) * share;
+        if seconds > 0.0 {
+            stride.speed += (if walking { moved / seconds } else { 0.0 } - stride.speed) * share;
         }
-        (stride.walked / length).rem_euclid(1.0) as f32
+        if walking {
+            // A stride as long as a planted foot sweeps, unless that would step faster than
+            // legs can: then longer, and the feet slide a little.
+            let length = reach.max(stride.speed / MOST_STRIDES_A_SECOND);
+            stride.phase = (stride.phase + moved / length).rem_euclid(1.0);
+        }
+        (stride.phase as f32, stride.pace as f32)
+    }
+
+    /// How a walker's body moves with its stride, at `phase` through it, at `pace`: down as the
+    /// leg it stands on leans, so that the foot stays on the ground, and swayed over that leg.
+    fn gait(legs: Shape, phase: f32, pace: f32, center: [f64; 3], heading: [f32; 2], size: f32) -> Tilt {
+        let planted = |through: f32| through < 0.5;
+        let left = phase.rem_euclid(1.0);
+        let through = if planted(left) { left } else { (left + 0.5).rem_euclid(1.0) };
+        let lean = super::meshes::SWING_ANGLE * (1.0 - 4.0 * through) * pace;
+        let drop = legs.leg_length() * (1.0 - lean.cos()) * size;
+        let sway = WALK_SWAY * pace * (left * std::f32::consts::TAU).sin();
+        let [x, y] = heading;
+        let mut tilt = Tilt::about([center[0], center[1], center[2] - f64::from(size) * 0.5], [x, y, 0.0], -sway);
+        tilt.lift = -f64::from(drop);
+        tilt
     }
 
     /// How a vehicle's hull sits this frame, at `center` facing `heading`, `length` long: the
@@ -739,15 +772,18 @@ impl Motion {
             let aim = unit_vector(unit.aim).unwrap_or(heading);
             (shot.at, aim, look.shot_scale)
         });
-        // A ship rides the swell, as the water draws it, while it is at the surface.
-        let afloat = matches!(look.moves, Moves::Sails | Moves::Dives);
+        // A ship rides the swell, as the water draws it, while it is at the surface, and so
+        // does a hovercraft over the water.
+        let hovers = look.moves == Moves::Hovers;
+        let over_water = self.water.is_some_and(|water| center[2] - f64::from(length) * 0.5 <= water + 2.0);
+        let afloat = matches!(look.moves, Moves::Sails | Moves::Dives) || hovers && over_water;
         let ground = if afloat {
             let wave_time = self.wave_time;
             self.water.filter(|&water| center[2] + f64::from(length) * 0.15 >= water).map(|water| ride::ground_points(center, heading, length).map(|point| water + ride::swell_height(point, wave_time)))
         } else {
             ground
         };
-        let footing = Footing { at: center, heading, length, ground, bottom, shot, afloat };
+        let footing = Footing { at: center, heading, length, ground, bottom, shot, afloat, hovers };
         let time = self.time;
         let seat = self.rides.entry(unit.id).or_insert_with(|| Ride::new(&footing, time)).update(&footing, time);
         let pivot = if afloat { center } else { [center[0], center[1], bottom] };
@@ -757,6 +793,10 @@ impl Motion {
             // Up and down with the water about the level it floats at.
             let level = self.water.unwrap_or(0.0);
             tilt.lift = (f64::from(seat.heave) - level).clamp(-2.0, 2.0);
+        }
+        if hovers {
+            // And bobbing on its cushion, each a little apart from the next.
+            tilt.lift += ride::HOVER_BOB * (std::f64::consts::TAU * (self.time * ride::HOVER_BOB_HZ + f64::from(unit.id.0) * 0.37)).sin();
         }
         (tilt, seat.treads)
     }
@@ -1973,10 +2013,13 @@ pub fn build_unit_instances(
                     .unwrap_or(size);
                 // A vehicle's hull lies along the ground under it and rocks on its tracks or
                 // wheels, and everything on it with it.
+                // A walker's legs swing through their stride as it goes.
+                let striding = look.and_then(|look| look.base).filter(|base| base.walks()).map(|legs| (legs, motion.stride(unit.id, center, drawn, legs)));
                 // An aircraft banks into its turns and pitches to climb and dive.
                 let riding = look.and_then(|look| match look.moves {
-                    Moves::Drives | Moves::Sails | Moves::Dives => Some(motion.ride(unit, look, center, body, drawn)),
+                    Moves::Drives | Moves::Sails | Moves::Dives | Moves::Hovers => Some(motion.ride(unit, look, center, body, drawn)),
                     Moves::Flies | Moves::Hangs => Some((motion.flight(unit, look, center, body), [0.0; 2])),
+                    _ if striding.is_some() => striding.map(|(legs, (phase, pace))| (Motion::gait(legs, phase, pace, center, body, drawn), [0.0; 2])),
                     _ => None,
                 });
                 let tilted = |mut part: UnitInstanceRaw| {
@@ -2018,11 +2061,7 @@ pub fn build_unit_instances(
                     out.push(Shape::Cube, top);
                 } else {
                     if let Some(base) = look.and_then(|look| look.base) {
-                        let stride = if base.walks() {
-                            byte(motion.stride(unit.id, center, drawn))
-                        } else {
-                            0
-                        };
+                        let stride = striding.map_or(0, |(_, (phase, _))| byte(phase));
                         let mut part = tilted(animated(
                             painted(
                                 center,
@@ -2036,9 +2075,12 @@ pub fn build_unit_instances(
                             ),
                             stride,
                         ));
-                        // Its tracks crawl as it drives.
+                        // Its tracks crawl as it drives, and its legs swing by how much it walks.
                         if let (Some((_, treads)), Some(Moves::Drives)) = (riding, look.map(|look| look.moves)) {
                             part.model_matrix[2][3] = ride::pack_treads(treads);
+                        }
+                        if let Some((_, (_, pace))) = striding {
+                            part.glow[3] = byte(pace);
                         }
                         out.push(base, part);
                     }
@@ -3047,20 +3089,26 @@ mod tests {
         let db = BlueprintDb::standard();
         let looks = unit_looks(&db);
         let mut motion = Motion::new();
-        let phase = |motion: &mut Motion, x: i32| {
+        let legs = |motion: &mut Motion, x: i32| {
+            motion.time += 1.0 / 60.0;
             let mut bot = unit(1, x);
             bot.blueprint = db.id("t1_light_walker").0;
             let mut out = InstanceBatches::default();
             build_unit_instances(&[bot], &[bot], 1.0, [0.0; 3], &[], &looks, &[], &Palette::default(), motion, &mut out);
-            out.shape(Shape::BotLegs)[0].hull[3]
+            let part = out.shape(Shape::BotLegs)[0];
+            (part.hull[3], part.glow[3])
         };
-        assert_eq!(phase(&mut motion, 0), 0);
+        assert_eq!(legs(&mut motion, 0), (0, 0));
         // A quarter of a stride, for a unit 2 across.
-        let quarter = (2.0 * STRIDE_SHARE * 0.25 * 4096.0) as i32;
-        let walking = phase(&mut motion, quarter);
+        let quarter = (2.0 * f64::from(Shape::BotLegs.stride_share()) * 0.25 * 4096.0) as i32;
+        let (walking, _) = legs(&mut motion, quarter);
         assert!((60..=70).contains(&walking), "a quarter of the way through a stride: {walking}");
-        let settled = (0..100).map(|_| phase(&mut motion, quarter)).last().expect("ran");
-        assert!(settled == 0 || settled == 128 || settled == 127, "legs straight again: {settled}");
+        // Walking on, it falls into its full stride.
+        let paced = (1..60).map(|step| legs(&mut motion, quarter + step * 200).1).last().expect("ran");
+        assert!(paced > 240, "in full stride: {paced}");
+        // Stopped, its legs come back straight down, whatever the phase.
+        let (_, pace) = (0..100).map(|_| legs(&mut motion, quarter + 59 * 200)).last().expect("ran");
+        assert!(pace < 5, "legs straight again: {pace}");
     }
 
     /// Only a structure still being built stands in scaffolding, as tall as it will be.
