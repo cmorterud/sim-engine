@@ -12,6 +12,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run still going for the old one, whose result no one
+# needs. Runs on main, and runs started by hand, each get a group of their own and are never
+# cancelled: the website deploys from a finished run on main.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Pinned so that a new compiler release cannot break the build unexpectedly.
   RUST_VERSION: "1.99.1"
