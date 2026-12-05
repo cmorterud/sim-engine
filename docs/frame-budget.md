@@ -50,6 +50,28 @@ renderer (CI and cloud machines) the times are many times a real card's and are 
 comparing one build with another; the units pass in `army`, `army_wide`, and `fleet` is the one
 to watch for unit detail. A pull request that adds to the picture says what it costs there.
 
+### Where the time goes, on any card
+
+`--profile` breaks each view's frame down by the clock, which works on every adapter, Apple's
+included, and prints one table at the end to paste:
+
+    cargo run --release -- --polish out --profile
+    cargo run --release -- --polish out --polish-only fleet,forest,air --profile
+
+Each view is drawn 20 times (or `--landscape-frames n`) for each way of drawing it, every frame
+submitted and waited for, and the median kept. `empty` is clearing, submitting and waiting
+with nothing drawn. Then the scene's parts are added one at a time, in the order they are
+drawn, and each column is what that part adds: `terrain`, `shadows` (battle scars and every
+shadow), `near` (models at full detail), `distant` (middle and far models), `water`, `wakes`,
+`smoke`, `domes`. They add up to `frame`. The parts stay in the game's one render pass: one
+pass each would make a tiled card (Apple's) write the picture out and read it back every
+time. The `-x` columns turn one feature off at a time and give what the whole frame saves:
+`-scenery` (trees, rocks, boulders), `-lowq` (quality low: the cheaper foam, swell and ground
+patterns), `-bloom` (only with `--bloom on`). A part under about 0.5 ms, or a small negative
+one, is within the clock's noise.
+
+On the software renderer, 2026-12-05, `fleet` spends most of its frame on its shield domes.
+
 Times on the software renderer, 1440x900, 2026-12-05 (ms a frame):
 
 | View | Terrain | Units | Water | Whole frame |
