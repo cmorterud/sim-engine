@@ -140,6 +140,7 @@ impl WorldScene {
         wrecks::build_wreck_instances(&previous.wrecks, &current.wrecks, alpha, eye, effects, looks, map.water, map.flora, motion.time, out);
         if frame.ground_cover {
             super::cover::build_cover(eye, &self.ground, map.water, map.flora, &current.units, out);
+            super::life::build_gulls(eye, &self.ground, map.water, motion.time, out);
         }
         for shield in frame.shown.shields.iter().filter(|shield| shield.up) {
             out.push(Shape::Dome, instances::dome_instance(shield, eye));

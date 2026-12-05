@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::instances::{
-    merge_by_id, painted, InstanceBatches, Launch, Moves, ShotLook, ShotStyle, UnitLook, RAW_TO_WORLD,
+    merge_by_id, painted, InstanceBatches, Launch, Moves, ShotLook, ShotStyle, UnitLook, RAW_TO_WORLD, STRUCTURE_SHARE,
 };
 use super::meshes::Shape;
 use crate::sim::components::{SimId, WreckKind};
@@ -42,6 +42,13 @@ const SMOKE_DARK: [f32; 3] = [0.24, 0.23, 0.22];
 const SMOKE_PALE: [f32; 3] = [0.45, 0.44, 0.42];
 /// The thick black smoke of something burning.
 const SMOKE_BLACK: [f32; 3] = [0.1, 0.095, 0.09];
+/// Steam from cooling towers: white as it leaves, greying as it thins.
+const STEAM: [f32; 3] = [0.92, 0.93, 0.95];
+const STEAM_OLD: [f32; 3] = [0.7, 0.72, 0.75];
+/// How often, in seconds, a cooling tower sends up a puff of steam, and a factory's stack
+/// one of smoke while it builds (`Effects::vent_smoke`).
+const STEAM_EVERY: f64 = 0.6;
+const STACK_SMOKE_EVERY: f64 = 0.45;
 /// Units smoke below this share of their health and burn below this one.
 const SMOKES_BELOW: f64 = 0.6;
 const BURNS_BELOW: f64 = 0.3;
@@ -273,6 +280,8 @@ pub struct Effects {
     drifts: VecDeque<Drift>,
     /// Pieces thrown out of units as they blow up, tumbling, bouncing and coming to rest.
     debris: VecDeque<Debris>,
+    /// When stacks and cooling towers last sent up smoke or steam (`vent_smoke`).
+    vents_at: Option<f64>,
 }
 
 /// A piece thrown out of a unit as it blows up: flung from `at` at `velocity`, tumbling about
@@ -1217,6 +1226,58 @@ impl Effects {
         self.damage_puffs = next_clocks;
     }
 
+    /// Smoke from a factory's stacks while it builds, and steam from power plants' cooling
+    /// towers all the time (`Shape::vents`), so that a base looks at work. Each vent puffs on
+    /// its own beat, from a moment scattered by the structure and the vent, so that needs no
+    /// memory of each, and none from what is remembered out of sight or still going up.
+    fn vent_smoke(&mut self, current: &SimSnapshot, looks: &[UnitLook], time: f64) {
+        // Picked up afresh after a pause, or the first time, rather than making up for it.
+        let since = self.vents_at.filter(|last| *last <= time && time - last < 0.5).unwrap_or(time);
+        self.vents_at = Some(time);
+        if since >= time {
+            return;
+        }
+        for unit in &current.units {
+            if !unit.is_structure || unit.remembered || unit.built_permille < 1000 {
+                continue;
+            }
+            let Some(look) = looks.get(usize::from(unit.blueprint)) else { continue };
+            let vents = look.shape.vents();
+            if vents.is_empty() {
+                continue;
+            }
+            // Where `instances` draws the structure: a share of its footprint wide, standing on
+            // the ground under its middle, and facing north.
+            let footprint = f64::from(unit.radius) * RAW_TO_WORLD * 2.0;
+            let width = footprint * f64::from(STRUCTURE_SHARE);
+            let height = width * f64::from(look.height_share);
+            let center = [f64::from(unit.x) * RAW_TO_WORLD, f64::from(unit.y) * RAW_TO_WORLD, f64::from(unit.z) * RAW_TO_WORLD + (height - footprint) * 0.5];
+            for (index, vent) in vents.iter().enumerate() {
+                if !vent.steam && !unit.working {
+                    continue;
+                }
+                let every = if vent.steam { STEAM_EVERY } else { STACK_SMOKE_EVERY };
+                let seed = (u64::from(unit.id.0) << 8) ^ index as u64;
+                let offset = every * noise(seed ^ 0x7e);
+                let first = ((since + offset) / every).floor() as i64 + 1;
+                let last = ((time + offset) / every).floor() as i64;
+                let mouth = (f64::from(vent.radius) * width).max(0.6);
+                let top = [center[0] + f64::from(vent.at[0]) * width, center[1] + f64::from(vent.at[1]) * width, center[2] + f64::from(vent.at[2]) * height];
+                for beat in first..=last {
+                    let born = beat as f64 * every - offset;
+                    let wobble = noise(seed ^ (beat as u64).wrapping_mul(0x9e37));
+                    let size = (mouth * (1.6 + 0.5 * wobble)) as f32;
+                    let puff = if vent.steam {
+                        Puff { shape: Shape::Smoke, at: top, rise: mouth * 1.4 + 3.0, born, life: 2.2, size, growth: 1.8, height_share: 1.0, color: STEAM, fade_to: STEAM_OLD, dense: false }
+                    } else {
+                        Puff { shape: Shape::Smoke, at: top, rise: mouth * 2.0 + 4.0, born, life: 2.2, size: size * 1.3, growth: 2.2, height_share: 1.0, color: SMOKE_DARK, fade_to: SMOKE_PALE, dense: false }
+                    };
+                    self.add(puff);
+                }
+            }
+        }
+    }
+
     /// Lays smoke behind missiles and foam behind ships, as far as each has moved since the last
     /// frame. `water` is the height of the water, if the map has any.
     pub fn trail(&mut self, previous: &SimSnapshot, current: &SimSnapshot, alpha: f64, looks: &[UnitLook], water: Option<f64>, time: f64) {
@@ -1407,6 +1468,7 @@ impl Effects {
         self.trail_ends = next_ends;
         self.wreck_trails(previous, current, alpha, water, time);
         self.damage_smoke(previous, current, alpha, time);
+        self.vent_smoke(current, looks, time);
         self.lay_tracks(previous, current, alpha, looks, water, time);
         if let Some(water) = water {
             self.lay_wakes(previous, current, alpha, looks, water, time);
@@ -1741,6 +1803,29 @@ mod tests {
         let (rest, _) = piece.at_age(2.9);
         let (later, _) = piece.at_age(3.0);
         assert!((rest[2] - piece.floor).abs() < 1e-9 && rest == later, "and lies still at the end");
+    }
+
+    /// A power plant's cooling tower steams all the time; a factory's stacks smoke only while it
+    /// builds; nothing comes from one still going up.
+    #[test]
+    fn cooling_towers_steam_and_factory_stacks_smoke_while_building() {
+        use crate::sim::blueprints::BlueprintDb;
+        let db = BlueprintDb::standard();
+        let looks = crate::render::instances::unit_looks(&db);
+        let puffs = |key: &str, working: bool, built_permille: u16| {
+            let mut effects = Effects::new();
+            let mut state = snapshot(1);
+            state.units.push(UnitView { blueprint: db.id(key).0, is_structure: true, working, built_permille, ..unit(4) });
+            for step in 0..30 {
+                effects.vent_smoke(&state, &looks, f64::from(step) * 0.1);
+            }
+            count(&mut effects, 2.9, Shape::Smoke)
+        };
+        assert!(puffs("power_generator", false, 1000) > 0, "a generator steams");
+        assert_eq!(puffs("power_generator", false, 500), 0, "but not while it is built");
+        assert_eq!(puffs("land_factory_t1", false, 1000), 0, "an idle factory sends up nothing");
+        assert!(puffs("land_factory_t1", true, 1000) > 0, "a busy one smokes");
+        assert_eq!(puffs("air_factory", true, 1000), 0, "and a structure with no stacks never does");
     }
 
     #[test]
