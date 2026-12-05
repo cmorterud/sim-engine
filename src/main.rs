@@ -21,12 +21,11 @@ use sim_engine::math::fp::{Fp, Vec2Fp};
 use sim_engine::player_colors::{AllyColors, PlayerColors};
 use sim_engine::render::camera::{Camera, HeightField};
 use sim_engine::render::climate::Climate;
-use sim_engine::render::effects::Effects;
 use sim_engine::icons::ICON_ALTITUDE;
-use sim_engine::render::instances::{self, InstanceBatches, Motion};
+use sim_engine::render::instances::{self, InstanceBatches};
 use sim_engine::render::links;
-use sim_engine::render::meshes::Shape;
 use sim_engine::render::pipeline::{FrameScene, Quality, Renderer, UiFrame};
+use sim_engine::render::scene::{FrameInputs, MapFeatures, WorldScene};
 use sim_engine::sim::blueprints::{BlueprintDb, BlueprintId};
 use sim_engine::sim::commands::SimCommand;
 use sim_engine::sim::components::{SimId, Team};
@@ -58,8 +57,6 @@ const WARMUP_FRAMES: usize = 120;
 /// At 60 Hz, a frame interval this long means a vsync was missed. Intervals near
 /// the nominal 16.67 ms carry timestamp jitter, so they cannot be compared directly.
 const DROPPED_FRAME_MS: f64 = 25.0;
-/// Height of each wall segment. Deep enough to reach below the terrain's raised samples.
-const OBSTACLE_DRAW_HEIGHT: f64 = 18.0;
 const STARTING_ALTITUDE: f64 = 900.0;
 /// How close the camera can get in a skirmish. Stress test units are far smaller, and keep the camera's own limit.
 const SKIRMISH_MIN_ALTITUDE: f64 = 130.0;
@@ -193,8 +190,13 @@ Usage: sim-engine [options]
                        without it and with it (as name_bloom.bmp)
   --landscape <dir>    Save pictures of the map's land and sea, with no units or interface,
                        from fixed views picked from its heights, then exit
-  --landscape-frames <n>  With --landscape, also draw each view n more times and print how
-                       long the land and sea took on the graphics card, where it can tell
+  --landscape-frames <n>  With --landscape or --polish, also draw each view n more times and
+                       print how long it took on the graphics card, where it can tell
+  --polish <dir>       Save pictures of the fixed polish views in data/polish_views.toml:
+                       the same moments of the same fights, bases and scenery every run, with
+                       units and effects but no interface, for comparing how the game looks
+                       before and after a change (scripts/polish_pairs.py), then exit
+  --polish-only <names>  With --polish, only these views, comma-separated
   --scenario <id>      Play a playtest scenario from data/scenarios.toml: a balance fight,
                        with Blue's units yours and Red's scripted (README, Playtest scenarios)
 
@@ -312,6 +314,12 @@ struct Options {
     /// With `landscape_dir`, how many more times to draw each view to time it.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     landscape_frames: u32,
+    /// Where to save the polish views (`run_polish`), and which of them, if not all. The
+    /// browser has no files to save them to.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    polish_dir: Option<PathBuf>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    polish_only: Option<Vec<String>>,
 }
 
 /// On or off, for --fog and ?fog=.
@@ -493,6 +501,8 @@ fn parse_options() -> Result<Option<Options>, String> {
             },
             "--fog" => options.no_fog = !parse_switch(&value("--fog")?).ok_or("--fog needs on or off")?,
             "--landscape" => options.landscape_dir = Some(PathBuf::from(value("--landscape")?)),
+            "--polish" => options.polish_dir = Some(PathBuf::from(value("--polish")?)),
+            "--polish-only" => options.polish_only = Some(value("--polish-only")?.split(',').map(str::to_string).collect()),
             "--landscape-frames" => options.landscape_frames = number("--landscape-frames", value("--landscape-frames")?)? as u32,
             "--quality" => options.quality = Some(Quality::parse(&value("--quality")?).ok_or("--quality needs low or high")?),
             "--scenario" => options.scenario = Some(value("--scenario")?),
@@ -675,6 +685,11 @@ fn main() {
     }
     if let Some(ticks) = options.headless_ticks {
         run_headless(seed, ticks, options.battle, &map_source, !options.no_fog);
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(directory) = &options.polish_dir {
+        run_polish(&options, directory);
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -893,6 +908,18 @@ fn read_map(scenario: &Scenario) -> MapInfo {
 }
 
 impl MapInfo {
+    /// What on the map the world scene draws every frame.
+    fn features(&self) -> MapFeatures {
+        MapFeatures {
+            wall_cells: self.wall_cells.clone(),
+            deposits: self.deposits.clone(),
+            vents: self.vents.clone(),
+            water: self.water(),
+            water_level: f64::from(self.water_level),
+            cell: f64::from(TERRAIN_CELL_UNITS),
+        }
+    }
+
     /// The water's height, if the map has any.
     fn water(&self) -> Option<f64> {
         (self.water_level > -1.0e5).then_some(f64::from(self.water_level))
@@ -1332,6 +1359,158 @@ fn run_landscape(seed: u64, options: &Options, map_source: &MapSource, directory
     }
 }
 
+/// One of the fixed views in data/polish_views.toml.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Deserialize)]
+struct PolishView {
+    name: String,
+    scenario: Option<String>,
+    map: Option<String>,
+    seed: Option<u64>,
+    tick: u32,
+    #[serde(default = "one")]
+    frames: u32,
+    #[serde(default = "one")]
+    every: u32,
+    look_at: [f64; 3],
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const fn one() -> u32 {
+    1
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Deserialize)]
+struct PolishViews {
+    view: Vec<PolishView>,
+}
+
+/// Saves the polish views (data/polish_views.toml): each plays its match or scenario, ticking
+/// the simulation here rather than on a clock, and draws the world as the game does
+/// (`render::scene`), from a fixed camera, on the view's ticks, with no interface and the waves
+/// set by the tick, so that a run before a change and one after give the same moments.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_polish(options: &Options, directory: &std::path::Path) {
+    use sim_engine::render::scene::{FrameInputs, WorldScene};
+    /// How long before a view's first picture its effects start being followed, in ticks: a
+    /// minute, so that craters, smoke, wakes and tracks from just before are there to see.
+    const LEAD_TICKS: u32 = 600;
+    let views: PolishViews = match toml::from_str(include_str!("../data/polish_views.toml")) {
+        Ok(views) => views,
+        Err(error) => return cannot_start(&format!("data/polish_views.toml: {error}")),
+    };
+    let wanted = |name: &str| options.polish_only.as_ref().is_none_or(|only| only.iter().any(|one| one == name));
+    if let Some(only) = &options.polish_only {
+        if let Some(unknown) = only.iter().find(|name| views.view.iter().all(|view| &view.name != *name)) {
+            return cannot_start(&format!("no polish view named {unknown}"));
+        }
+    }
+    let event_loop = EventLoop::new().expect("event loop starts");
+    let window = Arc::new(WindowBuilder::new().with_title("sim-engine polish").with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
+    let size = window.inner_size();
+    for view in views.view.iter().filter(|view| wanted(&view.name)) {
+        let source = match (&view.scenario, &view.map) {
+            (Some(id), None) => match sim_engine::sim::playtest_scenarios::find(id) {
+                Some(scenario) => MapSource::Scenario(Arc::new(scenario)),
+                None => return cannot_start(&format!("polish view {}: no scenario {id}", view.name)),
+            },
+            (None, Some(name)) => match sim_engine::sim::maps::bundled(name) {
+                Some(map) => MapSource::Map(Arc::new(map)),
+                None => return cannot_start(&format!("polish view {}: no map {name}", view.name)),
+            },
+            _ => return cannot_start(&format!("polish view {} needs a scenario or a map, not both", view.name)),
+        };
+        let seed = view.seed.unwrap_or(DEFAULT_SEED);
+        let scripted = view.scenario.is_some();
+        let scenario = make_scenario(seed, false, &source, false);
+        let map = read_map(&scenario);
+        let opening = scenario.opening_commands;
+        let mut world = scenario.world;
+        let mut brains: Vec<AiBrain> = (0..world.players.len()).map(|player| AiBrain::for_player(&world, sim_engine::sim::components::PlayerId(player as u8), seed, Difficulty::Normal, Strategy::balanced())).collect();
+        // A scenario's Blue stands idle and its Red follows its opening orders, as `--scenario`
+        // plays them; a map is the match `--watch` shows.
+        let mut step = |world: &mut sim_engine::sim::world::SimWorld| {
+            if scripted {
+                let pending = if world.current_tick == 0 { opening.clone() } else { Vec::new() };
+                world.advance_tick(&pending);
+            } else {
+                advance_ai_vs_ai(world, &mut brains);
+            }
+        };
+        let last = view.tick + view.every.max(1) * view.frames.max(1).saturating_sub(1);
+        let lead = view.tick.saturating_sub(LEAD_TICKS);
+        while world.current_tick < lead && world.match_result.is_none() {
+            step(&mut world);
+        }
+        let colors = PlayerColors::assign(&world.players);
+        let palette = colors.shown(AllyColors::default());
+        let mut renderer = Renderer::new(Arc::clone(&window), &map.heights, None);
+        renderer.set_water_level(map.water_level);
+        renderer.set_climate(&climate_of(&source));
+        if let Some(quality) = options.quality {
+            renderer.set_quality(quality);
+        }
+        if options.bloom {
+            renderer.set_bloom(true);
+        }
+        let mut camera = Camera::new(map.map_units, [f64::from(size.width.max(1)), f64::from(size.height.max(1))]);
+        camera.look_at(view.look_at[0], view.look_at[1], view.look_at[2]);
+        // The camera eases onto the ground's height under it.
+        for _ in 0..100 {
+            camera.update(0.1, &map.heights);
+        }
+        let out = directory.join(&view.name);
+        if let Err(error) = std::fs::create_dir_all(&out) {
+            return cannot_start(&format!("cannot make {}: {error}", out.display()));
+        }
+        let features = map.features();
+        let mut scene = WorldScene::new(instances::unit_looks(&map.blueprints), &map.heights);
+        let mut previous = world.snapshot();
+        let mut instances = InstanceBatches::default();
+        let mut taken = 0;
+        while world.current_tick < last && world.match_result.is_none() {
+            step(&mut world);
+            let current = world.snapshot();
+            let tick = current.tick;
+            let eye = camera.eye();
+            instances.clear();
+            let frame = FrameInputs {
+                previous: &previous,
+                current: &current,
+                alpha: 1.0,
+                eye,
+                selected: &[],
+                palette: &palette,
+                shown: &current,
+                beams: Some(links::work_beams(&previous, &current, 1.0)),
+                beam_time: f64::from(tick) * TICK_DURATION.as_secs_f64(),
+            };
+            scene.build(&frame, &features, &mut instances);
+            let picture = tick >= view.tick && (tick - view.tick).is_multiple_of(view.every.max(1));
+            if picture {
+                let drawn = FrameScene { camera: &camera, instances: &instances, selection_box: None, time: (f64::from(tick) * TICK_DURATION.as_secs_f64()) as f32 };
+                let path = out.join(format!("tick_{tick:05}.bmp"));
+                match capture(&mut renderer, &drawn, None, &path, options.bloom_both) {
+                    Ok(()) => println!("polish: {} ({} units, {} projectiles)", path.display(), current.units.len(), current.projectiles.len()),
+                    Err(error) => println!("polish: {} failed: {error}", path.display()),
+                }
+                taken += 1;
+                if tick == view.tick && options.landscape_frames > 0 {
+                    match renderer.time_scene(&drawn, options.landscape_frames) {
+                        Some(([terrain, units, water], wall)) => println!("polish: {} gpu ms per frame: terrain {terrain:.2}, units {units:.2}, water {water:.2}; whole frame {wall:.2}", view.name),
+                        None => println!("polish: {} gpu timing not available on this adapter", view.name),
+                    }
+                }
+            }
+            previous = current;
+        }
+        if taken < view.frames {
+            println!("polish: {} took {taken} of {} pictures: the match ended at tick {}", view.name, view.frames, world.current_tick);
+        }
+    }
+}
+
 async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     let battle = options.battle;
     // Watching plays the soak's match for the seed, with no player, seen from any side.
@@ -1500,18 +1679,15 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
         }
     });
     let mut scene_instances = InstanceBatches::default();
-    let mut motion = Motion::new();
     // The waves move on wall time, so that they keep moving while the game is paused and do
     // not race when it runs fast.
     let wave_clock = Instant::now();
-    // Structures stand level on slopes, on a slab down to the ground.
-    motion.set_ground(HeightField::new(map.heights.samples(), map.heights.heights().to_vec(), map.heights.cell_units(), map.heights.units_per_step()));
-    let mut effects = Effects::new();
     let mut title_timer = Instant::now();
     let mut title_frames = 0u32;
     let mut autotest_selected = false;
     // The stress test's units have no blueprints, and stay plain cubes.
-    let looks = instances::unit_looks(&map.blueprints);
+    let mut world_scene = WorldScene::new(instances::unit_looks(&map.blueprints), &map.heights);
+    let map_features = map.features();
 
     #[cfg(not(target_arch = "wasm32"))]
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -2014,7 +2190,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                     (None, _) => {}
                                 }
                                 let units = &session.current.units;
-                                motion.retain(|id| units.binary_search_by_key(id, |unit| unit.id).is_ok());
+                                world_scene.motion.retain(|id| units.binary_search_by_key(id, |unit| unit.id).is_ok());
                             }
                         }
                         selection.retain_alive(&session.current.units);
@@ -2499,68 +2675,22 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                         let eye = camera.eye();
                         let (previous, current) = (&session.previous, &session.current);
                         scene_instances.clear();
-                        motion.time = (f64::from(previous.tick) + alpha) * TICK_DURATION.as_secs_f64();
-                        motion.note_shots(
-                            &previous.projectiles,
-                            &current.projectiles,
-                            &current.units,
-                            &looks,
-                        );
-                        motion.note_doors(&previous.silo_doors, &current.silo_doors);
-                        motion.note_arms(&previous.arms, &current.arms);
-                        motion.note_beams(&current.landed, &current.units, &looks);
-                        instances::build_unit_instances(&previous.units, &current.units, alpha, eye, selection.selected(), &looks, &current.work_links, &player_palette, &mut motion, &mut scene_instances);
-                        // Explosions, missile trails, and wakes, made from the snapshots alone. The
-                        // snapshot's events come first, so that a new shell's look, from the weapon
-                        // that fired it, is known before it is drawn.
-                        let water = (map.water_level > -1.0e5).then_some(f64::from(map.water_level));
-                        effects.note_events(previous, current, motion.time, &|x, y| map.heights.height_at(x, y), water, &looks);
-                        let drawn_units_and_shells = {
-                            let units = scene_instances.total();
-                            instances::build_projectile_instances(
-                                &previous.projectiles,
-                                &current.projectiles,
-                                &current.landed,
-                                alpha,
-                                eye,
-                                &|projectile| effects.shot(projectile),
-                                &|projectile| motion.launch_offset(projectile),
-                                water,
-                                &mut scene_instances,
-                            );
-                            units + current.projectiles.len()
+                        let frame = FrameInputs {
+                            previous,
+                            current,
+                            alpha,
+                            eye,
+                            selected: selection.selected(),
+                            palette: &player_palette,
+                            shown: &snapshot,
+                            // Builders' beams and adjacency wiring are in the world, and only up
+                            // close: zoomed out to icons, they would be clutter.
+                            beams: (camera.altitude() < ICON_ALTITUDE).then(|| beams.clone()),
+                            beam_time,
                         };
-                        effects.trail(previous, current, alpha, &looks, Some(f64::from(map.water_level)), motion.time);
-                        // Each shot leaving its gun flashes at the muzzle and puffs smoke.
-                        effects.muzzle(&motion.take_launches(), motion.time, water);
-                        effects.build(motion.time, eye, &mut scene_instances);
-                        // Builders' beams and adjacency wiring are in the world, and only up close:
-                        // zoomed out to icons, they would be clutter.
-                        if camera.altitude() < ICON_ALTITUDE {
-                            links::build_work_beam_instances(&links::from_tools(beams, &motion), beam_time, eye, &mut scene_instances);
-                            links::build_wiring_instances(&snapshot.adjacency, &snapshot.units, beam_time, eye, &mut scene_instances);
-                        }
-                        let cell = f64::from(TERRAIN_CELL_UNITS);
-                        for &(min, top) in &map.wall_cells {
-                            let max = [min[0] + cell, min[1] + cell];
-                            scene_instances.push(Shape::Cube, instances::obstacle_instance(min, max, top - OBSTACLE_DRAW_HEIGHT, OBSTACLE_DRAW_HEIGHT, eye));
-                        }
-                        for &(x, y) in &map.deposits {
-                            let (center_x, center_y) = ((f64::from(x) + 0.5) * cell, (f64::from(y) + 0.5) * cell);
-                            let center = [center_x, center_y, map.heights.height_at(center_x, center_y) + 0.5];
-                            scene_instances.push(Shape::Cube, instances::deposit_instance(center, cell * 0.8, eye));
-                        }
-                        // A vent is wider, as wide as the plant that goes on it.
-                        for &(x, y) in &map.vents {
-                            let (center_x, center_y) = ((f64::from(x) + 0.5) * cell, (f64::from(y) + 0.5) * cell);
-                            let center = [center_x, center_y, map.heights.height_at(center_x, center_y) + 0.5];
-                            scene_instances.push(Shape::Cube, instances::vent_instance(center, cell * 2.6, eye));
-                        }
-                        sim_engine::render::wrecks::build_wreck_instances(&previous.wrecks, &current.wrecks, alpha, eye, &effects, &looks, map.water(), motion.time, &mut scene_instances);
-                        for shield in snapshot.shields.iter().filter(|shield| shield.up) {
-                            scene_instances.push(Shape::Dome, instances::dome_instance(shield, eye));
-                        }
+                        let drawn_units_and_shells = world_scene.build(&frame, &map_features, &mut scene_instances).units_and_shells;
                         if let Some(blueprint) = placing {
+                            let cell = f64::from(TERRAIN_CELL_UNITS);
                             if let Some(spot) = placement_spot {
                                 let unit = map.blueprints.get(blueprint);
                                 // While Shift-dragging, preview the whole row. Extractors stay where they snapped.
