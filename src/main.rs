@@ -217,6 +217,9 @@ Usage: sim-engine [options]
                        each way --landscape-frames times, 20 if not given
   --scenario <id>      Play a playtest scenario from data/scenarios.toml: a balance fight,
                        with Blue's units yours and Red's scripted (README, Playtest scenarios)
+  --tutorial           Play the tutorial (data/tutorial.toml): short lessons on the controls,
+                       the economy, what things cost, and counters
+  --lesson <id>        With --tutorial, start at this lesson instead of the first
 
 Controls:
   Left-drag or click   Select your units. A box over fighting units and engineers or
@@ -329,6 +332,8 @@ struct Options {
     replay: Option<String>,
     /// With --headless, save the match as a replay here.
     record: Option<PathBuf>,
+    /// Play the tutorial (data/tutorial.toml) instead of a match, from this lesson, or the first.
+    tutorial: Option<Option<String>>,
     /// How much the land and sea draw, if not the platform's default.
     quality: Option<Quality>,
     /// Draw with bloom, which is off unless asked for (render/bloom.rs).
@@ -417,6 +422,8 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.no_fog = params.get("fog").and_then(|name| parse_switch(&name)) == Some(false);
     options.scenario = params.get("scenario");
     options.replay = params.get("replay");
+    // `?tutorial` starts at the first lesson, and `?tutorial=<id>` at that one.
+    options.tutorial = params.has("tutorial").then(|| params.get("tutorial").filter(|id| !id.is_empty()));
     options.quality = params.get("quality").and_then(|name| Quality::parse(&name));
     options.bloom = params.get("bloom").and_then(|name| parse_switch(&name)) == Some(true);
     Ok(Some(options))
@@ -552,6 +559,8 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--scenario" => options.scenario = Some(value("--scenario")?),
             "--replay" => options.replay = Some(value("--replay")?),
             "--record" => options.record = Some(PathBuf::from(value("--record")?)),
+            "--tutorial" => options.tutorial = Some(options.tutorial.flatten()),
+            "--lesson" => options.tutorial = Some(Some(value("--lesson")?)),
             "--help" | "-h" => return Err(USAGE.to_string()),
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
@@ -661,6 +670,18 @@ fn main() {
             }
         },
     };
+    // The tutorial's first lesson, or the one asked for.
+    let tutorial_start = match &options.tutorial {
+        None => None,
+        Some(None) => Some(0),
+        Some(Some(id)) => match sim_engine::sim::lessons::find(id) {
+            Some(index) => Some(index),
+            None => {
+                let ids: Vec<String> = sim_engine::sim::lessons::all().into_iter().map(|lesson| lesson.id).collect();
+                return cannot_start(&format!("unknown lesson {id}: the lessons are {}", ids.join(", ")));
+            }
+        },
+    };
     let generated = match options.generate.as_ref().map(sim_engine::sim::maps::MapSettings::chosen) {
         None => None,
         Some(Ok(settings)) => Some(settings),
@@ -671,6 +692,7 @@ fn main() {
         println!("map {}: {} km, {} materiel deposits, {} trees and {} rocks", map.name, map.map_units / 1024, map.deposits.len(), trees, map.scenery.len() - trees);
     };
     let map_source = match &options.map {
+        _ if tutorial_start.is_some() => MapSource::Lesson(Arc::new(sim_engine::sim::lessons::all().swap_remove(tutorial_start.expect("just checked")))),
         _ if scenario.is_some() => MapSource::Scenario(Arc::new(scenario.expect("just checked"))),
         _ if generated.is_some() => {
             let settings = generated.expect("just checked");
@@ -1075,7 +1097,7 @@ struct MapInfo {
 fn climate_of(source: &MapSource) -> Climate {
     match source {
         MapSource::Map(map) | MapSource::Teams(map, _) => Climate::for_map(&map.name),
-        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) => Climate::default(),
+        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) | MapSource::Lesson(_) => Climate::default(),
     }
 }
 
@@ -1083,7 +1105,7 @@ fn climate_of(source: &MapSource) -> Climate {
 fn flora_of(source: &MapSource) -> Flora {
     match source {
         MapSource::Map(map) | MapSource::Teams(map, _) => Flora::for_map(&map.name),
-        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) => Flora::default(),
+        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) | MapSource::Lesson(_) => Flora::default(),
     }
 }
 
@@ -2096,7 +2118,7 @@ fn fight_focus(snapshot: &sim_engine::sim::world::SimSnapshot, blueprints: &Blue
     }
 }
 
-async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource, map_ref: MapRef, replay: Option<&'static Replay>) {
+async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSource, map_ref: MapRef, replay: Option<&'static Replay>) {
     // A replay is watched like an AI match, with its own fog setting.
     if let Some(replay) = replay {
         options.watch = true;
@@ -2113,6 +2135,17 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
         MapSource::Teams(map, per_team) => format!("{} ({per_team}v{per_team})", display_name(&map.name)),
         MapSource::Playtest => "Playtest".to_string(),
         MapSource::Scenario(scenario) => scenario.title.clone(),
+        MapSource::Lesson(_) => "Tutorial".to_string(),
+    };
+    // The tutorial walking the player through its lessons, each a match of its own on the same
+    // ground (`sim_engine::tutorial`).
+    let mut tutorial = match &map_source {
+        MapSource::Lesson(lesson) => {
+            let lessons = sim_engine::sim::lessons::all();
+            let index = lessons.iter().position(|other| other.id == lesson.id).unwrap_or(0);
+            Some(sim_engine::tutorial::Tutorial::new(lessons, index))
+        }
+        _ => None,
     };
     // A playtest scenario's materiel on each side at the start, at its tier's prices, and the
     // tier, for its score.
@@ -2124,7 +2157,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
         }
         _ => None,
     };
-    let fog = !options.no_fog;
+    // A lesson shows everything, as its steps talk about what is there.
+    let fog = !options.no_fog && tutorial.is_none();
     let scenario = match replay {
         Some(replay) => replay.scenario().expect("checked when opened"),
         None => make_scenario(seed, battle, &map_source, fog),
@@ -2151,7 +2185,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
     let source = match (autotest_seconds, battle) {
         _ if replay.is_some() => CommandSource::Replay(replay.expect("just checked")),
         // Playtest captures use the same opening orders as interactive play.
-        (_, false) if scenario_start.is_some() => CommandSource::Player,
+        (_, false) if scenario_start.is_some() || tutorial.is_some() => CommandSource::Player,
         (Some(seconds), true) => CommandSource::Script { seed, ticks: fast_forward + seconds * 10 },
         (Some(seconds), false) => CommandSource::AiVsAi { seed, ticks: fast_forward + seconds * 10 },
         (None, true) => CommandSource::Player,
@@ -2162,7 +2196,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
     let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario, linger: watching && autotest_seconds.is_none() };
     // Every match and watched AI match is recorded, for saving as a replay; a replay itself,
     // the battle and the playtest scenarios are not.
-    let record = (is_match && replay.is_none() && scenario_start.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
+    let record = (is_match && replay.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
     let mut session = Session::start(scenario, source, driver_options, record.clone());
     // The tick a replay's timeline is being dragged to, while it is.
     let mut scrub: Option<u32> = None;
@@ -2201,6 +2235,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
     // A watcher who sees everything starts over the middle, high enough for both bases.
     if watching && watch_view.is_none() {
         camera.look_at(map.map_units / 2.0, map.map_units / 2.0, camera.max_altitude() * WATCH_ALTITUDE_FRACTION);
+    }
+    // A lesson starts over what it is about.
+    if let Some([x, y, altitude]) = tutorial.as_ref().and_then(|tutorial| tutorial.lesson().camera) {
+        camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
     }
     if let Some([x, y, altitude]) = autotest.as_ref().and_then(|test| test.look_at) {
         camera.look_at(x, y, altitude);
@@ -3041,6 +3079,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                         camera.set_pixels_per_point(f64::from(pixels_per_point));
                         let snapshot = demo_snapshot.unwrap_or_else(|| Arc::clone(&session.current));
                         let selected = selection.selected().to_vec();
+                        if let Some(tutorial) = tutorial.as_mut() {
+                            tutorial.update(&sim_engine::tutorial::Seen { snapshot: &snapshot, selected: &selected, db: &map.blueprints, focus: camera.focus(), altitude: camera.altitude() });
+                        }
+                        let mut tutorial_actions = Vec::new();
                         let mut trails = if is_match { ui::build_trails(&session.previous, &snapshot, alpha, &selected) } else { Vec::new() };
                         ui::estimate_arrivals(&mut trails, &snapshot, &map.blueprints);
                         orders_view_strength = if shift_held {
@@ -3201,13 +3243,17 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                                 if let Some((blue, red, tier)) = scenario_start {
                                     ui::scenario_score(ctx, &snapshot, &map.blueprints, [blue, red], tier, fog);
                                 }
+                                if let Some(tutorial) = tutorial.as_mut() {
+                                    tutorial.show(ctx, &camera, &map.heights, &map.blueprints, pixels_per_point, &mut tutorial_actions);
+                                }
                                 ui::control_group_bar(ctx, &group_rows, &snapshot, PLAYER_TEAM, &map.blueprints, &selected, &mut actions);
                                 ui::quick_select_bar(ctx, &snapshot, PLAYER_TEAM, &map.blueprints, &selected, camera.focus(), &mut quick_select, &mut actions);
                                 ui::command_panel(ctx, &snapshot, &selected, &map.blueprints, armed, &mut actions);
                                 if let Some(blueprint) = placing.filter(|_| order_drag.is_none()) {
                                     ui::placement_hint(ctx, &map.blueprints, blueprint);
                                 }
-                                if let Some(result) = snapshot.match_result {
+                                // The tutorial's panel offers its own retry.
+                                if let Some(result) = snapshot.match_result.filter(|_| tutorial.is_none()) {
                                     ui::match_end_window(ctx, result, PLAYER_TEAM, &mut actions);
                                 }
                             }
@@ -3221,6 +3267,18 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                                 pixels_per_point: output.pixels_per_point,
                             },
                         };
+                        // A lesson to start: a match of its own, on the same ground as every lesson.
+                        for sim_engine::tutorial::TutorialAction::Start(index) in tutorial_actions {
+                            if let Some(tutorial) = tutorial.as_mut() {
+                                tutorial.start(index);
+                                map_source = MapSource::Lesson(tutorial.lesson());
+                                actions.push(UiAction::Restart);
+                                let lesson = tutorial.lesson();
+                                let start = lesson.commander.or_else(|| lesson.blue.first().and_then(|group| group.at)).unwrap_or_default();
+                                let [x, y, altitude] = lesson.camera.unwrap_or([start[0], start[1], STARTING_ALTITUDE as i32]);
+                                camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
+                            }
+                        }
                         for action in actions.into_iter().flat_map(UiAction::flatten) {
                             match action {
                                 UiAction::BeginPlacement(blueprint) => {
@@ -3354,6 +3412,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                                     let (scenario, source) = match replay {
                                         Some(replay) => (replay.scenario().expect("checked when opened"), CommandSource::Replay(replay)),
                                         None if watching => (map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units())),
+                                        None if tutorial.is_some() => (map_source.scenario(seed).with_fog_of_war(fog), CommandSource::Player),
                                         None => (map_source.scenario(seed).with_fog_of_war(fog), CommandSource::PlayerVsAi { seed, difficulty, strategy }),
                                     };
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });

@@ -20,5 +20,6 @@ pub mod set_pieces;
 pub mod sim;
 pub mod soak;
 pub mod stat_sources;
+pub mod tutorial;
 pub mod ui;
 pub mod unit_database;
