@@ -531,6 +531,65 @@ impl Shape {
         )
     }
 
+    /// How the shape weathers (`motion::WEAR_SHIFT`, `fs_unit`): not at all for nature,
+    /// effects, markers and shots; panel seams only for aircraft and ships' guns; seams with
+    /// dust and mud up the lower hull for land units and structures; seams with a dark band
+    /// and rust streaks at the waterline for ships.
+    pub const fn wear(self) -> u32 {
+        match self {
+            Self::Cube
+            | Self::Shell
+            | Self::Missile
+            | Self::Wreck
+            | Self::Tree
+            | Self::Rock
+            | Self::Scaffold
+            | Self::Fireball
+            | Self::Smoke
+            | Self::Wake
+            | Self::Scar
+            | Self::Dome
+            | Self::SelectionRing
+            | Self::SelectionBox
+            | Self::Apron
+            | Self::Beam
+            | Self::Cable
+            | Self::Round
+            | Self::MuzzleFlash
+            | Self::Broadleaf
+            | Self::Palm
+            | Self::Shrub
+            | Self::Snag
+            | Self::Boulder
+            | Self::Slab
+            | Self::GrassTuft
+            | Self::Flower
+            | Self::Pebble
+            | Self::Reed => wear::NONE,
+            Self::Aircraft
+            | Self::Bomber
+            | Self::Gunship
+            | Self::StrategicBomber
+            | Self::AirSuperiority
+            | Self::HeavyGunship
+            | Self::Transport
+            | Self::TransportT2
+            | Self::TransportT3
+            | Self::Scout
+            | Self::FighterBomber
+            | Self::TorpedoBomber
+            | Self::SpyPlane
+            | Self::ChinTurret
+            | Self::DorsalTurret
+            | Self::NavalTurret
+            | Self::DeckGun
+            | Self::ShipAntiAir
+            | Self::ShipSam => wear::SEAMS,
+            _ if self.leaves_wake() => wear::SEA,
+            _ => wear::GROUND,
+        }
+    }
+
     /// Whether its action is how far open its doors are, rather than recoil or work: the
     /// strategic missile silo's, which open for each launch.
     pub const fn has_doors(self) -> bool {
@@ -702,11 +761,21 @@ pub mod motion {
     /// A tree or bush, bending with the wind from its foot, the pivot: the higher up, the
     /// further, in the gusts the grass shows (`vs_unit`).
     pub const SWAY: u32 = 1 << 17;
+    /// How far up the two bits sit that hold how the shape weathers (`Shape::wear`).
+    pub const WEAR_SHIFT: u32 = 18;
     /// The bits that hold the material.
     pub const MATERIAL_MASK: u32 = 0xff;
     /// How far up the top byte holds how open the vertex is to the sky: 255 for nothing in
     /// the way, less where other parts of the shape, or the ground, crowd it.
     pub const OPENNESS_SHIFT: u32 = 24;
+}
+
+/// How a shape weathers, in the two bits at `motion::WEAR_SHIFT`: the shader's match.
+pub mod wear {
+    pub const NONE: u32 = 0;
+    pub const GROUND: u32 = 1;
+    pub const SEA: u32 = 2;
+    pub const SEAMS: u32 = 3;
 }
 
 #[repr(C)]
@@ -4630,6 +4699,9 @@ impl MeshSet {
             mesh.weapon = 0;
             build_shape(shape, &mut mesh);
             smooth_normals(&mut mesh.vertices, first_vertex);
+            for vertex in &mut mesh.vertices[first_vertex..] {
+                vertex.material |= shape.wear() << motion::WEAR_SHIFT;
+            }
             let end = mesh.indices.len() as u32;
             if let Some(grounded) = occlusion_ground(shape) {
                 bake_openness(&mut mesh.vertices, first_vertex, &mesh.indices[start as usize..end as usize], grounded);
@@ -5158,6 +5230,10 @@ pub(super) mod tests {
         assert!(shader.contains(&format!("const TREAD_LINKS: f32 = {:.1};", crate::render::ride::LINKS)));
         assert!(shader.contains(&format!("const TREAD: u32 = {}u;", motion::TREAD)));
         assert!(shader.contains(&format!("const SWAY: u32 = {}u;", motion::SWAY)));
+        assert!(shader.contains(&format!("const WEAR_SHIFT: u32 = {}u;", motion::WEAR_SHIFT)));
+        for (name, value) in [("NONE", wear::NONE), ("GROUND", wear::GROUND), ("SEA", wear::SEA), ("SEAMS", wear::SEAMS)] {
+            assert!(shader.contains(&format!("const WEAR_{name}: u32 = {value}u;")), "WEAR_{name}");
+        }
     }
 
     #[test]

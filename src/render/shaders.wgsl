@@ -233,6 +233,12 @@ const ARM: u32 = 16384u;
 const FOREARM: u32 = 32768u;
 const TREAD: u32 = 65536u;
 const SWAY: u32 = 131072u;
+// How the shape weathers (meshes::Shape::wear), in two bits from WEAR_SHIFT.
+const WEAR_SHIFT: u32 = 18u;
+const WEAR_NONE: u32 = 0u;
+const WEAR_GROUND: u32 = 1u;
+const WEAR_SEA: u32 = 2u;
+const WEAR_SEAMS: u32 = 3u;
 // Track links along a vehicle's length (ride::LINKS), how dark the gaps between them are, and
 // how far apart on screen, in links a pixel, the pattern has faded to its mean.
 const TREAD_LINKS: f32 = 14.0;
@@ -280,6 +286,11 @@ struct UnitOutput {
     // A track's or wheel's place along its links, which crawl as it drives, and 1 if it is
     // one, 0 otherwise.
     @location(7) tread: vec2<f32>,
+    // Where the point is on the shape, in armor plates from its middle (`PLATE_SHARE`): across
+    // the plane its face lies in (its top's, or for a side, along it and up), then along the
+    // side it faces, then how far up its box it is, from 0 at the foot to 1 at the top. For the
+    // panel seams and grime, which stay put on the shape as it moves.
+    @location(8) body: vec4<f32>,
 };
 
 struct Animated {
@@ -454,6 +465,11 @@ fn vs_unit(
         albedo = instance.glow.rgb;
     }
     var linear = to_linear(albedo);
+    if (kind == TRIM) {
+        // Team colors a touch deeper and richer, so that they read as matte paint.
+        let grey = dot(linear, vec3<f32>(0.2126, 0.7152, 0.0722));
+        linear = max(mix(vec3<f32>(grey), linear, TEAM_PAINT_RICHER) * TEAM_PAINT_DEEPER, vec3<f32>(0.0));
+    }
     if (kind == METAL) {
         linear = GUNMETAL * GUNMETAL;
     } else if (kind == GLASS) {
@@ -470,8 +486,15 @@ fn vs_unit(
     out.albedo = mix(linear, to_linear(instance.color.rgb), morph);
     out.normal = (model * vec4<f32>(moved.normal, 0.0)).xyz;
     out.relative = relative;
-    out.material = kind;
+    out.material = kind | (((material >> WEAR_SHIFT) & 3u) << 8u);
     out.morph = morph;
+    let size = vec3<f32>(length(instance.m0.xyz), length(instance.m1.xyz), length(instance.m2.xyz));
+    let plate = clamp(max(size.x, size.y) * PLATE_SHARE, PLATE_LEAST, PLATE_MOST);
+    let plates = moved.position * size / plate;
+    let facing = abs(moved.normal);
+    let along = select(plates.y, plates.x, facing.y > facing.x);
+    let plane = select(vec2<f32>(along, plates.z), plates.xy, facing.z > max(facing.x, facing.y));
+    out.body = vec4<f32>(plane, along, moved.position.z + 0.5);
     out.openness = f32(material >> OPENNESS_SHIFT) / 255.0;
     // Each side's tracks crawl by how far that side has driven, packed into the model's third
     // column's last component: the left's in 255ths in the whole part, the right's in the fraction.
@@ -490,11 +513,101 @@ fn vs_unit(
     return out;
 }
 
+// Team paint: how much richer and how much darker than the team's color as chosen.
+const TEAM_PAINT_RICHER: f32 = 1.12;
+const TEAM_PAINT_DEEPER: f32 = 0.9;
+// Armor plates: as wide as this share of the shape's longest side, in world units at least
+// and at most, so that a hull carries a few large plates however big it is, and as high as
+// this share of their width. Then the seams between them and how much of the paint's light a
+// seam keeps, and a bolt in from each corner, all in plates.
+const PLATE_SHARE: f32 = 0.3;
+const PLATE_LEAST: f32 = 0.8;
+const PLATE_MOST: f32 = 6.0;
+const PLATE: vec2<f32> = vec2<f32>(1.0, 0.7);
+const SEAM_WIDTH: f32 = 0.018;
+const SEAM_SHADE: f32 = 0.78;
+const BOLT_INSET: f32 = 0.07;
+const BOLT_RADIUS: f32 = 0.02;
+const BOLT_SHADE: f32 = 0.85;
+// Beyond this distance seams and chips are far too small to see, and are not worked out.
+const WEAR_FAR: f32 = 600.0;
+// Dust and mud up a land unit's lower hull: how far up its box, and how much of the color at most.
+const GRIME_HEIGHT: f32 = 0.38;
+const GRIME_MOST: f32 = 0.42;
+// A ship's waterline: how high its dark band reaches above the water and how dark it is, and
+// how high rust streaks run up the hull from it, their color in linear light and strength.
+const WATERLINE_BAND: f32 = 0.9;
+const WATERLINE_DARK: f32 = 0.5;
+const RUST_REACH: f32 = 5.0;
+const RUST_COLOR: vec3<f32> = vec3<f32>(0.20, 0.08, 0.03);
+const RUST_MOST: f32 = 0.4;
+// Paint worn off exposed faces close up, to the metal beneath, in linear light.
+const CHIP_NEAR: f32 = 220.0;
+const CHIP_METAL: vec3<f32> = vec3<f32>(0.11, 0.11, 0.115);
+
+// Subtle wear on a painted part (meshes::Shape::wear): seams between armor plates with a bolt
+// at each corner, dust and mud up the lower hull of land units, a dark band and rust streaks
+// at ships' waterlines, and paint chipped from exposed faces close up. All of it is laid out
+// on the shape itself, so it moves with the unit and needs no texture.
+fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec2<f32>, distance: f32, up: f32) -> vec3<f32> {
+    let wear = input.material >> 8u;
+    if (wear == WEAR_NONE || !(kind == TRIM || kind == HULL || kind == PANEL)) {
+        return albedo;
+    }
+    var color = albedo;
+    let plane = input.body.xy;
+    let along = input.body.z;
+    let rise = input.body.w;
+    // How much the face is a side rather than a top, for what runs down sides only.
+    let side = 1.0 - smoothstep(0.5, 0.8, abs(up));
+    if (distance < WEAR_FAR) {
+        let rate = max(plate_rate.x, plate_rate.y);
+        let cell = fract(plane / PLATE);
+        let in_from = min(cell, vec2<f32>(1.0) - cell) * PLATE;
+        let blur = max(rate, 0.0005);
+        // A seam narrower than a pixel is drawn a pixel wide and as much fainter, so that the
+        // plates still show at play distance without shimmering, and goes once plates are only
+        // a few pixels across. Bolts go once they are under a pixel.
+        let width = max(SEAM_WIDTH, blur * 0.75);
+        let shown = (SEAM_WIDTH / width) * (1.0 - smoothstep(PLATE.y * 0.12, PLATE.y * 0.25, blur));
+        if (shown > 0.0) {
+            let seam = 1.0 - smoothstep(width, width + blur, min(in_from.x, in_from.y));
+            let bolt = (1.0 - smoothstep(BOLT_RADIUS, BOLT_RADIUS + blur, length(in_from - vec2<f32>(BOLT_INSET)))) * (1.0 - smoothstep(BOLT_RADIUS, BOLT_RADIUS * 3.0, blur));
+            color = color * mix(1.0, SEAM_SHADE, seam * shown) * mix(1.0, BOLT_SHADE, bolt);
+        }
+        if (distance < CHIP_NEAR && high_quality() && wear != WEAR_SEAMS) {
+            // Only on the open faces that knocks reach, not in crowded corners.
+            let chips = smoothstep(0.9, 0.95, value_noise(plane * 6.0 + vec2<f32>(along * 2.0, rise * 9.0)));
+            color = mix(color, CHIP_METAL, chips * smoothstep(0.9, 1.0, input.openness) * 0.45);
+        }
+    }
+    if (wear == WEAR_GROUND && side > 0.0 && rise < GRIME_HEIGHT * 1.2) {
+        // Thickest at the foot and thinning upwards in uneven streaks, splashed higher here and there.
+        let streaks = value_noise(vec2<f32>(along * 2.0, rise * 5.0));
+        let grime = (1.0 - smoothstep(0.0, GRIME_HEIGHT * (0.6 + 0.6 * streaks), rise)) * (0.55 + 0.45 * streaks);
+        color = mix(color, climate.dirt.rgb * 0.75, grime * side * GRIME_MOST);
+    } else if (wear == WEAR_SEA && side > 0.0) {
+        let above = input.relative.z + globals.terrain_origin.z - globals.terrain_scale.w;
+        if (above > RUST_REACH) {
+            return color;
+        }
+        let band = 1.0 - smoothstep(WATERLINE_BAND * 0.5, WATERLINE_BAND, above);
+        // Streaks run straight down the hull: noise across it only, stretched up it.
+        let streak = smoothstep(0.62, 0.85, value_noise(vec2<f32>(along * 3.0, above * 0.12)));
+        let rust = streak * (1.0 - smoothstep(0.0, RUST_REACH, above)) * side;
+        color = mix(color, RUST_COLOR, rust * RUST_MOST);
+        color = color * mix(1.0, WATERLINE_DARK, band * side);
+    }
+    return color;
+}
+
 @fragment
 fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     // Worked out before any branch, as screen-space rates of change must be.
     let tread_width = fwidth(input.tread.x);
-    if (input.material == GLOW || input.morph >= 1.0) {
+    let plate_rate = fwidth(input.body.xy);
+    let kind = input.material & MATERIAL_MASK;
+    if (kind == GLOW || input.morph >= 1.0) {
         // With bloom on, glowing parts shine past white and glow, until they turn into dots.
         if (input.morph >= 1.0) {
             return vec4<f32>(on_screen(input.albedo), 1.0);
@@ -519,6 +632,8 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
         let shade = mix(TREAD_GAP_SHADE, 1.0, link);
         let mean = mix(TREAD_GAP_SHADE, 1.0, 0.62);
         albedo = albedo * mix(shade, mean, smoothstep(TREAD_FADE.x, TREAD_FADE.y, tread_width));
+    } else {
+        albedo = weathered(albedo, input, kind, plate_rate, distance, normal.z);
     }
     // Deepen shaded faces at play distance, where small changes of material are hard to see.
     // Keep the close model as it was and fade the adjustment as it becomes a strategic dot.
@@ -527,15 +642,19 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
         ambient * open * mix(1.0, 0.80, play_contrast)
         + climate.sun.rgb * sun * mix(1.0, open, SUN_OCCLUSION) * mix(1.0, 1.06, play_contrast)
     );
-    // Metal shines sharply, paint softly.
-    var shininess = 20.0;
-    var strength = 0.18;
-    if (input.material == METAL) {
-        shininess = 48.0;
-        strength = 0.35;
-    } else if (input.material == GLASS) {
+    // Metal shines sharply, matte paint softly, and glass mirrors the sky.
+    var shininess = 14.0;
+    var strength = 0.12;
+    var mirrored = vec3<f32>(0.0);
+    if (kind == METAL) {
+        shininess = 64.0;
+        strength = 0.45;
+    } else if (kind == GLASS) {
         shininess = 70.0;
         strength = 0.9;
+        let up = reflect(-to_eye, normal).z;
+        let fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, to_eye), 0.0), 5.0);
+        mirrored = mix(climate.sky_horizon.rgb, climate.sky_zenith.rgb, sqrt(clamp(up, 0.0, 1.0))) * mix(0.25, 1.0, fresnel) * input.land.y;
     }
     let halfway = normalize(LIGHT + to_eye);
     let shine = pow(max(dot(normal, halfway), 0.0), shininess) * strength * step(0.0, sun);
@@ -543,7 +662,7 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     // ground: more from further out, where units are small and the ground busy around them.
     let rim_strength = mix(RIM_NEAR, RIM_FAR, smoothstep(RIM_NEAR_DISTANCE, RIM_FAR_DISTANCE, distance));
     let rim = pow(1.0 - max(dot(normal, to_eye), 0.0), 3.0) * rim_strength;
-    let lit = diffuse + vec3<f32>(shine) + rim * mix(input.albedo, vec3<f32>(1.0), 0.5);
+    let lit = diffuse + vec3<f32>(shine) + mirrored + rim * mix(input.albedo, vec3<f32>(1.0), 0.5);
     return vec4<f32>(mix(tone(hazed(lit, input.relative)), on_screen(input.albedo), input.morph), 1.0);
 }
 
