@@ -324,10 +324,18 @@ pub enum Shape {
     Boulder,
     /// A flat, broken slab of stone.
     Slab,
+    /// Ground cover (`render::cover`): a tuft of grass blades fanning out from the ground.
+    GrassTuft,
+    /// A few blades with blossoms on top, in the instance's hull color.
+    Flower,
+    /// A small stone.
+    Pebble,
+    /// A clump of reeds standing in the shallows, with dark heads, in the hull color.
+    Reed,
 }
 
 impl Shape {
-    pub const ALL: [Self; 148] = [
+    pub const ALL: [Self; 152] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -476,6 +484,10 @@ impl Shape {
         Self::Snag,
         Self::Boulder,
         Self::Slab,
+        Self::GrassTuft,
+        Self::Flower,
+        Self::Pebble,
+        Self::Reed,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -509,6 +521,10 @@ impl Shape {
                 | Self::Smoke
                 | Self::Wake
                 | Self::Scar
+                | Self::GrassTuft
+                | Self::Flower
+                | Self::Pebble
+                | Self::Reed
                 | Self::Apron
                 | Self::Beam
                 | Self::Cable
@@ -683,6 +699,9 @@ pub mod motion {
     /// A track or a wheel, its links or tread crawling along the shape's length by how far its
     /// side of the vehicle has driven (`render::ride`): the left side's (x below 0) or the right's.
     pub const TREAD: u32 = 1 << 16;
+    /// A tree or bush, bending with the wind from its foot, the pivot: the higher up, the
+    /// further, in the gusts the grass shows (`vs_unit`).
+    pub const SWAY: u32 = 1 << 17;
     /// The bits that hold the material.
     pub const MATERIAL_MASK: u32 = 0xff;
     /// How far up the top byte holds how open the vertex is to the sky: 255 for nothing in
@@ -2372,57 +2391,67 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // Scenery: bark and dead wood are painted as the body (the instance's hull color),
         // leaves in its own color, so that each tree can be tinted apart.
         Shape::Tree => {
-            mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [-0.5, -0.24], [0.08, 0.06], 6);
-            mesh.paint(Material::Trim);
-            mesh.frustum([0.0, 0.0], [-0.36, 0.0], [0.5, 0.14], 8);
-            mesh.frustum([0.0, 0.0], [-0.12, 0.24], [0.42, 0.1], 8);
-            mesh.frustum([0.0, 0.0], [0.1, 0.5], [0.32, 0.0], 7);
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                mesh.paint(Material::Hull);
+                mesh.frustum([0.0, 0.0], [-0.5, -0.24], [0.08, 0.06], 6);
+                mesh.paint(Material::Trim);
+                mesh.frustum([0.0, 0.0], [-0.36, 0.0], [0.5, 0.14], 8);
+                mesh.frustum([0.0, 0.0], [-0.12, 0.24], [0.42, 0.1], 8);
+                mesh.frustum([0.0, 0.0], [0.1, 0.5], [0.32, 0.0], 7);
+            });
         }
         Shape::Broadleaf => {
-            mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [-0.5, -0.05], [0.09, 0.06], 6);
-            mesh.beam([0.0, 0.0, -0.18], [0.17, 0.08, 0.02], 0.035, 0.035);
-            mesh.beam([0.0, 0.0, -0.14], [-0.15, -0.07, 0.04], 0.03, 0.03);
-            mesh.paint(Material::Trim);
-            mesh.ball([0.0, 0.0, 0.12], 0.33, 8, 4);
-            mesh.ball([0.17, 0.09, 0.02], 0.25, 7, 4);
-            mesh.ball([-0.16, -0.07, 0.05], 0.26, 7, 4);
-            mesh.ball([0.03, -0.18, 0.24], 0.22, 7, 4);
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                mesh.paint(Material::Hull);
+                mesh.frustum([0.0, 0.0], [-0.5, -0.05], [0.09, 0.06], 6);
+                mesh.beam([0.0, 0.0, -0.18], [0.17, 0.08, 0.02], 0.035, 0.035);
+                mesh.beam([0.0, 0.0, -0.14], [-0.15, -0.07, 0.04], 0.03, 0.03);
+                mesh.paint(Material::Trim);
+                mesh.ball([0.0, 0.0, 0.12], 0.33, 8, 4);
+                mesh.ball([0.17, 0.09, 0.02], 0.25, 7, 4);
+                mesh.ball([-0.16, -0.07, 0.05], 0.26, 7, 4);
+                mesh.ball([0.03, -0.18, 0.24], 0.22, 7, 4);
+            });
         }
         Shape::Palm => {
-            mesh.paint(Material::Hull);
-            // A trunk curving up and over in four rings, narrowing as it goes.
-            let trunk = [[0.0, 0.0, -0.46], [0.03, 0.0, -0.22], [0.08, 0.0, 0.02], [0.14, 0.0, 0.22]];
-            for (index, pair) in trunk.windows(2).enumerate() {
-                let half = 0.05 - index as f32 * 0.008;
-                mesh.beam(pair[0], pair[1], half, half);
-            }
-            let crown = [0.14, 0.0, 0.24];
-            mesh.ball(crown, 0.06, 6, 3);
-            mesh.paint(Material::Trim);
-            for index in 0..7 {
-                let angle = 0.4 + index as f32 / 7.0 * std::f32::consts::TAU;
-                let (x, y) = (angle.cos(), angle.sin());
-                let mid = [crown[0] + x * 0.2, crown[1] + y * 0.2, crown[2] + 0.06];
-                let tip = [crown[0] * 0.5 + x * 0.36, y * 0.42, crown[2] - 0.12];
-                mesh.beam(crown, mid, 0.05, 0.012);
-                mesh.beam(mid, tip, 0.04, 0.01);
-            }
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                mesh.paint(Material::Hull);
+                // A trunk curving up and over in four rings, narrowing as it goes.
+                let trunk = [[0.0, 0.0, -0.46], [0.03, 0.0, -0.22], [0.08, 0.0, 0.02], [0.14, 0.0, 0.22]];
+                for (index, pair) in trunk.windows(2).enumerate() {
+                    let half = 0.05 - index as f32 * 0.008;
+                    mesh.beam(pair[0], pair[1], half, half);
+                }
+                let crown = [0.14, 0.0, 0.24];
+                mesh.ball(crown, 0.06, 6, 3);
+                mesh.paint(Material::Trim);
+                for index in 0..7 {
+                    let angle = 0.4 + index as f32 / 7.0 * std::f32::consts::TAU;
+                    let (x, y) = (angle.cos(), angle.sin());
+                    let mid = [crown[0] + x * 0.2, crown[1] + y * 0.2, crown[2] + 0.06];
+                    let tip = [crown[0] * 0.5 + x * 0.36, y * 0.42, crown[2] - 0.12];
+                    mesh.beam(crown, mid, 0.05, 0.012);
+                    mesh.beam(mid, tip, 0.04, 0.01);
+                }
+            });
         }
         Shape::Shrub => {
-            mesh.ball([0.0, 0.0, -0.08], 0.4, 8, 4);
-            mesh.ball([0.22, 0.14, -0.02], 0.27, 7, 3);
-            mesh.ball([-0.22, 0.1, -0.06], 0.27, 7, 3);
-            mesh.ball([0.02, -0.22, 0.02], 0.26, 7, 3);
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                mesh.ball([0.0, 0.0, -0.08], 0.4, 8, 4);
+                mesh.ball([0.22, 0.14, -0.02], 0.27, 7, 3);
+                mesh.ball([-0.22, 0.1, -0.06], 0.27, 7, 3);
+                mesh.ball([0.02, -0.22, 0.02], 0.26, 7, 3);
+            });
         }
         Shape::Snag => {
-            mesh.paint(Material::Hull);
-            mesh.frustum([0.0, 0.0], [-0.5, 0.32], [0.12, 0.05], 6);
-            mesh.frustum([0.0, 0.0], [0.32, 0.42], [0.05, 0.0], 5);
-            mesh.beam([0.0, 0.0, -0.05], [0.3, 0.06, 0.22], 0.03, 0.03);
-            mesh.beam([0.0, 0.0, 0.08], [-0.26, -0.1, 0.3], 0.026, 0.026);
-            mesh.beam([0.0, 0.0, 0.2], [0.06, 0.22, 0.38], 0.02, 0.02);
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                mesh.paint(Material::Hull);
+                mesh.frustum([0.0, 0.0], [-0.5, 0.32], [0.12, 0.05], 6);
+                mesh.frustum([0.0, 0.0], [0.32, 0.42], [0.05, 0.0], 5);
+                mesh.beam([0.0, 0.0, -0.05], [0.3, 0.06, 0.22], 0.03, 0.03);
+                mesh.beam([0.0, 0.0, 0.08], [-0.26, -0.1, 0.3], 0.026, 0.026);
+                mesh.beam([0.0, 0.0, 0.2], [0.06, 0.22, 0.38], 0.02, 0.02);
+            });
         }
         Shape::Boulder => {
             let outline = [[-0.5, 0.0], [-0.32, -0.4], [0.08, -0.5], [0.44, -0.24], [0.5, 0.18], [0.2, 0.48], [-0.28, 0.42]];
@@ -2431,6 +2460,46 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.prism(&outline, [-0.2, 0.16], [1.0, 0.8]);
             mesh.paint(Material::Trim);
             mesh.prism(&outline, [0.16, 0.5], [0.8, 0.36]);
+        }
+        Shape::GrassTuft => {
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                // Blades of uneven length fanning out every which way from one clump.
+                for index in 0..7 {
+                    let angle = 0.5 + index as f32 * 2.4;
+                    let (x, y) = (angle.cos(), angle.sin());
+                    let reach = 0.22 + 0.07 * (index % 4) as f32;
+                    mesh.beam([x * 0.03, y * 0.03, -0.47], [x * reach, y * reach, 0.44 - 0.12 * (index % 3) as f32], 0.05, 0.012);
+                }
+            });
+        }
+        Shape::Flower => {
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                let heads = [[0.18, 0.05, 0.36], [-0.12, 0.16, 0.3], [-0.06, -0.2, 0.4]];
+                for head in heads {
+                    mesh.beam([0.0, 0.0, -0.47], head, 0.03, 0.03);
+                }
+                mesh.paint(Material::Hull);
+                for head in heads {
+                    mesh.ball(head, 0.07, 5, 2);
+                }
+            });
+        }
+        Shape::Pebble => {
+            let outline = [[-0.5, -0.1], [-0.2, -0.45], [0.3, -0.35], [0.5, 0.1], [0.15, 0.48], [-0.35, 0.35]];
+            mesh.prism(&outline, [-0.5, 0.1], [0.85, 1.0]);
+            mesh.prism(&outline, [0.1, 0.5], [1.0, 0.4]);
+        }
+        Shape::Reed => {
+            mesh.moving(motion::SWAY, [0.0, 0.0, -0.5], |mesh| {
+                let tops = [[0.12, 0.04, 0.44], [-0.1, 0.12, 0.38], [0.02, -0.14, 0.47], [-0.16, -0.06, 0.3]];
+                for top in tops {
+                    mesh.beam([top[0] * 0.3, top[1] * 0.3, -0.47], top, 0.025, 0.025);
+                }
+                mesh.paint(Material::Hull);
+                for top in tops.iter().take(2) {
+                    mesh.beam([top[0] * 0.95, top[1] * 0.95, top[2] - 0.16], [top[0], top[1], top[2] - 0.02], 0.045, 0.045);
+                }
+            });
         }
         Shape::Slab => {
             let outline = [[-0.5, -0.2], [-0.25, -0.46], [0.2, -0.4], [0.5, -0.05], [0.36, 0.38], [-0.1, 0.46], [-0.44, 0.22]];
@@ -5088,6 +5157,7 @@ pub(super) mod tests {
         assert!(shader.contains(&format!("const FOOT_LIFT: f32 = {FOOT_LIFT};")));
         assert!(shader.contains(&format!("const TREAD_LINKS: f32 = {:.1};", crate::render::ride::LINKS)));
         assert!(shader.contains(&format!("const TREAD: u32 = {}u;", motion::TREAD)));
+        assert!(shader.contains(&format!("const SWAY: u32 = {}u;", motion::SWAY)));
     }
 
     #[test]

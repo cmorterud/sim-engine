@@ -7,6 +7,7 @@ pub mod climate;
 pub mod detail;
 pub mod effects;
 pub mod flora;
+pub mod cover;
 pub mod bloom;
 mod gpu_timing;
 pub mod instances;

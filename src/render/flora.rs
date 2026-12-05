@@ -103,7 +103,7 @@ const SNAG_LEAN: f32 = 0.1;
 const TREE_LEAN: f32 = 0.05;
 
 /// A number from 0 to 1 that depends only on `seed`.
-fn noise(seed: u64) -> f32 {
+pub(super) fn noise(seed: u64) -> f32 {
     let mut value = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
     value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
