@@ -109,6 +109,8 @@ pub struct UnitInstanceRaw {
     /// The color of parts that glow, then the action, from 0 to 1: how hard guns are kicking
     /// back from a shot, or how brightly working lights shine.
     pub glow: [u8; 4],
+    /// What is painted on it (`marks`): a hull number for a vehicle or ship, 0 for nothing.
+    pub marks: u32,
 }
 
 fn byte(value: f32) -> u8 {
@@ -155,8 +157,23 @@ fn instance(center: [f64; 3], size: [f32; 3], heading: [f32; 2], color: [f32; 3]
         color: [color[0], color[1], color[2], icon_px],
         hull: bytes(color),
         glow: bytes(color),
+        marks: 0,
     }
 }
+
+/// A unit's marks (`UnitInstanceRaw::marks`, `fs_unit`): a hull number from 10 to 99, the same
+/// for the unit all its life and scattered so that neighbours differ, with the bit above its
+/// byte set for one that moves. Structures carry none.
+pub(super) fn marks(unit: &UnitView) -> u32 {
+    if unit.is_structure {
+        return 0;
+    }
+    let scattered = unit.id.0.wrapping_mul(2_654_435_761) >> 16;
+    (10 + scattered % 90) | MARKS_MOBILE
+}
+
+/// The bit of a part's marks that says it is a vehicle's or ship's, which wears its number.
+pub const MARKS_MOBILE: u32 = 1 << 8;
 
 /// Whether a part is so far from the eye that all of it is drawn as its tactical dot, as the
 /// shader works out for each of its vertices (`dot_morph`): a square in its team color, the same
@@ -1656,9 +1673,11 @@ pub fn build_unit_instances(
                 .map_or(0, |rate| {
                     byte(((time * f64::from(rate) + f64::from(unit.id.0) * 0.618) % 1.0) as f32)
                 });
+            let numbered = marks(unit);
             let animated = |mut instance: UnitInstanceRaw, phase: u8| {
                 instance.hull[3] = phase;
                 instance.glow[3] = action;
+                instance.marks = numbered;
                 instance
             };
             if is_selected {

@@ -106,6 +106,7 @@ mod tests {
             color: [1.0, 1.0, 1.0, icon],
             hull: [0; 4],
             glow: [0; 4],
+            marks: 0,
         }
     }
 

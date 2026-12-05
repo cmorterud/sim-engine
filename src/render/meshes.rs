@@ -5235,6 +5235,7 @@ pub(super) mod tests {
         assert!(shader.contains(&format!("const TREAD: u32 = {}u;", motion::TREAD)));
         assert!(shader.contains(&format!("const SWAY: u32 = {}u;", motion::SWAY)));
         assert!(shader.contains(&format!("const WEAR_SHIFT: u32 = {}u;", motion::WEAR_SHIFT)));
+        assert!(shader.contains(&format!("const MARKS_MOBILE: u32 = {}u;", super::super::instances::MARKS_MOBILE)));
         for (name, value) in [("NONE", wear::NONE), ("GROUND", wear::GROUND), ("SEA", wear::SEA), ("SEAMS", wear::SEAMS)] {
             assert!(shader.contains(&format!("const WEAR_{name}: u32 = {value}u;")), "WEAR_{name}");
         }
