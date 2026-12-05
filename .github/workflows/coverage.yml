@@ -3,18 +3,19 @@ name: Coverage
 # How much of the code the tests run (README, Validate): line coverage by area and by file, in
 # the run's summary, the full report, browsable line by line, as an artifact, and the README's
 # coverage badge. It measures and never fails a build, and the website does not wait for it.
+# Nightly, not on every push: an instrumented run takes about an hour of a runner, and on a busy
+# day of merges those runs held runners that pull requests were waiting for. A night when main
+# has not moved since the last measured commit measures nothing. Run it by hand for a fresh
+# number sooner.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "11 5 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One run at a time, and a running one is never cancelled: an instrumented run takes close to an
-# hour, longer than main usually goes between merges, so cancelling on each push meant almost no
-# run finished. A newer push waits, and replaces any older one still waiting, so the next run
-# measures main's newest commit.
+# One run at a time, and a running one is never cancelled.
 concurrency:
   group: coverage-${{ github.ref }}
   cancel-in-progress: false
@@ -26,8 +27,37 @@ env:
   CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
 
 jobs:
+  # A nightly run measures only when main has moved since the last nightly run that passed. A run
+  # by hand always measures.
+  changed:
+    name: Has main moved
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != schedule ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow coverage.yml --branch main --event schedule \
+            --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Main has not moved since ${last::7} was measured, so this night measures nothing." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   coverage:
     name: Coverage
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-latest
     # The tests alone take 50 to 60 minutes instrumented; 60 cut some runs off just short.
     timeout-minutes: 120
