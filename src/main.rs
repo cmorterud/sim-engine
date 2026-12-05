@@ -145,6 +145,8 @@ Usage: sim-engine [options]
                        instead of sweeping the zoom, and --capture a picture of the world
                        alone, without the interface, every twentieth of the run, named by
                        its tick
+  --capture-ui         With --look-at, keep the interface in the pictures, as for a
+                       campaign level's objectives and markers
   --soak <matches>     Play and replay AI-vs-AI matches, and report on the exit criteria
   --threads <n>        Threads for --soak (default 6)
   --strategies <blue>,<red>
@@ -240,6 +242,9 @@ Usage: sim-engine [options]
   --tutorial           Play the tutorial (data/tutorial.toml): short lessons on the controls,
                        the economy, what things cost, and counters
   --lesson <id>        With --tutorial, start at this lesson instead of the first
+  --campaign           Play the campaign (data/campaign.toml): missions against a scripted
+                       enemy, each with a base already standing on both sides
+  --level <id>         With --campaign, play this level instead of the first
 
 Controls:
   Left-drag or click   Select your units. A box over fighting units and engineers or
@@ -324,6 +329,8 @@ struct Options {
     capture_dir: Option<PathBuf>,
     /// With --autotest, a fixed view to hold instead of the zoom sweep: where, and how high.
     look_at: Option<[f64; 3]>,
+    /// With --look-at, keep the interface in the pictures.
+    capture_ui: bool,
     soak: Option<u64>,
     /// Print the balance harness's measurements of today's unit data (BALANCE.md).
     balance: bool,
@@ -359,6 +366,8 @@ struct Options {
     record: Option<PathBuf>,
     /// Play the tutorial (data/tutorial.toml) instead of a match, from this lesson, or the first.
     tutorial: Option<Option<String>>,
+    /// Play the campaign (data/campaign.toml) instead of a match, this level, or the first.
+    campaign: Option<Option<String>>,
     /// How much the land and sea draw, if not the platform's default.
     quality: Option<Quality>,
     /// Draw with bloom, which is off unless asked for (render/bloom.rs).
@@ -453,6 +462,8 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.replay = params.get("replay");
     // `?tutorial` starts at the first lesson, and `?tutorial=<id>` at that one.
     options.tutorial = params.has("tutorial").then(|| params.get("tutorial").filter(|id| !id.is_empty()));
+    // `?campaign` starts at the first level, and `?campaign=<id>` at that one.
+    options.campaign = params.has("campaign").then(|| params.get("campaign").filter(|id| !id.is_empty()));
     options.quality = params.get("quality").and_then(|name| Quality::parse(&name));
     options.bloom = params.get("bloom").and_then(|name| parse_switch(&name)) == Some(true);
     Ok(Some(options))
@@ -514,6 +525,7 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--autotest" => options.autotest_seconds = Some(number("--autotest", value("--autotest")?)? as u32),
             "--fast-forward" => options.fast_forward = number("--fast-forward", value("--fast-forward")?)? as u32,
             "--capture" => options.capture_dir = Some(PathBuf::from(value("--capture")?)),
+            "--capture-ui" => options.capture_ui = true,
             "--look-at" => {
                 let given = value("--look-at")?;
                 let numbers: Vec<f64> = given.split(',').map(|part| part.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| format!("--look-at takes x,y,altitude, not {given}"))?;
@@ -594,6 +606,8 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--record" => options.record = Some(PathBuf::from(value("--record")?)),
             "--tutorial" => options.tutorial = Some(options.tutorial.flatten()),
             "--lesson" => options.tutorial = Some(Some(value("--lesson")?)),
+            "--campaign" => options.campaign = Some(options.campaign.flatten()),
+            "--level" => options.campaign = Some(Some(value("--level")?)),
             "--help" | "-h" => return Err(USAGE.to_string()),
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
@@ -731,6 +745,18 @@ fn main() {
             }
         },
     };
+    // The campaign's first level, or the one asked for.
+    let campaign_start = match &options.campaign {
+        None => None,
+        Some(None) => Some(0),
+        Some(Some(id)) => match sim_engine::sim::campaign::position(id) {
+            Some(index) => Some(index),
+            None => {
+                let ids: Vec<&str> = sim_engine::sim::campaign::all().iter().map(|level| level.id.as_str()).collect();
+                return cannot_start(&format!("unknown campaign level {id}: the levels are {}", ids.join(", ")));
+            }
+        },
+    };
     let generated = match options.generate.as_ref().map(sim_engine::sim::maps::MapSettings::chosen) {
         None => None,
         Some(Ok(settings)) => Some(settings),
@@ -741,6 +767,7 @@ fn main() {
         println!("map {}: {} km, {} materiel deposits, {} trees and {} rocks", map.name, map.map_units / 1024, map.deposits.len(), trees, map.scenery.len() - trees);
     };
     let map_source = match &options.map {
+        _ if campaign_start.is_some() => MapSource::campaign(campaign_start.expect("just checked")),
         _ if tutorial_start.is_some() => MapSource::Lesson(Arc::new(sim_engine::sim::lessons::all().swap_remove(tutorial_start.expect("just checked")))),
         _ if scenario.is_some() => MapSource::Scenario(Arc::new(scenario.expect("just checked"))),
         _ if generated.is_some() => {
@@ -1028,6 +1055,10 @@ fn online_banner(ctx: &egui::Context, status: &OnlineStatus) {
 /// text goes in whole, so that the replay plays without the file. Options that do not make a
 /// map, a bad map file among them, come out as the skirmish map; `main` has refused them already.
 fn map_ref_of(options: &Options) -> MapRef {
+    if let Some(level) = &options.campaign {
+        let id = level.clone().unwrap_or_else(|| sim_engine::sim::campaign::all()[0].id.clone());
+        return MapRef::Campaign { id };
+    }
     match (&options.scenario, &options.generate, options.map.as_deref()) {
         (Some(id), _, _) => MapRef::Scenario { id: id.clone() },
         (None, Some(choices), _) => MapRef::Generated { choices: choices.clone() },
@@ -1283,7 +1314,7 @@ struct MapInfo {
 /// The colors a map is drawn in (render/climate.rs), by its name.
 fn climate_of(source: &MapSource) -> Climate {
     match source {
-        MapSource::Map(map) | MapSource::Teams(map, _) => Climate::for_map(&map.name),
+        MapSource::Map(map) | MapSource::Teams(map, _) | MapSource::Campaign(_, map) => Climate::for_map(&map.name),
         MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) | MapSource::Lesson(_) => Climate::default(),
     }
 }
@@ -1291,7 +1322,7 @@ fn climate_of(source: &MapSource) -> Climate {
 /// What grows on a map, and what its rocks are like (render/flora.rs), by its name.
 fn flora_of(source: &MapSource) -> Flora {
     match source {
-        MapSource::Map(map) | MapSource::Teams(map, _) => Flora::for_map(&map.name),
+        MapSource::Map(map) | MapSource::Teams(map, _) | MapSource::Campaign(_, map) => Flora::for_map(&map.name),
         MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) | MapSource::Lesson(_) => Flora::default(),
     }
 }
@@ -2342,6 +2373,13 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
         MapSource::Playtest => "Playtest".to_string(),
         MapSource::Scenario(scenario) => scenario.title.clone(),
         MapSource::Lesson(_) => "Tutorial".to_string(),
+        MapSource::Campaign(level, _) => sim_engine::sim::campaign::all()[*level].title.clone(),
+    };
+    // The campaign level's briefing, objectives and radio (`sim_engine::campaign_panel`).
+    // Not for a replay of a level, which plays the recording back as any replay does.
+    let mut campaign = match &map_source {
+        MapSource::Campaign(level, _) if replay.is_none() => Some(sim_engine::campaign_panel::CampaignPanel::new(*level)),
+        _ => None,
     };
     // The tutorial walking the player through its lessons, each a match of its own on the same
     // ground (`sim_engine::tutorial`).
@@ -2400,6 +2438,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
         _ if replay.is_some() => CommandSource::Replay(replay.expect("just checked")),
         // Playtest captures use the same opening orders as interactive play.
         (_, false) if scenario_start.is_some() || tutorial.is_some() => CommandSource::Player,
+        (_, false) if campaign.is_some() => CommandSource::Campaign(campaign.as_ref().map_or(0, sim_engine::campaign_panel::CampaignPanel::index)),
         (Some(seconds), true) => CommandSource::Script { seed, ticks: fast_forward + seconds * 10 },
         (Some(seconds), false) => CommandSource::AiVsAi { seed, ticks: fast_forward + seconds * 10 },
         (None, true) => CommandSource::Player,
@@ -2407,7 +2446,9 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
         (None, false) => CommandSource::PlayerVsAi { seed, difficulty, strategy },
     };
     let viewer = if watching { watch_view } else { is_match.then_some(player_team()) };
-    let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario, linger: watching && autotest_seconds.is_none() };
+    // A campaign level waits behind its briefing.
+    let briefing = campaign.is_some() && (autotest_seconds.is_none() || fast_forward == 0);
+    let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario || briefing, linger: watching && autotest_seconds.is_none() };
     // Every match and watched AI match is recorded, for saving as a replay; a replay itself,
     // the battle and the playtest scenarios are not.
     let record = (is_match && replay.is_none() && online.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
@@ -2455,6 +2496,9 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     }
     // A lesson starts over what it is about.
     if let Some([x, y, altitude]) = tutorial.as_ref().and_then(|tutorial| tutorial.lesson().camera) {
+        camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
+    }
+    if let Some([x, y, altitude]) = campaign.as_ref().map(|campaign| campaign.level().camera) {
         camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
     }
     if let Some([x, y, altitude]) = autotest.as_ref().and_then(|test| test.look_at) {
@@ -3300,6 +3344,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             tutorial.update(&sim_engine::tutorial::Seen { snapshot: &snapshot, selected: &selected, db: &map.blueprints, focus: camera.focus(), altitude: camera.altitude() });
                         }
                         let mut tutorial_actions = Vec::new();
+                        let mut campaign_actions = Vec::new();
                         let mut trails = if is_match { ui::build_trails(&session.previous, &snapshot, alpha, &selected) } else { Vec::new() };
                         ui::estimate_arrivals(&mut trails, &snapshot, &map.blueprints);
                         orders_view_strength = if shift_held {
@@ -3463,6 +3508,15 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 if let Some(tutorial) = tutorial.as_mut() {
                                     tutorial.show(ctx, &camera, &map.heights, &map.blueprints, pixels_per_point, &mut tutorial_actions);
                                 }
+                                if let Some(campaign) = campaign.as_mut() {
+                                    // Without the briefing, as when a test runs the level.
+                                    // A test run from the start shows the briefing, for a picture of it.
+                                    if autotest_seconds.is_some() && fast_forward > 0 && campaign.briefing() {
+                                        campaign_actions.push(sim_engine::campaign_panel::CampaignAction::Begin);
+                                        campaign.skip_briefing();
+                                    }
+                                    campaign.show(ctx, &camera, &map.heights, snapshot.campaign.as_deref(), snapshot.tick, pixels_per_point, cfg!(target_arch = "wasm32"), &mut campaign_actions);
+                                }
                                 ui::control_group_bar(ctx, &group_rows, &snapshot, player_team(), &map.blueprints, &selected, &mut actions);
                                 ui::quick_select_bar(ctx, &snapshot, player_team(), &map.blueprints, &selected, camera.focus(), &mut quick_select, &mut actions);
                                 ui::command_panel(ctx, &snapshot, &selected, &map.blueprints, armed, &mut actions);
@@ -3470,7 +3524,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     ui::placement_hint(ctx, &map.blueprints, blueprint);
                                 }
                                 // The tutorial's panel offers its own retry.
-                                if let Some(result) = snapshot.match_result.filter(|_| tutorial.is_none()) {
+                                if let Some(result) = snapshot.match_result.filter(|_| tutorial.is_none() && campaign.is_none()) {
                                     ui::match_end_window(ctx, result, player_team(), &mut actions);
                                 }
                                 if let Some(status) = session.online.as_ref().and_then(|status| status.lock().ok().map(|status| status.clone())) {
@@ -3497,6 +3551,24 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 let start = lesson.commander.or_else(|| lesson.blue.first().and_then(|group| group.at)).unwrap_or_default();
                                 let [x, y, altitude] = lesson.camera.unwrap_or([start[0], start[1], STARTING_ALTITUDE as i32]);
                                 camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
+                            }
+                        }
+                        for action in campaign_actions {
+                            match action {
+                                sim_engine::campaign_panel::CampaignAction::Begin => {
+                                    if let Some(driver) = &session.driver {
+                                        driver.set_paused(false);
+                                    }
+                                }
+                                sim_engine::campaign_panel::CampaignAction::Restart => {
+                                    if let Some(campaign) = campaign.as_mut() {
+                                        campaign.reset();
+                                        let [x, y, altitude] = campaign.level().camera;
+                                        camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
+                                    }
+                                    actions.push(UiAction::Restart);
+                                }
+                                sim_engine::campaign_panel::CampaignAction::LookAt(at) => actions.push(UiAction::CenterCamera(at)),
                             }
                         }
                         for action in actions.into_iter().flat_map(UiAction::flatten) {
@@ -3633,10 +3705,17 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         Some(replay) => (replay.scenario().expect("checked when opened"), CommandSource::Replay(replay)),
                                         None if watching => (map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units())),
                                         None if tutorial.is_some() => (map_source.scenario(seed).with_fog_of_war(fog), CommandSource::Player),
-                                        None => (map_source.scenario(seed).with_fog_of_war(fog), CommandSource::PlayerVsAi { seed, difficulty, strategy }),
+                                        None => match &map_source {
+                                            MapSource::Campaign(level, _) => (map_source.scenario(seed).with_fog_of_war(fog), CommandSource::Campaign(*level)),
+                                            _ => (map_source.scenario(seed).with_fog_of_war(fog), CommandSource::PlayerVsAi { seed, difficulty, strategy }),
+                                        },
                                     };
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });
                                     session = Session::start(scenario, source, driver_options, record);
+                                    // A campaign level starts again behind its briefing.
+                                    if let Some(campaign) = campaign.as_mut() {
+                                        campaign.reset();
+                                    }
                                     selection.clear();
                                     placing = None;
                                     line_start = None;
@@ -3702,7 +3781,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     let name = if test.look_at.is_some() { format!("tick_{:05}.bmp", session.current.tick) } else { format!("zoom_{:03}.bmp", (point * 100.0) as u32) };
                                     let path = directory.join(name);
                                     // A fixed view is of the world alone, without the interface.
-                                    let ui = if test.look_at.is_some() { None } else { Some(&ui_frame) };
+                                    let ui = if test.look_at.is_some() && !options.capture_ui { None } else { Some(&ui_frame) };
                                     match capture(&mut renderer, &scene, ui, &path, options.bloom_both) {
                                         Ok(()) => println!(
                                             "captured {} at altitude {:.0}, {} units, {} projectiles",

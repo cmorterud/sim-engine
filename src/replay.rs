@@ -40,6 +40,8 @@ pub enum MapRef {
     Scenario { id: String },
     /// A map file of the player's own, its whole text (`maps::MapSettings::from_file`).
     Custom { toml: String },
+    /// A campaign level, by id (`campaign::find`). The recording holds its script's commands.
+    Campaign { id: String },
 }
 
 impl MapRef {
@@ -54,6 +56,7 @@ impl MapRef {
                 MapSource::Map(Arc::new(crate::sim::maps::generate(&settings)))
             }
             Self::Custom { toml } => MapSource::Map(Arc::new(crate::sim::maps::generate(&crate::sim::maps::MapSettings::from_file(toml)?))),
+            Self::Campaign { id } => MapSource::campaign(crate::sim::campaign::position(id).ok_or_else(|| format!("this game has no campaign level called {id}"))?),
             Self::Scenario { id } => MapSource::Scenario(Arc::new(crate::sim::playtest_scenarios::find(id).ok_or_else(|| format!("this game has no scenario called {id}"))?)),
         };
         source.teams(per_team.max(1)).ok_or_else(|| format!("the map has no starts for {per_team}v{per_team}"))
@@ -455,6 +458,8 @@ mod tests {
     fn every_map_kind_resolves() {
         assert!(MapRef::Skirmish.resolve(1).is_ok());
         assert!(MapRef::Playtest.resolve(1).is_ok());
+        assert!(MapRef::Campaign { id: "the_narrows".into() }.resolve(1).is_ok());
+        assert!(MapRef::Campaign { id: "nowhere".into() }.resolve(1).is_err());
         assert!(MapRef::Bundled { name: "scattered_isles".into() }.resolve(4).is_ok());
         assert!(MapRef::Bundled { name: "highland".into() }.resolve(4).is_err());
         assert!(MapRef::Generated { choices: Choices { kind: "passes".into(), size_km: Some(5), ..Choices::default() } }.resolve(1).is_ok());

@@ -27,6 +27,9 @@ const MINIMAP_NUCLEAR_RADIUS: f32 = 5.0;
 const MOST_PIXELS: usize = 256;
 /// Where the panel below the economy starts, remembered from the last frame.
 const BELOW_ECONOMY: &str = "below economy";
+/// Where the map itself last drew on screen, kept in the context's memory for others to mark
+/// places on it, such as the campaign's objectives.
+pub const MAP_RECT: &str = "minimap map rect";
 /// Where the panel below the minimap starts, remembered from the last frame.
 const BELOW_MINIMAP: &str = "below minimap";
 
@@ -237,6 +240,7 @@ impl Minimap {
                 let (outer, _) = ui.allocate_exact_size(Vec2::splat(MINIMAP_SIZE + GRID_LABEL), Sense::hover());
                 let rect = Rect::from_min_size(outer.min + Vec2::splat(GRID_LABEL), Vec2::splat(MINIMAP_SIZE));
                 let response = ui.interact(rect, egui::Id::new("minimap map"), Sense::click_and_drag());
+                ui.ctx().data_mut(|data| data.insert_temp(egui::Id::new(MAP_RECT), rect));
                 draw_grid_labels(ui.painter(), rect);
                 let painter = ui.painter_at(rect);
                 painter.image(land_id, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);

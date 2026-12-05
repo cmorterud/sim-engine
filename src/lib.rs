@@ -4,6 +4,8 @@ pub mod ai;
 pub mod ai_strategy;
 pub mod audio;
 pub mod balance;
+pub mod campaign;
+pub mod campaign_panel;
 pub mod driver;
 pub mod experimentals;
 pub mod hud;
