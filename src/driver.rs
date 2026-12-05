@@ -18,6 +18,7 @@ use web_time::Instant;
 
 use crate::ai::{advance_ai_vs_ai, AiBrain, Difficulty};
 use crate::ai_strategy::Strategy;
+use crate::campaign::Director;
 use crate::sim::commands::SimCommand;
 use crate::sim::components::Team;
 use crate::sim::scenario::{advance_scripted, Scenario};
@@ -65,6 +66,10 @@ pub enum CommandSource {
     /// Two scripted opponents, stopping after a fixed number of ticks or at the end of the match.
     /// The same match the soak plays for the seed, so watching one replays it.
     AiVsAi { seed: u64, ticks: u32 },
+    /// The player commands Blue through `SimDriver::send`, against the script of the campaign
+    /// level at this position in `sim::campaign::all()` (`campaign::Director`). Its world must be
+    /// that level's.
+    Campaign(usize),
 }
 
 /// Extra settings for `SimDriver::start_with`.
@@ -218,14 +223,15 @@ fn run(
 ) -> DriverResult {
     let Scenario { mut world, opening_commands } = scenario;
     let mut brains = brains_for(&world, source);
+    let mut director = director_for(&world, source);
     for _ in 0..options.fast_forward_ticks {
         if world.match_result.is_some() {
             break;
         }
-        step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains);
+        step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
     }
     let mut viewer = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
-    let _ = snapshots.send(Arc::new(world.snapshot_for(viewer)));
+    let _ = snapshots.send(snapshot_of(&world, viewer, director.as_ref()));
     let mut next_tick = Instant::now();
     loop {
         if stop.load(Ordering::Relaxed) {
@@ -237,7 +243,7 @@ fn run(
             // the watcher asks for another side's view of it.
             if wanted != viewer {
                 viewer = wanted;
-                if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
+                if snapshots.send(snapshot_of(&world, viewer, director.as_ref())).is_err() {
                     break;
                 }
             }
@@ -252,10 +258,10 @@ fn run(
         let started = Instant::now();
         // A finished match stays on screen until the player leaves it.
         if world.match_result.is_none() {
-            step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains);
+            step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
         }
         tick_micros.store(started.elapsed().as_micros() as u32, Ordering::Relaxed);
-        if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
+        if snapshots.send(snapshot_of(&world, viewer, director.as_ref())).is_err() {
             break;
         }
         if paced {
@@ -274,7 +280,7 @@ fn run(
 
 /// Advances one tick from the command source, with the player's commands since the last tick.
 /// Everything that reaches the simulation goes through here.
-fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], commands: Vec<SimCommand>, brains: &mut [AiBrain]) {
+fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], commands: Vec<SimCommand>, brains: &mut [AiBrain], director: &mut Option<Director>) {
     match source {
         CommandSource::Player => {
             let mut pending = if world.current_tick == 0 { opening.to_vec() } else { Vec::new() };
@@ -293,7 +299,32 @@ fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], com
         CommandSource::AiVsAi { .. } => {
             advance_ai_vs_ai(world, brains);
         }
+        CommandSource::Campaign(_) => {
+            let mut pending = commands;
+            if let Some(director) = director.as_mut() {
+                pending.extend(director.think(world));
+            }
+            world.advance_tick(&pending);
+            if let Some(director) = director.as_mut() {
+                director.update(world);
+            }
+        }
     }
+}
+
+/// The campaign level's script, for a campaign source.
+fn director_for(world: &SimWorld, source: CommandSource) -> Option<Director> {
+    match source {
+        CommandSource::Campaign(level) => Some(Director::new(level, world)),
+        _ => None,
+    }
+}
+
+/// What the viewer sees of the world, with how the campaign level stands, if it is one.
+fn snapshot_of(world: &SimWorld, viewer: Option<Team>, director: Option<&Director>) -> Arc<SimSnapshot> {
+    let mut snapshot = world.snapshot_for(viewer);
+    snapshot.campaign = director.map(Director::status);
+    Arc::new(snapshot)
 }
 
 /// The two AI opponents, for sources that have them.
@@ -301,7 +332,7 @@ fn brains_for(world: &SimWorld, source: CommandSource) -> Vec<AiBrain> {
     let (seed, difficulty, strategy) = match source {
         CommandSource::PlayerVsAi { seed, difficulty, strategy } => (seed, difficulty, strategy),
         CommandSource::AiVsAi { seed, .. } => (seed, Difficulty::Normal, Strategy::balanced()),
-        CommandSource::Player | CommandSource::Script { .. } => (0, Difficulty::Normal, Strategy::balanced()),
+        CommandSource::Player | CommandSource::Script { .. } | CommandSource::Campaign(_) => (0, Difficulty::Normal, Strategy::balanced()),
     };
     (0..world.players.len()).map(|player| AiBrain::for_player(world, crate::sim::components::PlayerId(player as u8), seed, difficulty, strategy)).collect()
 }
@@ -310,7 +341,7 @@ fn brains_for(world: &SimWorld, source: CommandSource) -> Vec<AiBrain> {
 fn source_done(world: &SimWorld, source: CommandSource) -> bool {
     match source {
         CommandSource::Script { ticks, .. } | CommandSource::AiVsAi { ticks, .. } => world.current_tick >= ticks || world.match_result.is_some(),
-        CommandSource::Player | CommandSource::PlayerVsAi { .. } => false,
+        CommandSource::Player | CommandSource::PlayerVsAi { .. } | CommandSource::Campaign(_) => false,
     }
 }
 
@@ -327,6 +358,7 @@ struct Inline {
     source: CommandSource,
     opening: Vec<SimCommand>,
     brains: Vec<AiBrain>,
+    director: Option<Director>,
     viewer: Option<Team>,
     speed: u32,
     linger: bool,
@@ -349,19 +381,21 @@ impl SimDriver {
     pub fn start_with(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions) -> Self {
         let Scenario { mut world, opening_commands } = scenario;
         let mut brains = brains_for(&world, source);
+        let mut director = director_for(&world, source);
         for _ in 0..options.fast_forward_ticks {
             if world.match_result.is_some() {
                 break;
             }
-            step(&mut world, source, &opening_commands, Vec::new(), &mut brains);
+            step(&mut world, source, &opening_commands, Vec::new(), &mut brains, &mut director);
         }
-        let first = Arc::new(world.snapshot_for(options.viewer));
+        let first = snapshot_of(&world, options.viewer, director.as_ref());
         Self {
             state: std::cell::RefCell::new(Inline {
                 world,
                 source,
                 opening: opening_commands,
                 brains,
+                director,
                 viewer: options.viewer,
                 speed: 1,
                 linger: options.linger,
@@ -401,7 +435,7 @@ impl SimDriver {
         let mut state = self.state.borrow_mut();
         if state.viewer != viewer {
             state.viewer = viewer;
-            let snapshot = Arc::new(state.world.snapshot_for(viewer));
+            let snapshot = snapshot_of(&state.world, viewer, state.director.as_ref());
             state.snapshots.push_back(snapshot);
         }
     }
@@ -467,10 +501,10 @@ impl Inline {
         // A finished match stays on screen until the player leaves it.
         if self.world.match_result.is_none() {
             let commands = std::mem::take(&mut self.pending);
-            step(&mut self.world, self.source, &self.opening, commands, &mut self.brains);
+            step(&mut self.world, self.source, &self.opening, commands, &mut self.brains, &mut self.director);
         }
         self.tick_micros = started.elapsed().as_micros() as u32;
-        self.snapshots.push_back(Arc::new(self.world.snapshot_for(self.viewer)));
+        self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));
         let interval = tick_interval(self.speed);
         self.next_tick = if self.next_tick + interval > now { self.next_tick + interval } else { now + interval };
         true

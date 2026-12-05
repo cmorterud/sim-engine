@@ -4,6 +4,7 @@
 pub mod air;
 pub mod transport;
 pub mod blueprints;
+pub mod campaign;
 pub mod combat;
 pub mod commands;
 pub mod components;

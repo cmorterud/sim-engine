@@ -1,0 +1,368 @@
+# The campaign (`--campaign` on the desktop, `?campaign` in the browser): missions against a
+# scripted enemy, to play after the tutorial. The game builds each level from this file
+# (src/sim/campaign.rs), and runs its script (src/campaign.rs) through ordinary commands, so a
+# level plays the same every time and its replay plays it back.
+#
+# A level is fought on a map that comes with the game, in world units (one terrain cell is 20).
+# Each side starts with a commander, if it has one, and its `units`: a structure stands on the open
+# ground nearest `at` (an extractor, on the deposit nearest it), and units stand in a block
+# `columns` wide (5 if not given), its first row centred on `at`. A `tag` names a group for the
+# objectives and the script; the enemy's commander is tagged `commander`.
+#
+# `area`s are named places: objectives are marked at them, and the script sends units to them.
+#
+# An objective is primary (the level is won when all are done) or secondary, and is given at the
+# start, or once the objective or beat named by `after` is done. Its goal is one of:
+#   destroy  every unit tagged `tag` is destroyed
+#   have     the player has `count` finished `units` (any of the list), in `area` if `in_area`
+#   reach    `count` of the player's mobile units stand in `area`
+#   event    a beat `complete`s it
+#
+# A beat is a step of the enemy's script. `when` is one of:
+#   at = seconds                      after the start
+#   after = id, delay = seconds       once an objective or beat is done
+#   enter = area                      once any of the player's units is in the area
+#   lost = tag                        once every unit tagged so is destroyed
+#   every = seconds, from = seconds   over and over (`enter` with `every` repeats while the player
+#                                     stays in the area)
+# with `until = id` to stop once an objective or beat is done. Then it does any of:
+#   say      lines on the radio, by a `speaker`
+#   queue    units for the factories tagged `factory`, in order, `repeat`ing the list if asked,
+#            sending them to the `rally` area
+#   send     the enemy's units tagged `group`, those `gathered` idle in an area, or `everyone`,
+#            along a `path` of areas or points (or at the player's units in an area,
+#            `intruders`), attack-moving unless `order = "move"`; only if there are `at_least`
+#            that many. A beat whose sends find no one waits until they do, saying nothing.
+#   alert    areas to flash on the player's screen and minimap
+#   complete event objectives
+#
+# Text names no unit's numbers. Keys go in brackets, like [F], and show in bold.
+
+[[level]]
+id = "the_narrows"
+title = "The Narrows"
+summary = "Hold the crossings, take the far bank, and break the toll garrison."
+map = "twin_passes"
+camera = [5_900, 9_700, 2_300]
+briefing = [
+    "Halvard, the second year of the split. The Narrows is the only dry way east for three hundred kilometres: a deep tidal channel with two old causeways across it. When the garrison broke in half, the Accord's Tollgate garrison took the far bank and both causeways, and nothing of the Charter's has crossed since.",
+    "Your Charter base on the west bank is standing and supplied. Theirs is on the east bank, between the crossings, with a small outpost guarding the northern causeway.",
+    "Hold the south crossing when they test it, take the north outpost, then go over and break the garrison. Every extractor and factory of theirs you take down is fewer units coming at you.",
+]
+victory = "The Tollgate garrison is broken and both causeways are the Charter's. The road east is open."
+defeat = "Your command rig is down, and the west bank with it. Regroup and try again."
+# Two deposits at each base, besides the four each side builds on.
+deposits = [
+    [262, 503], [279, 502], [261, 518], [280, 519],
+    [742, 500], [758, 500],
+]
+
+[[level.speaker]]
+id = "ops"
+name = "Lt. Maren Osk, Charter Operations"
+color = [120, 220, 210]
+
+[[level.speaker]]
+id = "post"
+name = "South watch post"
+color = [170, 200, 255]
+
+[[level.speaker]]
+id = "prefect"
+name = "Prefect Daska Vey, Accord Tollgate garrison"
+color = [255, 150, 110]
+
+[level.blue]
+commander = [5_400, 10_200]
+materiel = 900
+energy = 6_000
+units = [
+    { unit = "land_factory_t1", at = [5_950, 10_250] },
+    { unit = "air_factory", at = [5_300, 9_550] },
+    { unit = "mass_extractor", at = [5_240, 10_060] },
+    { unit = "mass_extractor", at = [5_580, 10_040] },
+    { unit = "mass_extractor", at = [5_220, 10_360] },
+    { unit = "mass_extractor", at = [5_600, 10_380] },
+    { unit = "power_generator", at = [5_900, 10_000] },
+    { unit = "power_generator", at = [5_960, 10_000] },
+    { unit = "power_generator", at = [6_020, 10_000] },
+    { unit = "power_generator", at = [5_900, 10_500] },
+    { unit = "power_generator", at = [5_960, 10_500] },
+    { unit = "power_generator", at = [6_020, 10_500] },
+    { unit = "radar", at = [5_000, 10_200] },
+    { unit = "radar", at = [7_350, 6_520], tag = "watch_post" },
+    { unit = "t1_engineer", at = [5_700, 9_850], count = 2 },
+    { unit = "t1_medium_tank", at = [6_500, 9_700], count = 8, columns = 4 },
+    { unit = "t1_light_walker", at = [6_500, 10_350], count = 4, columns = 4 },
+]
+
+[level.red]
+commander = [15_300, 10_200]
+materiel = 500
+energy = 8_000
+units = [
+    { unit = "land_factory_t1", at = [14_600, 9_700], tags = ["red_factories", "first_factory"] },
+    { unit = "land_factory_t1", at = [14_600, 10_700], tags = ["red_factories", "second_factory"] },
+    { unit = "air_factory", at = [15_750, 9_450], tag = "red_airfield" },
+    { unit = "mass_extractor", at = [14_840, 10_000], tag = "red_economy" },
+    { unit = "mass_extractor", at = [15_160, 10_000], tag = "red_economy" },
+    { unit = "power_generator", at = [14_350, 9_600], tag = "red_economy" },
+    { unit = "power_generator", at = [14_350, 9_660], tag = "red_economy" },
+    { unit = "power_generator", at = [14_350, 9_720], tag = "red_economy" },
+    { unit = "power_generator", at = [14_350, 10_700], tag = "red_economy" },
+    { unit = "power_generator", at = [14_350, 10_760], tag = "red_economy" },
+    { unit = "power_generator", at = [14_350, 10_820], tag = "red_economy" },
+    { unit = "power_generator", at = [15_750, 9_200], tag = "red_economy" },
+    { unit = "power_generator", at = [15_810, 9_200], tag = "red_economy" },
+    { unit = "radar", at = [15_600, 10_500] },
+    { unit = "t1_point_defense", at = [14_050, 10_200] },
+    { unit = "t1_point_defense", at = [14_200, 9_300] },
+    { unit = "t1_point_defense", at = [14_200, 11_100] },
+    { unit = "t1_aa_turret", at = [15_100, 9_700] },
+    { unit = "t1_aa_turret", at = [15_100, 10_750] },
+    # The south crossing's guard.
+    { unit = "t1_point_defense", at = [12_900, 6_250] },
+    { unit = "t1_point_defense", at = [12_900, 6_850] },
+    # The north outpost.
+    { unit = "t1_point_defense", at = [12_950, 13_600], tag = "north_outpost" },
+    { unit = "t1_point_defense", at = [12_950, 14_150], tag = "north_outpost" },
+    { unit = "radar", at = [13_300, 13_880], tag = "north_outpost" },
+    { unit = "t1_light_walker", at = [13_400, 13_880], count = 4, columns = 4, tag = "outpost_guard" },
+    # The first probe, waiting at the far end of the south crossing.
+    { unit = "t1_light_walker", at = [12_500, 6_550], count = 6, columns = 3, tag = "first_probe" },
+    { unit = "t1_medium_tank", at = [12_700, 6_550], count = 3, columns = 3, tag = "first_probe" },
+    # The garrison at home.
+    { unit = "t1_medium_tank", at = [15_700, 10_200], count = 6, columns = 3, tag = "garrison" },
+    { unit = "t1_light_artillery", at = [15_900, 10_200], count = 2, columns = 2, tag = "garrison" },
+]
+
+[[level.area]]
+id = "blue_base"
+name = "Your base"
+at = [5_600, 10_200]
+radius = 1_300
+
+[[level.area]]
+id = "south_crossing"
+name = "South crossing"
+at = [7_700, 6_520]
+radius = 750
+
+[[level.area]]
+id = "south_bridge"
+name = "South causeway deposits"
+at = [10_230, 6_550]
+radius = 950
+
+[[level.area]]
+id = "north_crossing"
+name = "North crossing"
+at = [7_700, 13_880]
+radius = 750
+
+[[level.area]]
+id = "north_outpost"
+name = "North outpost"
+at = [13_100, 13_880]
+radius = 900
+
+[[level.area]]
+id = "red_rally"
+name = "Garrison muster"
+at = [13_700, 9_400]
+radius = 800
+
+[[level.area]]
+id = "red_air_rally"
+name = "Garrison airfield"
+at = [16_000, 9_100]
+radius = 700
+
+[[level.area]]
+id = "red_base"
+name = "Tollgate garrison"
+at = [15_000, 10_200]
+radius = 1_500
+
+[[level.area]]
+id = "far_south"
+name = "Far end of the south crossing"
+at = [12_700, 6_550]
+radius = 700
+
+# Objectives.
+
+[[level.objective]]
+id = "hold_south"
+kind = "primary"
+title = "Hold the south crossing"
+text = "Enemy units are gathering on the far side of the south causeway. Select your army ([Ctrl] + [A] picks every unit that fights) and attack-move them to the watch post: press [F], then click inside the marker."
+goal = "destroy"
+tag = "first_probe"
+area = "south_crossing"
+
+[[level.objective]]
+id = "claim_deposits"
+kind = "secondary"
+title = "Claim the south causeway deposits"
+text = "Two materiel deposits sit on the south causeway. Send an engineer to build an extractor on each ([E], then click a deposit). More income means a bigger army."
+goal = "have"
+units = ["mass_extractor"]
+count = 2
+area = "south_bridge"
+in_area = true
+after = "hold_south"
+
+[[level.objective]]
+id = "take_outpost"
+kind = "primary"
+title = "Take the north outpost"
+text = "Two point defenses and a radar guard the far end of the north causeway. Build up your army at the land factory, then destroy all three. Light artillery outranges point defenses."
+goal = "destroy"
+tag = "north_outpost"
+area = "north_outpost"
+after = "hold_south"
+
+[[level.objective]]
+id = "air_defense"
+kind = "secondary"
+title = "Put up anti-air"
+text = "Have three anti-air units or turrets: Mobile Anti-Air from the land factory, or Anti-Air Turrets built by an engineer near what you most want kept."
+goal = "have"
+units = ["t1_mobile_aa", "t1_aa_turret"]
+count = 3
+after = "bombers_warning"
+
+[[level.objective]]
+id = "silence_factories"
+kind = "secondary"
+title = "Silence the garrison's factories"
+text = "Their two land factories send a fresh wave every few minutes. Destroy them and the waves stop."
+goal = "destroy"
+tag = "red_factories"
+area = "red_base"
+after = "take_outpost"
+
+[[level.objective]]
+id = "break_garrison"
+kind = "primary"
+title = "Break the Tollgate garrison"
+text = "Prefect Vey's command rig is in the middle of the garrison. Destroy it and everything the garrison has goes with it. It hits hard up close: bring the whole army."
+goal = "destroy"
+tag = "commander"
+area = "red_base"
+after = "take_outpost"
+
+# The script.
+
+[[level.beat]]
+id = "opening"
+when = { at = 2 }
+say = [
+    { who = "ops", text = "Commander, Osk at Operations. Your base is up and running. The garrison has the far bank; let's take it off them." },
+]
+
+# The garrison builds a few units a minute, more once the outpost falls.
+[[level.beat]]
+id = "garrison_builds"
+when = { every = 60, from = 20, until = "break_garrison" }
+queue = [
+    { factory = "first_factory", units = [["t1_medium_tank", 1], ["t1_light_walker", 1], ["t1_light_artillery", 1]], rally = "red_rally" },
+]
+
+[[level.beat]]
+id = "garrison_builds_more"
+when = { after = "take_outpost", every = 60, until = "break_garrison" }
+queue = [
+    { factory = "second_factory", units = [["t1_medium_tank", 2]], rally = "red_rally" },
+]
+
+[[level.beat]]
+id = "probe_spotted"
+when = { at = 40 }
+say = [{ who = "post", text = "Watch post here. Walkers and tanks forming up at the far end of the south causeway." }]
+alert = ["south_crossing"]
+
+[[level.beat]]
+id = "probe_attacks"
+when = { at = 60 }
+send = [{ group = "first_probe", path = ["south_crossing", "blue_base"] }]
+say = [
+    { who = "prefect", text = "This crossing is closed. Turn back, or be turned back." },
+    { who = "post", text = "They're coming over! We can't hold this alone." },
+]
+alert = ["south_crossing"]
+
+[[level.beat]]
+id = "probe_hint"
+when = { at = 120, until = "hold_south" }
+say = [{ who = "ops", text = "Get the army up there: [Ctrl] + [A], then [F] and click on the watch post." }]
+
+[[level.beat]]
+id = "south_held"
+when = { after = "hold_south", delay = 2 }
+say = [
+    { who = "ops", text = "Crossing's held. Good work. Their outpost on the north causeway is next: build up first, they'll keep coming." },
+    { who = "ops", text = "And put an engineer on those causeway deposits while it's quiet." },
+]
+
+[[level.beat]]
+id = "outpost_reinforced"
+when = { enter = "north_outpost" }
+send = [{ gathered = "red_rally", path = ["north_outpost"] }]
+say = [{ who = "prefect", text = "They're at the north outpost. Everyone at the muster, get down there." }]
+
+[[level.beat]]
+id = "wave_south"
+when = { every = 300, from = 270, until = "break_garrison" }
+send = [{ gathered = "red_rally", path = ["far_south", "south_crossing", "blue_base"], at_least = 4, tag = "waves" }]
+say = [{ who = "post", text = "Another wave coming over the south causeway." }]
+alert = ["south_crossing"]
+
+[[level.beat]]
+id = "wave_north"
+when = { every = 300, from = 420, until = "break_garrison" }
+send = [{ gathered = "red_rally", path = ["north_outpost", "north_crossing", "blue_base"], at_least = 4, tag = "waves" }]
+say = [{ who = "ops", text = "Radar has a column heading for the north causeway." }]
+alert = ["north_crossing"]
+
+[[level.beat]]
+id = "bombers_warning"
+when = { at = 400 }
+queue = [{ factory = "red_airfield", units = [["t1_bomber", 2]], rally = "red_air_rally" }]
+say = [{ who = "ops", text = "Their airfield's warming up bombers. Get some anti-air into the base before they come over." }]
+
+[[level.beat]]
+id = "bomber_raid"
+when = { every = 210, from = 520, until = "break_garrison" }
+send = [{ gathered = "red_air_rally", path = ["blue_base"], at_least = 2, tag = "waves" }]
+say = [{ who = "ops", text = "Bombers inbound for the base!" }]
+alert = ["blue_base"]
+
+[[level.beat]]
+id = "bombers_rebuilt"
+when = { every = 210, from = 640, until = "break_garrison" }
+queue = [{ factory = "red_airfield", units = [["t1_bomber", 2]], rally = "red_air_rally" }]
+
+[[level.beat]]
+id = "outpost_taken"
+when = { after = "take_outpost", delay = 2 }
+say = [
+    { who = "ops", text = "North outpost's down. That's the far bank open. Vey's command rig is in the garrison: take it out and the rest folds." },
+    { who = "prefect", text = "You've taken a radar and two guns. You haven't taken the Narrows." },
+]
+
+[[level.beat]]
+id = "factories_down"
+when = { after = "silence_factories", delay = 1 }
+say = [{ who = "ops", text = "Their factories are scrap. No more waves from the garrison." }]
+
+[[level.beat]]
+id = "garrison_breached"
+when = { enter = "red_base" }
+say = [{ who = "prefect", text = "They're inside the walls! Every gun to the base!" }]
+
+[[level.beat]]
+id = "garrison_defends"
+when = { enter = "red_base", every = 15 }
+send = [{ everyone = true, intruders = "red_base" }]

@@ -717,6 +717,9 @@ pub struct SimSnapshot {
     /// The team of each strategic missile launched this tick, seen or not, for the launch
     /// warning everyone hears.
     pub strategic_launches: Vec<Team>,
+    /// How the campaign level stands, when the match is one (`crate::campaign::Director`). The
+    /// driver fills it in; the world knows nothing of a level's script.
+    pub campaign: Option<std::sync::Arc<super::campaign::CampaignStatus>>,
     /// This tick's detonations heard across the whole map, seen or not.
     pub detonations: Vec<Detonation>,
     /// Every player of the match, in order, for the score panel.
@@ -6070,6 +6073,7 @@ impl SimWorld {
             economy,
             team_economies,
             strategic_launches,
+            campaign: None,
             detonations,
             players,
             fog,
