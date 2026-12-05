@@ -20,7 +20,8 @@
 //! | turning | its tier's line circle (`[constants] hull_turning`), its tightest arc in its own radii (`hull_arc_anchor`) |
 //! | sight | a little past its gun, as the land line sees (`balance::gun_sight`), or its T3 line's (`balance::tier_sight`) |
 //! | reload, turrets | guns and lasers at the T3 line's reload, artillery at its role's; as many turrets as keep every shot to the T1 line unit's health, each spreading its fire |
-//! | shell flight | `balance::shell_speed` and `balance::artillery_shell_speed` |
+//! | shell flight | `balance::shell_speed` and `balance::artillery_shell_speed`; flak the `[shells] flak_speed` anchor |
+//! | flak burst, spread | the Mobile Flak's (`[splash] kept_anti_air`, `[constants.owned] spreads`) |
 //! | turret | `balance::turret_swivel` |
 //! | energy, build time | the anchor's energy per materiel and build seconds per materiel |
 
@@ -174,6 +175,9 @@ struct WeaponShape {
     min_range: f64,
     /// The most one shot may do: its turrets are as many as keep each shot to it.
     shot_cap: f64,
+    /// Flak: its burst and its spread, the Mobile Flak's.
+    splash: f64,
+    spread: f64,
 }
 
 impl WeaponShape {
@@ -280,7 +284,19 @@ fn shape(db: &BlueprintDb, spec: &Spec) -> Result<Shape, String> {
         };
         let reload_seconds = if weapon.kind == "artillery" { role.reload_seconds } else { gatling };
         let reload_ticks = (reload_seconds * per_second).round().max(1.0) as u32;
+        let (mut splash, mut spread) = (0.0, 0.0);
         let (kind, range, projectile_speed, min_range) = match (air, weapon.kind.as_str()) {
+            (true, "flak") => {
+                // Flak (the design owner's ask, 2026-12-05): it reaches as its gun anti-air would,
+                // and bursts and spreads as the Mobile Flak does, the mobile flak there is
+                // ([splash] kept_anti_air, [constants.owned] spreads), its shell the
+                // [shells] flak_speed anchor.
+                gun_only = false;
+                let mobile_flak = db.get(db.id("t2_mobile_flak")).weapon.ok_or("the Mobile Flak has a gun")?;
+                splash = balance::anti_air_splash("t2_mobile_flak");
+                spread = mobile_flak.spread.to_num::<f64>();
+                ("flak", anti_air_reach, Some(balance::target_number("shells", "flak_speed")), 0.0)
+            }
             (true, "gun") => {
                 // Mobile anti-air reaches its multiple of its tier's line; at sea, the Battleship's
                 // carried one tier on.
@@ -310,7 +326,7 @@ fn shape(db: &BlueprintDb, spec: &Spec) -> Result<Shape, String> {
                 let flight = (shell.projectile_speed.to_num::<f64>() * (range / shell.range.to_num::<f64>()).sqrt() * 10.0).round() / 10.0;
                 ("artillery", range, Some(flight), (range * role.min_range.unwrap_or(0.5)).round())
             }
-            (air, kind) => return Err(format!("a {kind:?} {}: guns at aircraft; guns, lasers or artillery at the surface", if air { "at aircraft" } else { "at the surface" })),
+            (air, kind) => return Err(format!("a {kind:?} {}: guns or flak at aircraft; guns, lasers or artillery at the surface", if air { "at aircraft" } else { "at the surface" })),
         };
         weapons.push(WeaponShape {
             targets: if air { "air" } else { "ground" },
@@ -321,6 +337,8 @@ fn shape(db: &BlueprintDb, spec: &Spec) -> Result<Shape, String> {
             damage_per_second_unit: damage_unit * weapon.share,
             min_range,
             shot_cap: if air { air_health } else { anchor_health },
+            splash,
+            spread,
         });
     }
     // Sight: past its gun as the land line sees, for a land unit whose guns all fire straight at
@@ -384,6 +402,9 @@ fn block(spec: &Spec, shape: &Shape, strength: f64, turrets: &[u32]) -> String {
         let _ = write!(fields, ", damage = {}, turn_rate = {turret}", decimal(damage));
         match weapon.kind {
             "laser" => fields.push_str(", kind = \"laser\""),
+            "flak" => {
+                let _ = write!(fields, ", kind = \"flak\", splash_radius = {}, spread = {}", decimal(weapon.splash), decimal(weapon.spread));
+            }
             "artillery" => {
                 let _ = write!(fields, ", artillery = true, min_range = {}", weapon.min_range);
             }
@@ -538,7 +559,7 @@ pub fn stat_source(key: &str, family: crate::stat_sources::Family) -> Option<Opt
         Family::Range => rule("[model] closing_share_land at T4 x its speed x its time to kill; artillery [model] artillery_over_line and anti-air [model] mobile_anti_air_over_line of the T4 line's reach; at sea, the Battleship's guns and anti-air carried from T3 to T4 by [model] closing_share_land and time_to_kill_tier, times its role"),
         Family::Speed => rule("the designer's multiple of its T3 line unit's speed, [price_list] line"),
         Family::Turning => rule("its tier's line unit's circle ([constants] hull_turning), its tightest arc in its own radii ([constants] hull_arc_anchor)"),
-        Family::Timing => rule("the T3 line's reload, turrets enough that no shot passes the T1 line unit's health, shells by balance::shell_speed and balance::artillery_shell_speed, turrets by balance::turret_swivel"),
+        Family::Timing => rule("the T3 line's reload, turrets enough that no shot passes the T1 line unit's health, shells by balance::shell_speed and balance::artillery_shell_speed (flak [shells] flak_speed, its burst and spread the Mobile Flak's), turrets by balance::turret_swivel"),
         Family::Sensors if gun_sight => rule("a little past its gun, as the land line sees (balance::gun_sight)"),
         Family::Sensors => rule("its T3 line unit's (balance::tier_sight)"),
         Family::Economy | Family::Special => None,
@@ -585,5 +606,31 @@ mod tests {
         }
         // About 14% past the Battleship's: 2,990 to about 3,400.
         assert!((3350.0..3450.0).contains(&guns), "guns {guns}");
+    }
+
+    /// Flak at aircraft bursts and spreads as the Mobile Flak does, reaches as gun anti-air
+    /// would, and its unit parses with the flak among its extra weapons.
+    #[test]
+    fn an_experimental_can_carry_flak() {
+        let units = crate::sim::blueprints::STANDARD_DATA;
+        let db = BlueprintDb::parse(units).expect("the unit data parses");
+        let entry = |air: &str| {
+            format!(
+                "id = \"flak_probe\"\nname = \"Flak Probe\"\ndomain = \"navy\"\nrole = \"line\"\ncost = 9000\nspeed_over_line = 0.5\nanswer = \"t2_torpedo_bomber\"\nweapons = [{{ job = \"surface\", kind = \"gun\", share = 0.85 }}, {{ job = \"air\", kind = \"{air}\", share = 0.15 }}]"
+            )
+        };
+        let flak: Spec = toml::from_str(&entry("flak")).expect("the probe parses");
+        let gun: Spec = toml::from_str(&entry("gun")).expect("the probe parses");
+        let flak_shape = shape(&db, &flak).expect("the probe shapes");
+        let gun_shape = shape(&db, &gun).expect("the probe shapes");
+        let mobile_flak = db.get(db.id("t2_mobile_flak")).weapon.expect("a gun");
+        let weapon = flak_shape.weapons[1];
+        assert_eq!(weapon.kind, "flak");
+        assert_eq!(weapon.range, gun_shape.weapons[1].range);
+        assert_eq!(weapon.splash, mobile_flak.splash_radius.to_num::<f64>());
+        assert_eq!(weapon.spread, mobile_flak.spread.to_num::<f64>());
+        let parsed = database(units, &flak.id, &block(&flak, &flak_shape, 1.0, &[])).expect("its unit parses");
+        let unit = parsed.get(parsed.id(&flak.id));
+        assert!(unit.extra_weapons.iter().any(|weapon| weapon.kind == crate::sim::blueprints::WeaponKind::Flak), "it carries flak");
     }
 }

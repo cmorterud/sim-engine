@@ -18,7 +18,7 @@ speed_over_line = 0.5        # its top speed over its domain's T3 line unit's
 answer = "t3_strategic_bomber" # the unit that should beat it at equal cost
 weapons = [
     { job = "surface", kind = "gun", share = 0.8 },   # gun, laser or artillery
-    { job = "air", kind = "gun", share = 0.2 },       # at aircraft: a gun
+    { job = "air", kind = "gun", share = 0.2 },       # at aircraft: gun or flak
 ]
 ```
 
@@ -52,12 +52,13 @@ Its strength is solved, not chosen: it is as strong as it needs to be to beat an
 ## What the model does for it
 
 - **Spread fire.** Its guns fire at the T3 line's reload from as many turrets as keep every shot to a Medium Tank's health, and each turret picks a target its others are not already shooting. A swarm of cheap units does not waste its fire.
+- **Flak.** Anti-air can be `flak` instead of `gun`: it reaches as far as gun anti-air would, and bursts and spreads as the Mobile Flak's shells do (80 wide), so it thins a massed air attack. On a 9,000-materiel test ship at sea, torpedo bombers at equal cost still won with flak, keeping 0.73 against 0.97 with gun anti-air.
 - **Size.** Its radius is the ground an equal cost of its T3 line units would stand on. Units wider than the battleship path around gaps too narrow for them.
 - **Veterancy.** It ranks up and regenerates at the experimentals' rates.
 
 ## Limits for now
 
 - Air experimentals wait for a T4 anti-air rule.
-- Weapons are guns, lasers and artillery; missiles, blasts and shields come later.
+- Weapons are guns, lasers, artillery and anti-air flak; missiles, ground blasts and shields come later.
 - The simulation holds numbers up to 524,287, so a very tough experimental tops out around 12,000 materiel.
 - Until it has a model of its own, it is drawn as a placeholder (a walker's body on heavy legs on land, a battleship's hull at sea, glowing red) at its own size, with its kind's map icon under four red tech bars, and no portrait on its button.
