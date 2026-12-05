@@ -332,10 +332,13 @@ pub enum Shape {
     Pebble,
     /// A clump of reeds standing in the shallows, with dark heads, in the hull color.
     Reed,
+    /// A gull gliding over the coast (`render::life`): a white body, and long wings bent at the
+    /// elbow, their tips in the trim color.
+    Gull,
 }
 
 impl Shape {
-    pub const ALL: [Self; 152] = [
+    pub const ALL: [Self; 153] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -488,6 +491,7 @@ impl Shape {
         Self::Flower,
         Self::Pebble,
         Self::Reed,
+        Self::Gull,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -525,6 +529,7 @@ impl Shape {
                 | Self::Flower
                 | Self::Pebble
                 | Self::Reed
+                | Self::Gull
                 | Self::Apron
                 | Self::Beam
                 | Self::Cable
@@ -565,7 +570,8 @@ impl Shape {
             | Self::GrassTuft
             | Self::Flower
             | Self::Pebble
-            | Self::Reed => wear::NONE,
+            | Self::Reed
+            | Self::Gull => wear::NONE,
             Self::Aircraft
             | Self::Bomber
             | Self::Gunship
@@ -2626,6 +2632,33 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 }
             });
         }
+        Shape::Gull => {
+            // Nose forward along y, wings out along x, from a slim body up to the elbow and then
+            // down and back to the tip: the gull's bent wing, seen from above and from the side.
+            mesh.paint(Material::Hull);
+            mesh.beam([0.0, -0.3, 0.0], [0.0, 0.22, 0.0], 0.05, 0.045);
+            mesh.beam([0.0, -0.3, 0.0], [0.0, -0.42, 0.01], 0.04, 0.012);
+            for side in [-1.0_f32, 1.0] {
+                // A span of wing at `at`, its leading and trailing edges `chord` apart.
+                let edge = |at: [f32; 3], chord: f32| {
+                    let at = Vec3::from(at);
+                    [at + Vec3::new(0.0, chord * 0.5, 0.0), at - Vec3::new(0.0, chord * 0.5, 0.0)]
+                };
+                let wing = |mesh: &mut MeshBuilder, root: [Vec3; 2], tip: [Vec3; 2]| {
+                    let bottom = [root[1], tip[1], tip[0], root[0]];
+                    mesh.cuboid(bottom, bottom.map(|corner| corner + Vec3::Z * 0.012));
+                };
+                let root = edge([side * 0.03, 0.05, 0.0], 0.2);
+                let elbow = edge([side * 0.22, 0.04, 0.07], 0.17);
+                let near = edge([side * 0.4, -0.06, 0.03], 0.11);
+                let tip = edge([side * 0.5, -0.12, 0.01], 0.06);
+                mesh.paint(Material::Hull);
+                wing(mesh, root, elbow);
+                wing(mesh, elbow, near);
+                mesh.paint(Material::Trim);
+                wing(mesh, near, tip);
+            }
+        }
         Shape::Slab => {
             let outline = [[-0.5, -0.2], [-0.25, -0.46], [0.2, -0.4], [0.5, -0.05], [0.36, 0.38], [-0.1, 0.46], [-0.44, 0.22]];
             mesh.paint(Material::Hull);
@@ -4544,7 +4577,8 @@ const fn occlusion_ground(shape: Shape) -> Option<bool> {
         | Shape::ShipAntiAir
         | Shape::ShipSam
         | Shape::ChinTurret
-        | Shape::DorsalTurret => Some(false),
+        | Shape::DorsalTurret
+        | Shape::Gull => Some(false),
         _ => Some(true),
     }
 }

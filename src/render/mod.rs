@@ -13,6 +13,7 @@ mod gpu_timing;
 pub mod instances;
 pub mod land;
 pub mod landscape;
+pub mod life;
 pub mod links;
 pub mod meshes;
 pub mod pipeline;
