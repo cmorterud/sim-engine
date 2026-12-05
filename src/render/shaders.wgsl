@@ -173,6 +173,7 @@ const METAL: u32 = 2u;
 const GLOW: u32 = 3u;
 const PANEL: u32 = 4u;
 const GLASS: u32 = 5u;
+const FIRE: u32 = 6u;
 // How much of the body's color a recessed panel keeps.
 const PANEL_SHADE: f32 = 0.55;
 // Glass: a dark blue-green tint, in linear light.
@@ -415,7 +416,7 @@ fn vs_unit(
         albedo = instance.hull.rgb;
     } else if (kind == PANEL) {
         albedo = instance.hull.rgb * PANEL_SHADE;
-    } else if (kind == GLOW) {
+    } else if (kind == GLOW || kind == FIRE) {
         albedo = instance.glow.rgb;
     }
     var linear = to_linear(albedo);
@@ -455,10 +456,35 @@ fn vs_unit(
     return out;
 }
 
+// Fire (meshes.rs, `Material::Fire`): the puff's color, which cools from white to orange to red
+// over its life, made white-hot where the ball faces the eye, through the color, to a deep
+// smoky red at its rim, and churned by a few drifting ripples over its surface, so that a
+// fireball reads as a round billow of flame rather than a flat disc of one color. Glows past
+// white with bloom on, as other lit parts do.
+const FIRE_CORE: f32 = 2.2;
+const FIRE_RIM: vec3<f32> = vec3<f32>(0.55, 0.16, 0.05);
+fn fire(input: UnitOutput) -> vec3<f32> {
+    let normal = normalize(input.normal);
+    let facing = abs(dot(normal, normalize(-input.relative)));
+    let at = vec3<f32>(world_from_relative(input.relative.xy), input.relative.z);
+    let t = globals.water.x;
+    // Ripples a few units across, drifting upward, from three directions, so they never line up.
+    let churn = sin(dot(at, vec3<f32>(0.71, 0.33, 0.9)) * 0.9 - t * 7.0) + sin(dot(at, vec3<f32>(-0.4, 0.85, 0.6)) * 1.3 - t * 9.0) + sin(dot(at, vec3<f32>(0.2, -0.6, 1.1)) * 0.6 - t * 5.0);
+    let heat = clamp(facing * facing * (1.0 + 0.07 * churn), 0.0, 1.0);
+    let core = input.albedo * FIRE_CORE + vec3<f32>(0.25, 0.18, 0.08) * heat;
+    var color = mix(input.albedo * FIRE_RIM, input.albedo, smoothstep(0.0, 0.55, heat));
+    color = mix(color, core, smoothstep(0.55, 1.0, heat));
+    let gain = select(1.0, globals.post.y, globals.post.x > 0.5);
+    return color * gain;
+}
+
 @fragment
 fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     // Worked out before any branch, as screen-space rates of change must be.
     let tread_width = fwidth(input.tread.x);
+    if (input.material == FIRE && input.morph < 1.0) {
+        return vec4<f32>(fire(input), 1.0);
+    }
     if (input.material == GLOW || input.morph >= 1.0) {
         // With bloom on, glowing parts shine past white and glow, until they turn into dots.
         if (input.morph >= 1.0) {

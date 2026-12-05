@@ -24,7 +24,7 @@ Build an economy, out-produce your opponent across land, sea and air, and destro
 </p>
 
 <p align="center">
-  <img src="docs/media/torpedo_swarm.webp" width="720" alt="Hundreds of torpedo bombers dive on an escorted T3 fleet">
+  <img src="docs/media/torpedo_swarm.webp" width="720" alt="Hundreds of torpedo bombers fan out over the islands and fall on an escorted T3 fleet from every side">
 </p>
 
 ## What makes it different
@@ -40,13 +40,13 @@ Build an economy, out-produce your opponent across land, sea and air, and destro
 **By the numbers:** about 62,000 lines of Rust · 1,131 tests · 96 units and structures · 37 playable balance scenarios · 5 maps plus a map generator
 
 <p align="center">
-  <img src="docs/media/fleet_against_air.webp" width="49%" alt="A T3 fleet under its escorts' anti-air fights off a wave of gunships and fighters">
-  <img src="docs/media/walkers_hold_the_line.webp" width="49%" alt="Heavy Walkers hold a charge of ninety tanks while T3 artillery shells land among them">
-  <img src="docs/media/strategic_strike.webp" width="49%" alt="A strategic missile crosses the map and flattens a T3 base under its shield">
-  <img src="docs/media/coastal_raid.webp" width="49%" alt="Ships and strike aircraft hit a coastal base defended by shore batteries and flak">
+  <img src="docs/media/fleet_against_air.webp" width="49%" alt="Fighters dogfight over a T3 fleet while heavy gunships fan out on its cruisers through the flak">
+  <img src="docs/media/battle_at_the_pass.webp" width="49%" alt="A horde of tanks storms a land bridge into Heavy Walkers under their shields, with gunships and fighter-bombers overhead">
+  <img src="docs/media/strategic_strike.webp" width="49%" alt="A strategic missile flattens a shielded base in the hills, and the army waiting behind it rolls in through the smoke">
+  <img src="docs/media/coastal_assault.webp" width="49%" alt="A fleet storms a defended island: hovercraft run up the beach under gunships while cruisers and a battleship shell the shore">
 </p>
 
-<sub>The animations are staged set pieces ([`data/set_pieces.toml`](data/set_pieces.toml)), played by the engine and filmed along fixed camera paths, and rendered again by the [Set pieces](.github/workflows/set-pieces.yml) workflow.</sub>
+<sub>The animations are staged set pieces ([`data/set_pieces.toml`](data/set_pieces.toml)), played by the engine on the game's own maps and filmed by a camera that follows the fighting, and rendered again by the [Set pieces](.github/workflows/set-pieces.yml) workflow.</sub>
 
 ## More
 

@@ -278,7 +278,7 @@ pub struct MapData {
 /// A map's trees and rocks. Rocks vary in size as the skirmish's do, and a rock holds mass in
 /// proportion, so a rock and its images in the map's mirrors are one size, drawn once: each
 /// side's rocks hold what the other side's do. Trees are all one size.
-fn spawn_map_scenery(world: &mut SimWorld, map: &MapData) {
+pub fn spawn_map_scenery(world: &mut SimWorld, map: &MapData) {
     let full = fp_int(map.map_units);
     let mut sizes = std::collections::BTreeMap::new();
     for &(kind, position) in &map.scenery {

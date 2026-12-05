@@ -47,6 +47,8 @@ const FORMATION_SPACING_RADII: i32 = 5;
 /// The gap between the spots aircraft land on together, in the largest one's radius: a radius
 /// clear between two of them, as models are about two radii long.
 const AIR_FORMATION_SPACING_RADII: i32 = 3;
+/// A spread attack gives each unit this many of the largest member's radii across its fan.
+const SPREAD_SPACING_RADII: i32 = 4;
 const SLOT_EXTRA_TICKS: i64 = 40;
 /// A rally point's grid is this many spots wide, and holds this many in all.
 const RALLY_COLUMNS: i32 = 5;
@@ -1367,6 +1369,7 @@ impl SimWorld {
                     }
                 }
                 SimCommand::Attack { units, target } => self.command_attack(units, *target),
+                SimCommand::SpreadAttack { units, goal, queued } => self.command_spread_attack(units, *goal, *queued),
                 SimCommand::AttackGround { units, point } => self.command_attack_ground(units, *point),
                 SimCommand::Discharge { unit, target } => self.command_discharge(*unit, *target),
                 SimCommand::QueueMove { units, goal, attack } => self.queue_move(units, *goal, *attack, false),
@@ -1405,12 +1408,71 @@ impl SimWorld {
             | SimCommand::AttackMove { goal, .. }
             | SimCommand::QueueMove { goal, .. }
             | SimCommand::FormationMove { goal, .. }
+            | SimCommand::SpreadAttack { goal, .. }
             | SimCommand::MoveOrder { goal, .. } => *goal = on(goal),
             SimCommand::AttackGround { point, .. } | SimCommand::Unload { point, .. } | SimCommand::Teleport { point, .. } | SimCommand::SetRally { point, .. } => *point = on(point),
             SimCommand::Patrol { points, .. } => points.iter_mut().for_each(|point| *point = on(point)),
             _ => {}
         }
         command
+    }
+
+    /// A spread attack (`SimCommand::SpreadAttack`): each lane of `plan_spread` attack-moves to
+    /// the point it swings out to, on a route of its own, with aircraft each making for their
+    /// own point in the lane, and then the whole group attack-moves over the goal, aircraft
+    /// each over their own point of the front. Both legs are attack-moves, so every weapon
+    /// fires at whatever comes in reach all the way.
+    fn command_spread_attack(&mut self, units: &[SimId], goal: Vec2Fp, queued: bool) {
+        let mut seen = BTreeSet::new();
+        let mut members = Vec::with_capacity(units.len());
+        let mut largest_radius = 0;
+        let mut fliers = BTreeSet::new();
+        for &id in units {
+            let Some((_, entity)) = self.find_unit(id) else { continue };
+            let stats = self.ecs.get::<&UnitStats>(entity).expect("units have stats");
+            if stats.is_structure || !seen.insert(id) {
+                continue;
+            }
+            if stats.move_class == MoveClass::Air {
+                fliers.insert(id);
+            }
+            largest_radius = largest_radius.max(stats.radius.to_bits());
+            let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
+            let start = if queued { self.planned_end(entity, here) } else { here };
+            drop(stats);
+            members.push((id, start));
+        }
+        if members.is_empty() {
+            return;
+        }
+        let spread = super::formation::plan_spread(&members, goal, Fp::from_bits(largest_radius.saturating_mul(SPREAD_SPACING_RADII)), fliers.len() == members.len());
+        let ids: Vec<SimId> = members.iter().map(|&(id, _)| id).collect();
+        if !queued {
+            self.clear_unit_plans(&ids);
+        }
+        for (lane, point) in &spread.lanes {
+            let lane_ids: Vec<SimId> = lane.iter().map(|&index| ids[index]).collect();
+            let mut orders = self.plan_orders(&lane_ids, OrderKind::AttackMove, *point, None, queued, false);
+            for (id, order) in &mut orders {
+                if fliers.contains(id) {
+                    let index = lane[lane_ids.iter().position(|other| other == id).expect("planned for the lane")];
+                    order.slot = Some(spread.approach[index]);
+                }
+            }
+            for (id, order) in orders {
+                if queued {
+                    self.enqueue_order(id, order);
+                } else {
+                    self.set_order(id, order);
+                }
+            }
+        }
+        for (id, mut order) in self.plan_orders(&ids, OrderKind::AttackMove, goal, None, true, false) {
+            if fliers.contains(&id) {
+                order.slot = Some(spread.strike[ids.iter().position(|other| *other == id).expect("planned for the group")]);
+            }
+            self.enqueue_order(id, order);
+        }
     }
 
     fn queue_move(&mut self, units: &[SimId], goal: Vec2Fp, attack: bool, formation: bool) {

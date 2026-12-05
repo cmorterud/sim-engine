@@ -1,78 +1,224 @@
-# Set pieces (`--set-pieces <dir>`, src/set_pieces.rs): short, staged moments of the game for the
-# README's animations (the first one at the top, the rest in a gallery), made by scripts/set_pieces.sh and the Set pieces workflow. Each plays a
-# playtest scenario from data/scenarios.toml, ticked in-process, so it looks the same every run.
+# Set pieces (`--set-pieces <dir>`, src/set_pieces.rs): short, staged battles for the README's
+# animations (the first one at the top, the rest in a gallery), made by scripts/set_pieces.sh
+# and the Set pieces workflow. Each is played by the engine itself, ticked in-process, so it
+# looks the same every run. Every unit is one of the game's own, at its own stats.
 #
 #   name          its folder of frames and its animation's file name
 #   title         what it shows, for the README's alt text
-#   scenario      the playtest scenario it stages
-#   blue_attacks  Blue attack-moves at Red from the first tick (scenarios leave Blue idle)
+#   map           a bundled map to fight on (data/maps), with its hills, water, trees and
+#                 rocks; or `ground` for a playtest ground ("land", "water", "shore"); or
+#   scenario      a playtest scenario from data/scenarios.toml, instead of its own armies
+#   blue, red     its own armies, laid out as a playtest scenario's are (data/scenarios.toml's
+#                 header): blocks of units at `at`, structures at `cell`; Blue's blocks run
+#                 back to the west, Red's to the east
+#   order         orders on ticks: `side`, `units` (kinds; all its mobile units if none),
+#                 `kind` (move, attack_move, spread_attack, formation_move, patrol), `at`,
+#                 `via` (a patrol's other points), `queued`
 #   launch        strategic launches: Blue's launchers fire at `at` on `tick`
 #   start, end    the first and last tick filmed (10 ticks a second)
+#   skip          spans of ticks [from, to) played but not filmed, a jump in time
 #   speed         how fast it plays: 1 as the game runs, 0.5 half as fast (1 if not given)
 #   camera        keys in tick order; between them the camera eases from one to the next.
 #                 look_at = [x, y, altitude] in world units; yaw = degrees clockwise from
 #                 north, seen from above (0 looks north); pitch = degrees down (the game's
-#                 tilt for the altitude if not given)
+#                 tilt for the altitude if not given); follow = { side, units } keeps those
+#                 units in view, look_at's x and y then being from the middle of them;
+#                 follow = { side = "fight" } keeps the fighting in view (the units within
+#                 reach of an enemy, or before they meet, the closest two);
+#                 cut = true jumps to the key on its tick, a new shot
 
+# Hundreds of torpedo bombers fan out over the islands and fall on an escorted fleet from
+# across a wide arc: the spread attack, each bomber keeping to its own lane on the way in.
 [[piece]]
 name = "torpedo_swarm"
-title = "Hundreds of torpedo bombers dive on an escorted T3 fleet"
-scenario = "navy_t3_fleet_against_torpedo_bombers"
-blue_attacks = true
-start = 70
-end = 130
+title = "Hundreds of torpedo bombers fan out over the islands and fall on an escorted T3 fleet from every side"
+map = "scattered_isles"
+blue = [{ unit = "t2_torpedo_bomber", count = 420, at = [5200, 5900], columns = 30 }]
+red = [
+    { unit = "t2_destroyer", count = 4, at = [8700, 5800], columns = 4 },
+    { unit = "t2_cruiser", count = 10, at = [8780, 5800], columns = 5 },
+    { unit = "t2_escort_corvette", count = 4, at = [8900, 5800], columns = 4 },
+    { unit = "t3_battleship", count = 1, at = [9000, 5700] },
+    { unit = "t3_battlecruiser", count = 1, at = [9000, 5900] },
+]
+order = [{ tick = 0, side = "blue", kind = "spread_attack", at = [8900, 5800] }]
+start = 40
+end = 150
 speed = 0.5
 camera = [
-    { tick = 60, look_at = [2550, 2560, 450], yaw = 290, pitch = 30 },
-    { tick = 160, look_at = [3050, 2560, 320], yaw = 260, pitch = 30 },
+    # Low behind the swarm as it fans out over the island and the first islets.
+    { tick = 40, look_at = [500, 0, 430], follow = { side = "blue" }, yaw = 80, pitch = 24 },
+    { tick = 85, look_at = [650, 0, 470], follow = { side = "blue" }, yaw = 95, pitch = 26 },
+    # Cut: at the fleet, looking back into the wave as it comes in.
+    { tick = 86, look_at = [80, 0, 330], follow = { side = "fight" }, yaw = 265, pitch = 24, cut = true },
+    { tick = 118, look_at = [40, -40, 360], follow = { side = "fight" }, yaw = 250, pitch = 27 },
+    # Cut: above, as the torpedoes run in and the flak bursts.
+    { tick = 119, look_at = [0, 0, 520], follow = { side = "fight" }, yaw = 300, pitch = 46, cut = true },
+    { tick = 150, look_at = [0, 0, 460], follow = { side = "fight" }, yaw = 330, pitch = 42 },
 ]
 
+# Two armies meet on the land bridge across the river: a horde of tanks fanning out across the
+# bridge into a line of Heavy Walkers, artillery firing across the water from both banks, and
+# gunships and fighter-bombers overhead.
 [[piece]]
-name = "fleet_against_air"
-title = "A T3 fleet under its escorts' anti-air fights off a wave of gunships and fighters"
-scenario = "navy_t3_fleet_against_air"
-blue_attacks = true
-start = 50
-end = 120
+name = "battle_at_the_pass"
+title = "A horde of tanks storms a land bridge into Heavy Walkers, artillery firing across the river and gunships overhead"
+map = "twin_passes"
+blue = [
+    { unit = "t3_heavy_walker", count = 8, at = [9900, 6500], columns = 8 },
+    { unit = "t2_heavy_tank", count = 12, at = [9750, 6500], columns = 6 },
+    { unit = "t2_mobile_shield", count = 2, at = [9650, 6500], columns = 2 },
+    { unit = "t2_mobile_flak", count = 4, at = [9550, 6500], columns = 4 },
+    { unit = "t3_mobile_artillery", count = 4, at = [9300, 6500], columns = 4 },
+    { unit = "t2_fighter_bomber", count = 8, at = [8600, 6500], columns = 4 },
+]
+red = [
+    { unit = "t1_medium_tank", count = 70, at = [11300, 6500], columns = 10 },
+    { unit = "t2_heavy_tank", count = 12, at = [11400, 6450], columns = 6 },
+    { unit = "t2_grenadier_walker", count = 10, at = [11500, 6550], columns = 5 },
+    { unit = "t3_mobile_artillery", count = 3, at = [11900, 6500], columns = 3 },
+    { unit = "t2_gunship", count = 8, at = [12200, 6500], columns = 4 },
+]
+order = [
+    { tick = 0, side = "red", units = ["t1_medium_tank", "t2_heavy_tank", "t2_grenadier_walker"], kind = "spread_attack", at = [9700, 6500] },
+    { tick = 0, side = "red", units = ["t2_gunship"], kind = "spread_attack", at = [9500, 6500] },
+    { tick = 0, side = "red", units = ["t3_mobile_artillery"], kind = "attack_move", at = [11500, 6500] },
+    { tick = 40, side = "blue", units = ["t2_fighter_bomber"], kind = "spread_attack", at = [11500, 6500] },
+    { tick = 80, side = "blue", units = ["t3_heavy_walker", "t2_heavy_tank", "t2_mobile_shield", "t2_mobile_flak"], kind = "spread_attack", at = [11000, 6500] },
+]
+start = 30
+end = 180
 speed = 0.5
 camera = [
-    { tick = 20, look_at = [2700, 2380, 320], yaw = 300, pitch = 32 },
-    { tick = 130, look_at = [3150, 2520, 240], yaw = 280, pitch = 28 },
+    # Low at the head of the charge as it fans across the bridge.
+    { tick = 30, look_at = [-150, 40, 230], follow = { side = "red", units = ["t1_medium_tank"] }, yaw = 255, pitch = 25 },
+    { tick = 85, look_at = [-200, 0, 260], follow = { side = "red", units = ["t1_medium_tank"] }, yaw = 268, pitch = 27 },
+    # Cut: from the side, the charge breaking on the walkers' line.
+    { tick = 86, look_at = [0, 0, 420], follow = { side = "fight" }, yaw = 20, pitch = 30, cut = true },
+    { tick = 135, look_at = [0, 0, 440], follow = { side = "fight" }, yaw = 5, pitch = 32 },
+    # Cut: high over the bridge, the whole fight.
+    { tick = 136, look_at = [0, 0, 600], follow = { side = "fight" }, yaw = 340, pitch = 42, cut = true },
+    { tick = 180, look_at = [0, 0, 540], follow = { side = "fight" }, yaw = 350, pitch = 40 },
 ]
 
-[[piece]]
-name = "walkers_hold_the_line"
-title = "Heavy Walkers hold a charge of ninety tanks while T3 artillery shells land among them"
-scenario = "t3_combined_arms"
-start = 250
-end = 330
-speed = 0.5
-camera = [
-    { tick = 230, look_at = [1800, 2560, 150], yaw = 300, pitch = 28 },
-    { tick = 330, look_at = [1620, 2560, 120], yaw = 330, pitch = 26 },
-]
-
+# A strategic missile on a base in the hills, then the army that was waiting rolls in through
+# the smoke.
 [[piece]]
 name = "strategic_strike"
-title = "A strategic missile crosses the map and flattens a T3 base under its shield"
-scenario = "nuke_against_a_base"
-launch = [{ tick = 5, at = [3680, 2540] }]
-start = 250
-end = 400
+title = "A strategic missile flattens a shielded base in the hills, and the army waiting behind it rolls in through the smoke"
+map = "highland"
+blue = [
+    { unit = "t2_heavy_tank", count = 16, at = [4300, 3000], columns = 8 },
+    { unit = "t3_siege_walker", count = 4, at = [4100, 3000], columns = 4 },
+    { unit = "t2_mobile_flak", count = 4, at = [3950, 3000], columns = 4 },
+    { unit = "strategic_missile_launcher", cell = [170, 148], stock = 2 },
+]
+red = [
+    { unit = "land_factory_t3", cell = [292, 146] },
+    { unit = "power_generator_t3", cell = [302, 146] },
+    { unit = "mass_fabricator_t3", cell = [298, 152] },
+    { unit = "t3_heavy_shield", cell = [298, 141] },
+    { unit = "t3_heavy_point_defense", cell = [288, 140] },
+    { unit = "t3_heavy_point_defense", cell = [288, 156] },
+    { unit = "t2_point_defense", cell = [286, 148] },
+    { unit = "t2_flak", cell = [306, 141] },
+    { unit = "t3_sam", cell = [306, 155] },
+    { unit = "air_factory_t2", cell = [312, 147] },
+]
+launch = [{ tick = 2, at = [6000, 2980] }]
+order = [{ tick = 200, side = "blue", kind = "spread_attack", at = [6100, 2980] }]
+# The missile is half a minute in the air: the climb and the long glide over are left out.
+start = 25
+end = 410
+skip = [[95, 240]]
+speed = 1
 camera = [
-    { tick = 250, look_at = [3400, 2540, 900], yaw = 20, pitch = 40 },
-    { tick = 336, look_at = [3680, 2540, 1300], yaw = 0, pitch = 36 },
-    { tick = 400, look_at = [3680, 2540, 1700], yaw = 350, pitch = 36 },
+    # The silo opening and the missile climbing away.
+    { tick = 25, look_at = [3480, 2940, 160], yaw = 60, pitch = 24 },
+    { tick = 94, look_at = [3520, 2960, 320], yaw = 80, pitch = 14 },
+    # Cut: the base under its shield as the missile falls on it.
+    { tick = 240, look_at = [5950, 2700, 620], yaw = 15, pitch = 26, cut = true },
+    { tick = 335, look_at = [5950, 2760, 760], yaw = 25, pitch = 28 },
+    # Cut: behind the waiting army as it rolls in through the smoke.
+    { tick = 336, look_at = [250, 0, 260], follow = { side = "blue", units = ["t2_heavy_tank"] }, yaw = 80, pitch = 26, cut = true },
+    { tick = 410, look_at = [350, 0, 300], follow = { side = "blue", units = ["t2_heavy_tank"] }, yaw = 90, pitch = 28 },
 ]
 
+# Ships and hovercraft come in on a shore battery under its shield: battleship shells lob in
+# from far out, cruisers close in with destroyers, and hovercraft run up the beach under cover
+# of gunships.
 [[piece]]
-name = "coastal_raid"
-title = "Ships and strike aircraft hit a coastal base defended by shore batteries and flak"
-scenario = "coastal_base_under_attack"
-start = 90
+name = "coastal_assault"
+title = "A fleet storms a defended island: battleship shells lob in from far out while hovercraft run up the beach under gunships"
+map = "scattered_isles"
+blue = [
+    { unit = "t2_assault_hovercraft", count = 14, at = [8700, 8780], columns = 7 },
+    { unit = "t2_cruiser", count = 4, at = [8800, 8400], columns = 4 },
+    { unit = "t2_destroyer", count = 4, at = [8800, 9500], columns = 4 },
+    { unit = "t3_battleship", count = 1, at = [9500, 8780] },
+    { unit = "t2_gunship", count = 8, at = [9200, 8780], columns = 4 },
+]
+red = [
+    { unit = "t3_heavy_shield", cell = [282, 437] },
+    { unit = "t2_point_defense", cell = [295, 430] },
+    { unit = "t2_point_defense", cell = [295, 446] },
+    { unit = "t3_heavy_point_defense", cell = [290, 438] },
+    { unit = "t2_flak", cell = [286, 430] },
+    { unit = "t2_flak", cell = [286, 446] },
+    { unit = "t2_artillery", cell = [276, 438] },
+    { unit = "t2_torpedo_launcher", cell = [313, 438] },
+    { unit = "t3_heavy_walker", count = 4, at = [5350, 8780], columns = 4 },
+]
+order = [
+    { tick = 0, side = "blue", units = ["t2_assault_hovercraft"], kind = "spread_attack", at = [5700, 8780] },
+    { tick = 0, side = "blue", units = ["t2_gunship"], kind = "spread_attack", at = [5750, 8780] },
+    { tick = 0, side = "blue", units = ["t2_cruiser", "t2_destroyer"], kind = "spread_attack", at = [6500, 8780] },
+    { tick = 0, side = "blue", units = ["t3_battleship"], kind = "attack_move", at = [8900, 8400] },
+]
+start = 50
 end = 190
 speed = 0.5
 camera = [
-    { tick = 80, look_at = [2200, 2420, 300], yaw = 60, pitch = 30 },
-    { tick = 220, look_at = [2420, 2540, 260], yaw = 100, pitch = 30 },
+    # Low over the waves with the hovercraft as they make for the beach.
+    { tick = 50, look_at = [-120, 30, 200], follow = { side = "blue", units = ["t2_assault_hovercraft"] }, yaw = 280, pitch = 24 },
+    { tick = 110, look_at = [-160, 50, 230], follow = { side = "blue", units = ["t2_assault_hovercraft"] }, yaw = 265, pitch = 26 },
+    # Cut: from the shore, looking out at the fleet as the shells come in.
+    { tick = 111, look_at = [0, 0, 300], follow = { side = "fight" }, yaw = 95, pitch = 26, cut = true },
+    { tick = 150, look_at = [0, 0, 320], follow = { side = "fight" }, yaw = 105, pitch = 28 },
+    # Cut: above the beach as the hovercraft land.
+    { tick = 151, look_at = [0, 0, 480], follow = { side = "fight" }, yaw = 300, pitch = 42, cut = true },
+    { tick = 190, look_at = [0, 0, 430], follow = { side = "fight" }, yaw = 320, pitch = 40 },
+]
+
+# Air superiority fighters tangle with the fleet's own fighters overhead while heavy gunships
+# fan out on the cruisers, and the escorts' flak fills the sky.
+[[piece]]
+name = "fleet_against_air"
+title = "Fighters dogfight over a T3 fleet while heavy gunships fan out on its cruisers through the flak"
+map = "scattered_isles"
+blue = [
+    { unit = "t3_heavy_gunship", count = 20, at = [6500, 14600], columns = 10 },
+    { unit = "t3_air_superiority", count = 16, at = [6700, 14600], columns = 8 },
+]
+red = [
+    { unit = "t2_destroyer", count = 4, at = [8600, 14600], columns = 4 },
+    { unit = "t2_cruiser", count = 10, at = [8680, 14600], columns = 5 },
+    { unit = "t2_escort_corvette", count = 4, at = [8820, 14600], columns = 4 },
+    { unit = "t3_battleship", count = 1, at = [8930, 14500] },
+    { unit = "t3_battlecruiser", count = 1, at = [8930, 14700] },
+    { unit = "t3_air_superiority", count = 10, at = [9300, 14600], columns = 5 },
+]
+order = [
+    { tick = 0, side = "blue", units = ["t3_heavy_gunship"], kind = "spread_attack", at = [8800, 14600] },
+    { tick = 0, side = "blue", units = ["t3_air_superiority"], kind = "spread_attack", at = [8900, 14600] },
+    { tick = 0, side = "red", units = ["t3_air_superiority"], kind = "patrol", at = [8400, 14300], via = [[8400, 14900], [9200, 14900], [9200, 14300]] },
+]
+start = 30
+end = 140
+speed = 0.5
+camera = [
+    { tick = 30, look_at = [250, -40, 420], follow = { side = "blue", units = ["t3_heavy_gunship"] }, yaw = 75, pitch = 24 },
+    { tick = 70, look_at = [300, -60, 450], follow = { side = "blue", units = ["t3_heavy_gunship"] }, yaw = 85, pitch = 26 },
+    { tick = 71, look_at = [0, 0, 330], follow = { side = "fight" }, yaw = 300, pitch = 26, cut = true },
+    { tick = 140, look_at = [0, 0, 380], follow = { side = "fight" }, yaw = 330, pitch = 32 },
 ]
