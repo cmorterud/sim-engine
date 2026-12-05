@@ -6,7 +6,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use super::meshes::Shape;
 use super::pipeline::LOD_DOT_RATIO;
 use crate::sim::blueprints::{BlueprintDb, Targets, WeaponDef, WeaponKind};
-use crate::sim::components::{MoveClass, SimId, Team, WreckKind};
+use crate::sim::components::{MoveClass, SimId, Team};
 use super::ride::{self, Aloft, Flight, Footing, Ride};
 use crate::player_colors::Palette;
 use crate::sim::world::{ProjectileKind, ProjectileView, ShieldView, UnitView, WorkLinkView};
@@ -37,7 +37,7 @@ const TRACER_ICON_PX: f32 = 1.5;
 const UNIT_ICON_PX: f32 = 2.5;
 const PROJECTILE_ICON_PX: f32 = 1.0;
 /// Geometry with this icon size never collapses to a dot.
-const NO_ICON: f32 = 0.0;
+pub(super) const NO_ICON: f32 = 0.0;
 
 /// Each team's own color, its first player's (`player_colors`). Shields, beams, and power
 /// cables are in their team's.
@@ -70,8 +70,6 @@ const INTERCEPTOR: [f32; 3] = [0.78, 0.94, 1.0];
 const NUKE: [f32; 3] = [1.00, 0.95, 0.30];
 const OBSTACLE: [f32; 3] = [0.42, 0.40, 0.38];
 const WRECK: [f32; 3] = [0.24, 0.23, 0.22];
-const TREE: [f32; 3] = [0.13, 0.36, 0.17];
-const ROCK: [f32; 3] = [0.47, 0.44, 0.40];
 const DEPOSIT: [f32; 3] = [0.10, 0.75, 0.62];
 const VENT: [f32; 3] = [0.75, 0.55, 0.20];
 const GHOST_VALID: [f32; 3] = [0.35, 0.95, 0.45];
@@ -2491,18 +2489,6 @@ impl Tilt {
 
 /// How far a wreck is squashed down from the height of what it was.
 const WRECK_SQUASH: f32 = 0.55;
-
-/// A tree or rock, standing on the ground under `center`, which is where wrecks are reported:
-/// half their radius up. They keep their true size at every zoom, like the terrain.
-pub fn scenery_instance(kind: WreckKind, center: [f64; 3], radius: f64, eye: [f64; 3]) -> (Shape, UnitInstanceRaw) {
-    let ground = center[2] - radius * 0.5;
-    let (shape, width, height, color) = match kind {
-        WreckKind::Tree => (Shape::Tree, radius * 2.4, radius * 4.5, TREE),
-        _ => (Shape::Rock, radius * 2.0, radius * 1.1, ROCK),
-    };
-    let at = [center[0], center[1], ground + height * 0.5];
-    (shape, instance(at, [width as f32, width as f32, height as f32], NORTH, color, NO_ICON, eye))
-}
 
 /// A shield's dome over its generator. The last component of the color is how opaque it is,
 /// which fades as the shield wears down. Use with `Shape::Dome`, in its own see-through pass.

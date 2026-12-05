@@ -6,6 +6,7 @@
 
 use super::camera::HeightField;
 use super::effects::Effects;
+use super::flora::Flora;
 use super::instances::{self, InstanceBatches, Motion, UnitLook};
 use super::links::{self, WorkBeam};
 use super::meshes::Shape;
@@ -31,6 +32,8 @@ pub struct MapFeatures {
     /// The water's height as the map gives it, even on a dry map, where it lies far below.
     pub water_level: f64,
     pub cell: f64,
+    /// What grows on the map, and what its rocks are like.
+    pub flora: Flora,
 }
 
 /// One frame's own inputs.
@@ -132,7 +135,7 @@ impl WorldScene {
             let center = [center_x, center_y, ground.height_at(center_x, center_y) + 0.5];
             out.push(Shape::Cube, instances::vent_instance(center, cell * 2.6, eye));
         }
-        wrecks::build_wreck_instances(&previous.wrecks, &current.wrecks, alpha, eye, effects, looks, map.water, motion.time, out);
+        wrecks::build_wreck_instances(&previous.wrecks, &current.wrecks, alpha, eye, effects, looks, map.water, map.flora, motion.time, out);
         for shield in frame.shown.shields.iter().filter(|shield| shield.up) {
             out.push(Shape::Dome, instances::dome_instance(shield, eye));
         }

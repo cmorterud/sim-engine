@@ -114,3 +114,21 @@ name = "cliffs_close"
 map = "saddleback"
 tick = 10
 look_at = [4440, 2500, 200]
+
+[[view]]
+name = "woods"
+map = "highland"
+tick = 10
+look_at = [1704, 6462, 200]
+
+[[view]]
+name = "woods_arid"
+map = "saddleback"
+tick = 10
+look_at = [9110, 9708, 200]
+
+[[view]]
+name = "woods_tropical"
+map = "scattered_isles"
+tick = 10
+look_at = [3117, 12557, 200]

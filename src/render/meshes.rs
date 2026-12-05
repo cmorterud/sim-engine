@@ -36,7 +36,7 @@ pub enum Shape {
     /// A body with fins, pointing along +Y.
     Missile,
     Wreck,
-    /// A conifer: a thin trunk under a cone.
+    /// A conifer: a thin trunk under tiers of boughs.
     Tree,
     /// A squat, many-sided boulder.
     Rock,
@@ -312,10 +312,22 @@ pub enum Shape {
     /// A small gun on a pintle drum, drawn on its own so that it turns to aim: the land scout's
     /// and the combat engineer's.
     PintleGun,
+    /// A broadleaf tree: a short trunk under a lumpy, rounded crown.
+    Broadleaf,
+    /// A palm: a leaning, ringed trunk under a crown of drooping fronds.
+    Palm,
+    /// A low, rounded bush, no trunk showing.
+    Shrub,
+    /// A dead tree: a bare trunk with a broken top and a few stubby limbs.
+    Snag,
+    /// A rounded, weathered boulder.
+    Boulder,
+    /// A flat, broken slab of stone.
+    Slab,
 }
 
 impl Shape {
-    pub const ALL: [Self; 142] = [
+    pub const ALL: [Self; 148] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -458,6 +470,12 @@ impl Shape {
         Self::ChinTurret,
         Self::DorsalTurret,
         Self::PintleGun,
+        Self::Broadleaf,
+        Self::Palm,
+        Self::Shrub,
+        Self::Snag,
+        Self::Boulder,
+        Self::Slab,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -2351,13 +2369,83 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.beam([-0.4, -0.35, -0.2], [0.35, -0.1, 0.3], 0.14, 0.1);
             mesh.beam([0.25, 0.35, -0.2], [-0.2, 0.05, 0.15], 0.12, 0.09);
         }
+        // Scenery: bark and dead wood are painted as the body (the instance's hull color),
+        // leaves in its own color, so that each tree can be tinted apart.
         Shape::Tree => {
-            mesh.frustum([0.0, 0.0], [-0.5, -0.2], [0.09, 0.07], 6);
-            mesh.frustum([0.0, 0.0], [-0.3, 0.5], [0.5, 0.0], 7);
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.0, 0.0], [-0.5, -0.24], [0.08, 0.06], 6);
+            mesh.paint(Material::Trim);
+            mesh.frustum([0.0, 0.0], [-0.36, 0.0], [0.5, 0.14], 8);
+            mesh.frustum([0.0, 0.0], [-0.12, 0.24], [0.42, 0.1], 8);
+            mesh.frustum([0.0, 0.0], [0.1, 0.5], [0.32, 0.0], 7);
         }
+        Shape::Broadleaf => {
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.0, 0.0], [-0.5, -0.05], [0.09, 0.06], 6);
+            mesh.beam([0.0, 0.0, -0.18], [0.17, 0.08, 0.02], 0.035, 0.035);
+            mesh.beam([0.0, 0.0, -0.14], [-0.15, -0.07, 0.04], 0.03, 0.03);
+            mesh.paint(Material::Trim);
+            mesh.ball([0.0, 0.0, 0.12], 0.33, 8, 4);
+            mesh.ball([0.17, 0.09, 0.02], 0.25, 7, 4);
+            mesh.ball([-0.16, -0.07, 0.05], 0.26, 7, 4);
+            mesh.ball([0.03, -0.18, 0.24], 0.22, 7, 4);
+        }
+        Shape::Palm => {
+            mesh.paint(Material::Hull);
+            // A trunk curving up and over in four rings, narrowing as it goes.
+            let trunk = [[0.0, 0.0, -0.46], [0.03, 0.0, -0.22], [0.08, 0.0, 0.02], [0.14, 0.0, 0.22]];
+            for (index, pair) in trunk.windows(2).enumerate() {
+                let half = 0.05 - index as f32 * 0.008;
+                mesh.beam(pair[0], pair[1], half, half);
+            }
+            let crown = [0.14, 0.0, 0.24];
+            mesh.ball(crown, 0.06, 6, 3);
+            mesh.paint(Material::Trim);
+            for index in 0..7 {
+                let angle = 0.4 + index as f32 / 7.0 * std::f32::consts::TAU;
+                let (x, y) = (angle.cos(), angle.sin());
+                let mid = [crown[0] + x * 0.2, crown[1] + y * 0.2, crown[2] + 0.06];
+                let tip = [crown[0] * 0.5 + x * 0.36, y * 0.42, crown[2] - 0.12];
+                mesh.beam(crown, mid, 0.05, 0.012);
+                mesh.beam(mid, tip, 0.04, 0.01);
+            }
+        }
+        Shape::Shrub => {
+            mesh.ball([0.0, 0.0, -0.08], 0.4, 8, 4);
+            mesh.ball([0.22, 0.14, -0.02], 0.27, 7, 3);
+            mesh.ball([-0.22, 0.1, -0.06], 0.27, 7, 3);
+            mesh.ball([0.02, -0.22, 0.02], 0.26, 7, 3);
+        }
+        Shape::Snag => {
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.0, 0.0], [-0.5, 0.32], [0.12, 0.05], 6);
+            mesh.frustum([0.0, 0.0], [0.32, 0.42], [0.05, 0.0], 5);
+            mesh.beam([0.0, 0.0, -0.05], [0.3, 0.06, 0.22], 0.03, 0.03);
+            mesh.beam([0.0, 0.0, 0.08], [-0.26, -0.1, 0.3], 0.026, 0.026);
+            mesh.beam([0.0, 0.0, 0.2], [0.06, 0.22, 0.38], 0.02, 0.02);
+        }
+        Shape::Boulder => {
+            let outline = [[-0.5, 0.0], [-0.32, -0.4], [0.08, -0.5], [0.44, -0.24], [0.5, 0.18], [0.2, 0.48], [-0.28, 0.42]];
+            mesh.paint(Material::Hull);
+            mesh.prism(&outline, [-0.5, -0.2], [0.78, 1.0]);
+            mesh.prism(&outline, [-0.2, 0.16], [1.0, 0.8]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&outline, [0.16, 0.5], [0.8, 0.36]);
+        }
+        Shape::Slab => {
+            let outline = [[-0.5, -0.2], [-0.25, -0.46], [0.2, -0.4], [0.5, -0.05], [0.36, 0.38], [-0.1, 0.46], [-0.44, 0.22]];
+            mesh.paint(Material::Hull);
+            mesh.prism(&outline, [-0.5, 0.5], [1.0, 0.62]);
+        }
+        // Rocks from irregular outlines, in bands that meet at an angle, so that they are faceted
+        // like broken stone rather than turned like a nut.
         Shape::Rock => {
-            mesh.frustum([0.0, 0.0], [-0.5, 0.15], [0.5, 0.36], 5);
-            mesh.frustum([0.04, -0.03], [0.15, 0.5], [0.36, 0.08], 5);
+            let outline = [[-0.5, -0.12], [-0.18, -0.5], [0.3, -0.38], [0.5, 0.1], [0.12, 0.5], [-0.38, 0.34]];
+            mesh.paint(Material::Hull);
+            mesh.prism(&outline, [-0.5, 0.08], [0.9, 1.0]);
+            // The top, where moss grows or the sun bleaches it: the instance's own color.
+            mesh.paint(Material::Trim);
+            mesh.prism(&outline, [0.08, 0.5], [1.0, 0.3]);
         }
         Shape::ShieldGenerator => {
             mesh.paint(Material::Hull);
