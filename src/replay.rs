@@ -94,7 +94,9 @@ pub struct TickCommands {
 pub struct ReplayEnd {
     /// The tick the world had reached: the replay plays up to here.
     pub tick: u32,
-    pub checksum: u64,
+    /// The world's checksum there, when the recording was finished with the world at hand
+    /// (`Replay::finish`). A replay saved from a running match may not have one.
+    pub checksum: Option<u64>,
     pub result: Option<MatchResult>,
 }
 
@@ -137,7 +139,7 @@ impl std::fmt::Display for ReplayError {
 impl Replay {
     /// An empty recording of a match about to start.
     pub fn new(header: ReplayHeader) -> Self {
-        Self { header, ticks: Vec::new(), checksums: Vec::new(), end: ReplayEnd { tick: 0, checksum: 0, result: None } }
+        Self { header, ticks: Vec::new(), checksums: Vec::new(), end: ReplayEnd { tick: 0, checksum: None, result: None } }
     }
 
     /// A header for a match in `world`, with each player named by `name`.
@@ -168,13 +170,12 @@ impl Replay {
         if tick > self.end.tick && tick.is_multiple_of(CHECKSUM_INTERVAL) {
             self.checksums.push(world.compute_checksum());
         }
-        self.end.tick = tick;
-        self.end.result = world.match_result;
+        self.end = ReplayEnd { tick, checksum: None, result: world.match_result };
     }
 
     /// Finishes the recording at `world`'s state, for saving.
     pub fn finish(&mut self, world: &SimWorld) {
-        self.end = ReplayEnd { tick: world.current_tick, checksum: world.compute_checksum(), result: world.match_result };
+        self.end = ReplayEnd { tick: world.current_tick, checksum: Some(world.compute_checksum()), result: world.match_result };
     }
 
     /// The commands applied on `tick`, if any.
@@ -226,7 +227,7 @@ impl Replay {
                 }
             }
         }
-        Ok((world.compute_checksum() != self.end.checksum).then_some(world.current_tick))
+        Ok(self.end.checksum.is_some_and(|expected| world.compute_checksum() != expected).then_some(world.current_tick))
     }
 
     /// The file's bytes: gzip'd JSON.
@@ -320,7 +321,7 @@ mod tests {
         let back = Replay::from_bytes(&bytes).unwrap();
         assert_eq!(back, replay);
         assert_eq!(back.verify(), Ok(None));
-        assert_eq!(back.end.checksum, world.compute_checksum());
+        assert_eq!(back.end.checksum, Some(world.compute_checksum()));
         // Plain JSON reads too.
         assert_eq!(Replay::from_bytes(&serde_json::to_vec(&replay).unwrap()).unwrap(), replay);
     }
