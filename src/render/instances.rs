@@ -85,7 +85,7 @@ const APRON_HEIGHT: f32 = 2.4;
 /// had a hull color of its own, a yellow engineer beside a tan tank, which read as many factions.
 /// It is pale, and takes on none of the team's color, so that Blue's trim stands as far from it
 /// as Red's does: a stronger light blue with a little of the team's in it left Blue blue on blue.
-const FACTION_HULL: [f32; 3] = [0.80, 0.86, 0.91];
+pub(super) const FACTION_HULL: [f32; 3] = [0.80, 0.86, 0.91];
 /// How far glowing parts are lifted towards white.
 const GLOW_WHITEN: f32 = 0.25;
 /// How far a unit must have moved in a tick, in raw squared units, to count as heading somewhere.
