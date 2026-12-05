@@ -57,6 +57,21 @@ pub struct Vec2Fp {
     pub y: Fp,
 }
 
+/// Saved as its raw bits, `[x, y]`, so that a replay or a message over the network gives back
+/// exactly the same point.
+impl serde::Serialize for Vec2Fp {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        [self.x.to_bits(), self.y.to_bits()].serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Vec2Fp {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let [x, y] = <[i32; 2]>::deserialize(deserializer)?;
+        Ok(Self::new(Fp::from_bits(x), Fp::from_bits(y)))
+    }
+}
+
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Vec3Fp {
     pub x: Fp,

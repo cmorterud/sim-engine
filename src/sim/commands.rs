@@ -1,9 +1,9 @@
 use super::blueprints::{BlueprintId, EnhancementId};
-use super::components::{BuildTask, SimId};
+use super::components::{BuildTask, PlayerId, SimId};
 use crate::math::fp::Vec2Fp;
 
 /// Player input. Every instance must apply the same commands on the same tick, in the same order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SimCommand {
     Move { units: Vec<SimId>, goal: Vec2Fp },
     AttackMove { units: Vec<SimId>, goal: Vec2Fp },
@@ -93,4 +93,12 @@ pub enum SimCommand {
     /// Send aircraft to land on one of their team's airfields, to refuel and be
     /// repaired (GAME_SPECIFICATION.md §10).
     Refit { units: Vec<SimId>, staging: SimId },
+}
+
+/// A command and the player who gave it: what a replay records and what goes between players
+/// online. The simulation applies `command` as it is; `player` says whose it was.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PlayerCommand {
+    pub player: PlayerId,
+    pub command: SimCommand,
 }

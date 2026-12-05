@@ -2830,11 +2830,19 @@ pub type CommandLog = Vec<Vec<SimCommand>>;
 /// One tick of a match every player of which is an AI: each decides from the same world, in
 /// order, and the tick plays all their orders.
 pub fn advance_ai_vs_ai(world: &mut SimWorld, brains: &mut [AiBrain]) -> Vec<SimCommand> {
+    let commands: Vec<SimCommand> = ai_commands(world, brains).into_iter().map(|given| given.command).collect();
+    world.advance_tick(&commands);
+    commands
+}
+
+/// What every brain orders this tick, in brain order, each with the player it plays: the
+/// commands `advance_ai_vs_ai` applies, as a replay records them.
+pub fn ai_commands(world: &SimWorld, brains: &mut [AiBrain]) -> Vec<crate::sim::commands::PlayerCommand> {
     let mut commands = Vec::new();
     for brain in brains.iter_mut() {
-        commands.extend(brain.think(world));
+        let player = brain.player;
+        commands.extend(brain.think(world).into_iter().map(|command| crate::sim::commands::PlayerCommand { player, command }));
     }
-    world.advance_tick(&commands);
     commands
 }
 

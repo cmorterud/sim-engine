@@ -3,10 +3,11 @@ use crate::math::fp::{cos_sin_radians, mul_toward_zero, radians_from_tenths_of_d
 
 /// Assigned from a counter on spawn and never reused. The stable identity for
 /// ordering, hashing, and interpolation. `hecs::Entity` is only a storage handle.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct SimId(pub u32);
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Team {
     Blue,
     Red,
@@ -28,7 +29,8 @@ impl Team {
 /// A player (GAME_SPECIFICATION.md §17.2): one commander, one economy, and the units they own,
 /// on a team. A team is allies, who share sight and fight together; what a player builds is
 /// theirs alone. In a 1v1 player 0 is Blue and player 1 Red, so the index of each is its team's.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct PlayerId(pub u8);
 
 impl PlayerId {
@@ -156,7 +158,7 @@ pub struct Projectile {
     pub allied_safe_ticks: u32,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OrderKind {
     Idle,
     /// Keeps moving while firing at anything in range.
@@ -199,7 +201,7 @@ pub struct LeavingFactory {
     pub rally: Option<Vec2Fp>,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Order {
     pub kind: OrderKind,
     /// Flow field route. Meaningless when `kind` is `Idle`.
@@ -270,7 +272,7 @@ impl Adjacency {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BuildTask {
     Build { blueprint: BlueprintId, cell_x: u32, cell_y: u32, site: Option<SimId> },
     Assist { target: SimId },

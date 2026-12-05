@@ -14,11 +14,13 @@ pub type Res = FpWide;
 pub const STANDARD_DATA: &str = include_str!("../../data/units.toml");
 pub const TICKS_PER_SECOND: i64 = 10;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct BlueprintId(pub u16);
 
 /// One of the commanders' field enhancements (GAME_SPECIFICATION.md §2.1).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct EnhancementId(pub u16);
 
 /// Where an enhancement fits. A unit has one of each, so a new one replaces what is there.
