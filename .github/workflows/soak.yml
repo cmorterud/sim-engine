@@ -50,11 +50,13 @@ permissions:
   # To find the last commit on main whose soak passed (the plan job).
   actions: read
 
-# One soak at a time per ref. A new run can replace a pending run, while the
+# One soak at a time per ref. On main a new run can replace a pending run, while the
 # running soak finishes. The next scheduled run compares against the last one
-# that passed, which also covers changes from a replaced run.
+# that passed, which also covers changes from a replaced run. On a pull request a
+# new push cancels the soak still running for the old one, whose result no one needs.
 concurrency:
   group: soak-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Kept in step with CI, so that this workflow reuses the release build cache CI saves.
