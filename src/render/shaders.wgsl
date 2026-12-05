@@ -192,6 +192,12 @@ const PULSE: u32 = 4096u;
 const DOOR: u32 = 8192u;
 const ARM: u32 = 16384u;
 const FOREARM: u32 = 32768u;
+const TREAD: u32 = 65536u;
+// Track links along a vehicle's length (ride::LINKS), how dark the gaps between them are, and
+// how far apart on screen, in links a pixel, the pattern has faded to its mean.
+const TREAD_LINKS: f32 = 14.0;
+const TREAD_GAP_SHADE: f32 = 0.55;
+const TREAD_FADE: vec2<f32> = vec2<f32>(0.25, 0.5);
 // An engineer's shoulder, in its shape's own space (forward, up), and how far its arm folds
 // when stowed, in radians, at the shoulder and the elbow: meshes::ENGINEER_SHOULDER and
 // meshes::ENGINEER_FOLD.
@@ -230,6 +236,9 @@ struct UnitOutput {
     // How much sun reaches the unit past the hills, and how open it is to the sky, from the
     // land map under it: the same for the whole unit.
     @location(6) land: vec2<f32>,
+    // A track's or wheel's place along its links, which crawl as it drives, and 1 if it is
+    // one, 0 otherwise.
+    @location(7) tread: vec2<f32>,
 };
 
 struct Animated {
@@ -382,6 +391,14 @@ fn vs_unit(
     out.material = kind;
     out.morph = morph;
     out.openness = f32(material >> OPENNESS_SHIFT) / 255.0;
+    // Each side's tracks crawl by how far that side has driven, packed into the model's third
+    // column's last component: the left's in 255ths in the whole part, the right's in the fraction.
+    out.tread = vec2<f32>(0.0);
+    if ((material & TREAD) != 0u) {
+        let packed = instance.m2.w;
+        let crawled = select(fract(packed), floor(packed) / 255.0, position.x < 0.0);
+        out.tread = vec2<f32>(position.y * TREAD_LINKS - crawled, 1.0);
+    }
     // A unit in a hill's shadow is in it too, as is the ground it stands on, and a unit in a
     // valley sees less of the sky. Aircraft fly above both.
     let bottom = center - instance.m2.xyz * 0.5;
@@ -393,6 +410,8 @@ fn vs_unit(
 
 @fragment
 fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
+    // Worked out before any branch, as screen-space rates of change must be.
+    let tread_width = fwidth(input.tread.x);
     if (input.material == GLOW || input.morph >= 1.0) {
         // With bloom on, glowing parts shine past white and glow, until they turn into dots.
         if (input.morph >= 1.0) {
@@ -409,10 +428,20 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     // apart where they meet, as a stylized contact shadow.
     let open = input.openness;
     let distance = length(input.relative);
+    // Gaps between track links, faded to their mean where they would shimmer.
+    var albedo = input.albedo;
+    if (input.tread.y > 0.5) {
+        let along = fract(input.tread.x);
+        let edge = max(tread_width, 0.02);
+        let link = smoothstep(0.0, edge, along) * (1.0 - smoothstep(0.62 - edge, 0.62, along));
+        let shade = mix(TREAD_GAP_SHADE, 1.0, link);
+        let mean = mix(TREAD_GAP_SHADE, 1.0, 0.62);
+        albedo = albedo * mix(shade, mean, smoothstep(TREAD_FADE.x, TREAD_FADE.y, tread_width));
+    }
     // Deepen shaded faces at play distance, where small changes of material are hard to see.
     // Keep the close model as it was and fade the adjustment as it becomes a strategic dot.
     let play_contrast = smoothstep(100.0, 300.0, distance) * (1.0 - input.morph);
-    let diffuse = input.albedo * (
+    let diffuse = albedo * (
         ambient * open * mix(1.0, 0.80, play_contrast)
         + climate.sun.rgb * sun * mix(1.0, open, SUN_OCCLUSION) * mix(1.0, 1.06, play_contrast)
     );

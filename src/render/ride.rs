@@ -1,0 +1,285 @@
+//! How a vehicle on tracks or wheels sits on the ground as it drives: its hull lies along the
+//! slope under it, squats back as it speeds up and dips as it brakes, leans out of turns, and
+//! rocks back from its own gun's shots, all on one small spring, so that it settles rather than
+//! snaps. Its tracks crawl at the speed it drives, each side at its own while it turns.
+//!
+//! Drawing only: all of it comes from how the unit moved between frames and from the ground,
+//! never from or into the simulation.
+
+/// How often a hull rocks on its spring, a second, for a vehicle `REFERENCE_LENGTH` long: a
+/// longer one rocks more slowly, by the square root of its length.
+const SPRING_HZ: f32 = 1.6;
+const REFERENCE_LENGTH: f32 = 20.0;
+/// How quickly the rocking dies away: 1 would settle without overshooting.
+const DAMPING: f32 = 0.45;
+/// How long, in seconds, over which a hull's speed and turning are smoothed, so that the
+/// simulation's steps from tick to tick do not jolt it.
+const SMOOTHING_SECONDS: f64 = 0.25;
+/// How far a hull pitches back for each world unit a second per second it speeds up, and
+/// leans out for each world unit a second per second it is pulled into a turn, in radians;
+/// and the most either may come to.
+const SQUAT: f64 = 0.0009;
+const LEAN: f64 = 0.0007;
+const MOST_SWAY: f64 = 0.06;
+/// How hard a gun's shot kicks its hull, in radians a second of rocking, scaled by how heavy
+/// its shells are drawn (`UnitLook::shot_scale`).
+const KICK: f32 = 0.55;
+/// A hull this far above the ground, in world units, is not on it (it is being carried, or
+/// is on a factory's floor) and does not lie along the slope.
+const OFF_THE_GROUND: f64 = 4.0;
+/// Track links along a vehicle's whole length.
+pub const LINKS: f32 = 14.0;
+/// How far out either side its tracks run, as a share of its length.
+const TRACK_SPREAD: f64 = 0.3;
+/// The longest step a frame may take, in seconds: after a pause or a jump the spring starts
+/// from where it was, rather than flying off.
+const LONGEST_STEP: f64 = 0.1;
+/// The spring is worked through in steps of at most this many seconds.
+const SPRING_STEP: f32 = 1.0 / 120.0;
+
+/// An angle on a spring, in radians, and how fast it is changing.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+struct Spring {
+    angle: f32,
+    rate: f32,
+}
+
+impl Spring {
+    fn step(&mut self, target: f32, hz: f32, seconds: f32) {
+        let omega = hz * std::f32::consts::TAU;
+        let mut left = seconds;
+        while left > 0.0 {
+            let step = left.min(SPRING_STEP);
+            self.rate += (omega * omega * (target - self.angle) - 2.0 * DAMPING * omega * self.rate) * step;
+            self.angle += self.rate * step;
+            left -= step;
+        }
+    }
+}
+
+/// How one vehicle's hull is riding, kept from frame to frame.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Ride {
+    at: [f64; 3],
+    heading: [f32; 2],
+    time: f64,
+    /// Smoothed speed forward, in world units a second, and turning, in radians a second,
+    /// anticlockwise from above.
+    speed: f64,
+    turning: f64,
+    pitch: Spring,
+    roll: Spring,
+    /// When the latest shot it has been kicked by was fired.
+    shot: f64,
+    /// How far each track, left and right, has crawled, in links.
+    treads: [f64; 2],
+}
+
+/// How a hull is drawn this frame: tipped back by `pitch` (nose up), over by `roll` (right
+/// side up), in radians, and how far each track has crawled, in links.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct Seat {
+    pub pitch: f32,
+    pub roll: f32,
+    pub treads: [f32; 2],
+}
+
+/// What a vehicle's hull rides on this frame.
+#[derive(Copy, Clone, Debug)]
+pub struct Footing {
+    /// Where it is, its middle, and which way its hull faces.
+    pub at: [f64; 3],
+    pub heading: [f32; 2],
+    /// How long it is drawn, in world units.
+    pub length: f32,
+    /// The slope under it, as heights of the ground ahead of and behind its middle and to its
+    /// right and left, half its length and its tracks' spread out; or none, off the map.
+    pub ground: Option<[f64; 4]>,
+    /// The height of the bottom of its hull.
+    pub bottom: f64,
+    /// Its latest shot: when, which way, and how heavy its shells are drawn.
+    pub shot: Option<(f64, [f32; 2], f32)>,
+}
+
+/// Where to sample the ground for a vehicle: ahead, behind, right, and left of its middle.
+pub fn ground_points(at: [f64; 3], heading: [f32; 2], length: f32) -> [[f64; 2]; 4] {
+    let [x, y] = heading.map(f64::from);
+    let (along, across) = (f64::from(length) * 0.5, f64::from(length) * TRACK_SPREAD);
+    [[at[0] + x * along, at[1] + y * along], [at[0] - x * along, at[1] - y * along], [at[0] + y * across, at[1] - x * across], [at[0] - y * across, at[1] + x * across]]
+}
+
+impl Ride {
+    pub fn new(footing: &Footing, time: f64) -> Self {
+        let (pitch, roll) = slope(footing);
+        Self {
+            at: footing.at,
+            heading: footing.heading,
+            time,
+            speed: 0.0,
+            turning: 0.0,
+            pitch: Spring { angle: pitch, rate: 0.0 },
+            roll: Spring { angle: roll, rate: 0.0 },
+            shot: footing.shot.map_or(f64::MIN, |(at, _, _)| at),
+            treads: [0.0; 2],
+        }
+    }
+
+    /// Moves the ride on to `time`, with the vehicle at `footing`.
+    pub fn update(&mut self, footing: &Footing, time: f64) -> Seat {
+        let seconds = (time - self.time).clamp(0.0, LONGEST_STEP);
+        self.time = time;
+        let length = f64::from(footing.length.max(1.0));
+        let moved = [footing.at[0] - self.at[0], footing.at[1] - self.at[1]];
+        let jumped = moved[0].hypot(moved[1]) > length * 4.0;
+        let [x, y] = footing.heading.map(f64::from);
+        let forward = moved[0] * x + moved[1] * y;
+        let [before_x, before_y] = self.heading.map(f64::from);
+        let turned = (before_x * y - before_y * x).atan2(before_x * x + before_y * y);
+        self.at = footing.at;
+        self.heading = footing.heading;
+        if seconds > 0.0 && !jumped {
+            // Each track crawls as far as its side of the hull went.
+            let spread = length * TRACK_SPREAD;
+            let link = length / f64::from(LINKS);
+            self.treads[0] = (self.treads[0] + (forward - turned * spread) / link).rem_euclid(1.0);
+            self.treads[1] = (self.treads[1] + (forward + turned * spread) / link).rem_euclid(1.0);
+            let share = (seconds / SMOOTHING_SECONDS).min(1.0);
+            let speed = self.speed + (forward / seconds - self.speed) * share;
+            let accel = (speed - self.speed) / seconds;
+            self.speed = speed;
+            self.turning += (turned / seconds - self.turning) * share;
+            let (slope_pitch, slope_roll) = slope(footing);
+            // Squat back when speeding up, and lean out of a turn: a turn to the left throws
+            // the hull's right side down.
+            let squat = (accel * SQUAT).clamp(-MOST_SWAY, MOST_SWAY) as f32;
+            let lean = (-self.speed * self.turning * LEAN).clamp(-MOST_SWAY, MOST_SWAY) as f32;
+            if let Some((at, aim, weight)) = footing.shot.filter(|(at, _, _)| *at > self.shot) {
+                self.shot = at;
+                // Rocked away from the way the gun fired.
+                let ahead = aim[0] * footing.heading[0] + aim[1] * footing.heading[1];
+                let right = aim[0] * footing.heading[1] - aim[1] * footing.heading[0];
+                self.pitch.rate += KICK * weight * ahead;
+                self.roll.rate += KICK * weight * right;
+            }
+            let hz = SPRING_HZ * (REFERENCE_LENGTH / footing.length.max(1.0)).sqrt();
+            self.pitch.step(slope_pitch + squat, hz, seconds as f32);
+            self.roll.step(slope_roll + lean, hz, seconds as f32);
+        }
+        Seat { pitch: self.pitch.angle, roll: self.roll.angle, treads: self.treads.map(|tread| tread as f32) }
+    }
+}
+
+/// The pitch and roll that lay a hull along the ground under it.
+fn slope(footing: &Footing) -> (f32, f32) {
+    let Some([ahead, behind, right, left]) = footing.ground else {
+        return (0.0, 0.0);
+    };
+    let under = (ahead + behind + right + left) * 0.25;
+    if footing.bottom - under > OFF_THE_GROUND {
+        return (0.0, 0.0);
+    }
+    let length = f64::from(footing.length.max(1.0));
+    (((ahead - behind) / length).atan() as f32, ((right - left) / (length * TRACK_SPREAD * 2.0)).atan() as f32)
+}
+
+/// Packs a hull's two tracks' crawl into one number for the shader, which carries it in the
+/// model's third column's last component: the left's in 256ths in the whole part, the right's
+/// in the fraction.
+pub fn pack_treads(treads: [f32; 2]) -> f32 {
+    let left = (treads[0].rem_euclid(1.0) * 255.0).round().min(255.0);
+    left + treads[1].rem_euclid(1.0).min(0.999)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat(at: [f64; 3], heading: [f32; 2]) -> Footing {
+        Footing { at, heading, length: 20.0, ground: Some([0.0; 4]), bottom: 0.0, shot: None }
+    }
+
+    #[test]
+    fn a_hull_lies_along_the_slope_it_stands_on() {
+        // Ground rising 10 over the hull's 20 ahead: a slope of about 27 degrees.
+        let footing = Footing { ground: Some([5.0, -5.0, 0.0, 0.0]), ..flat([0.0; 3], [0.0, 1.0]) };
+        let mut ride = Ride::new(&footing, 0.0);
+        let mut seat = Seat::default();
+        for frame in 1..200 {
+            seat = ride.update(&footing, f64::from(frame) / 60.0);
+        }
+        assert!((seat.pitch - 0.5_f32.atan()).abs() < 0.01, "pitch {}", seat.pitch);
+        assert!(seat.roll.abs() < 0.001);
+        // Carried off the ground, it does not.
+        let carried = Footing { bottom: 40.0, ..footing };
+        for frame in 200..500 {
+            seat = ride.update(&carried, f64::from(frame) / 60.0);
+        }
+        assert!(seat.pitch.abs() < 0.01);
+    }
+
+    #[test]
+    fn a_hull_squats_as_it_speeds_up_and_dips_as_it_brakes() {
+        let mut ride = Ride::new(&flat([0.0; 3], [0.0, 1.0]), 0.0);
+        let (mut y, mut speed, mut most_back, mut most_forward) = (0.0, 0.0_f64, 0.0_f32, 0.0_f32);
+        for frame in 1..240 {
+            speed = if frame < 120 { (speed + 1.0).min(40.0) } else { (speed - 2.0_f64).max(0.0) };
+            y += speed / 60.0;
+            let seat = ride.update(&flat([0.0, y, 0.0], [0.0, 1.0]), f64::from(frame) / 60.0);
+            if frame < 60 {
+                most_back = most_back.max(seat.pitch);
+            } else if frame >= 120 {
+                most_forward = most_forward.min(seat.pitch);
+            }
+        }
+        assert!(most_back > 0.01, "never squatted: {most_back}");
+        assert!(most_forward < -0.01, "never dipped: {most_forward}");
+        assert!(most_back < 0.1 && most_forward > -0.1, "too much: {most_back}, {most_forward}");
+    }
+
+    #[test]
+    fn a_turn_leans_the_hull_out_and_turns_the_tracks_apart() {
+        let mut ride = Ride::new(&flat([0.0; 3], [0.0, 1.0]), 0.0);
+        let (mut at, mut angle) = ([0.0_f64, 0.0], std::f64::consts::FRAC_PI_2);
+        let mut seat = Seat::default();
+        let mut crawled = [0.0_f32; 2];
+        for frame in 1..120 {
+            // Driving at 30 a second, turning left at half a radian a second.
+            angle += 0.5 / 60.0;
+            at[0] += angle.cos() * 30.0 / 60.0;
+            at[1] += angle.sin() * 30.0 / 60.0;
+            let before = seat.treads;
+            seat = ride.update(&flat([at[0], at[1], 0.0], [angle.cos() as f32, angle.sin() as f32]), f64::from(frame) / 60.0);
+            for side in 0..2 {
+                crawled[side] += (seat.treads[side] - before[side]).rem_euclid(1.0);
+            }
+        }
+        assert!(seat.roll < -0.003, "a left turn should drop the right side: {}", seat.roll);
+        assert!(crawled[1] > crawled[0] * 1.2, "the outer track should crawl further: {crawled:?}");
+    }
+
+    #[test]
+    fn a_shot_rocks_the_hull_away_from_the_gun() {
+        let footing = flat([0.0; 3], [0.0, 1.0]);
+        let mut ride = Ride::new(&footing, 0.0);
+        ride.update(&footing, 1.0 / 60.0);
+        let fired = Footing { shot: Some((0.02, [0.0, 1.0], 1.0)), ..footing };
+        let mut most = 0.0_f32;
+        for frame in 2..60 {
+            most = most.max(ride.update(&fired, f64::from(frame) / 60.0).pitch);
+        }
+        assert!(most > 0.01 && most < 0.08, "kick {most}");
+        // And settles.
+        let mut seat = Seat::default();
+        for frame in 60..400 {
+            seat = ride.update(&fired, f64::from(frame) / 60.0);
+        }
+        assert!(seat.pitch.abs() < 0.002);
+    }
+
+    #[test]
+    fn treads_pack_both_sides() {
+        let packed = pack_treads([0.25, 0.75]);
+        assert!((packed.floor() / 255.0 - 0.25).abs() < 0.005);
+        assert!((packed.fract() - 0.75).abs() < 0.001);
+    }
+}

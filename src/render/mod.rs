@@ -15,6 +15,7 @@ pub mod links;
 pub mod meshes;
 pub mod pipeline;
 pub mod relief;
+pub mod ride;
 pub mod scene;
 pub mod shore;
 mod sight;

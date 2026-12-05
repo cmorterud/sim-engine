@@ -641,6 +641,9 @@ pub mod motion {
     /// An engineer's forearm, folded about its elbow, the pivot, and then with the upper arm
     /// about the shoulder (`ENGINEER_SHOULDER`), by one less the instance's reach.
     pub const FOREARM: u32 = 1 << 15;
+    /// A track or a wheel, its links or tread crawling along the shape's length by how far its
+    /// side of the vehicle has driven (`render::ride`): the left side's (x below 0) or the right's.
+    pub const TREAD: u32 = 1 << 16;
     /// The bits that hold the material.
     pub const MATERIAL_MASK: u32 = 0xff;
     /// How far up the top byte holds how open the vertex is to the sky: 255 for nothing in
@@ -1574,9 +1577,12 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // Tracks with fenders either side of a hull with a sloped front, and a team-colored deck.
         Shape::EngineerHull => {
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for (low, high) in [(-0.46_f32, -0.26_f32), (0.26, 0.46)] {
                 mesh.bevel([low, -0.46, -0.5], [high, 0.44, -0.28], 0.04);
             }
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for (low, high) in [(-0.48_f32, -0.24_f32), (0.24, 0.48)] {
                 mesh.block([low, -0.46, -0.28], [high, 0.44, -0.25]);
@@ -1647,7 +1653,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             for side in [-1.0_f32, 1.0] {
                 let x = side * 0.295;
                 mesh.paint(Material::Metal);
-                mesh.bevel([x - 0.088, -0.49, -0.50], [x + 0.088, 0.39, -0.27], 0.057);
+                mesh.moving(motion::TREAD, [0.0; 3], |mesh| mesh.bevel([x - 0.088, -0.49, -0.50], [x + 0.088, 0.39, -0.27], 0.057));
                 mesh.paint(Material::Hull);
                 mesh.bevel([x - 0.095, -0.43, -0.29], [x + 0.095, 0.29, -0.17], 0.043);
                 mesh.paint(Material::Trim);
@@ -1683,11 +1689,14 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         Shape::HeavyTankHull => {
             // A wide slab, wider than it is long: tracks out to the edges, under skirts.
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for (low, high) in [(-0.47_f32, -0.31_f32), (0.31, 0.47)] {
                 mesh.bevel([low, -0.46, -0.5], [high, 0.3, -0.26], 0.05);
             }
             // Armored skirts over the upper run of the tracks, team-colored along their length:
             // the heavy tank's mark from above.
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for (low, high) in [(-0.49_f32, -0.29_f32), (0.29, 0.49)] {
                 mesh.bevel([low, -0.44, -0.38], [high, 0.28, -0.2], 0.02);
@@ -1755,12 +1764,15 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         Shape::WheeledHull => {
             // Long and narrow, twice as long as it is wide, on six wheels.
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for x in [-0.19_f32, 0.19] {
                 for y in [-0.36_f32, -0.17, 0.32] {
                     mesh.bevel([x - 0.045, y - 0.075, -0.5], [x + 0.045, y + 0.075, -0.32], 0.02);
                 }
             }
             // Fenders over the wheels.
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for x in [-0.19_f32, 0.19] {
                 for y in [-0.265_f32, 0.32] {
@@ -1823,9 +1835,12 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // A narrow tracked carriage with spades at the back, to brace against the recoil.
         Shape::ArtilleryHull => {
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for (low, high) in [(-0.21_f32, -0.13_f32), (0.13, 0.21)] {
                 mesh.bevel([low, -0.3, -0.5], [high, 0.12, -0.3], 0.03);
             }
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for (low, high) in [(-0.227_f32, -0.12_f32), (0.12, 0.227)] {
                 mesh.block([low, -0.32, -0.3], [high, 0.14, -0.27]);
@@ -3824,12 +3839,15 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // locker on the bed behind.
         Shape::FlakHull => {
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for (low, high) in [(-0.22_f32, -0.11_f32), (0.11, 0.22)] {
                 mesh.bevel([low, -0.5, -0.5], [high, 0.12, -0.3], 0.04);
             }
             for x in [-0.165_f32, 0.165] {
                 mesh.bevel([x - 0.05, 0.24, -0.5], [x + 0.05, 0.44, -0.32], 0.05);
             }
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for x in [-0.165_f32, 0.165] {
                 mesh.block([x - 0.055, 0.22, -0.32], [x + 0.055, 0.46, -0.29]);
@@ -3903,11 +3921,14 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // Eight wheels under a long chassis, a cab in front, and a bed for the missile box.
         Shape::MissileTruck => {
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for x in [-0.165_f32, 0.165] {
                 for y in [-0.38_f32, -0.22, -0.06, 0.36] {
                     mesh.bevel([x - 0.035, y - 0.06, -0.5], [x + 0.035, y + 0.06, -0.34], 0.02);
                 }
             }
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for x in [-0.165_f32, 0.165] {
                 mesh.block([x - 0.04, -0.45, -0.34], [x + 0.04, 0.01, -0.315]);
@@ -3923,11 +3944,14 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // Four wheels under a short, wide body, a cab in front, and team-colored fenders.
         Shape::ShieldCarrier => {
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for x in [-0.34_f32, 0.34] {
                 for y in [-0.28_f32, 0.28] {
                     mesh.bevel([x - 0.06, y - 0.11, -0.5], [x + 0.06, y + 0.11, -0.28], 0.03);
                 }
             }
+            mesh.motion = 0;
             mesh.paint(Material::Trim);
             for x in [-0.34_f32, 0.34] {
                 for y in [-0.28_f32, 0.28] {
@@ -3943,9 +3967,12 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // Narrow tracks under fenders, either side of a long body for the casemate.
         Shape::CasemateHull => {
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for (low, high) in [(-0.265_f32, -0.17_f32), (0.17, 0.265)] {
                 mesh.bevel([low, -0.46, -0.5], [high, 0.2, -0.28], 0.04);
             }
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for (low, high) in [(-0.267_f32, -0.16_f32), (0.16, 0.267)] {
                 mesh.block([low, -0.48, -0.28], [high, 0.22, -0.25]);
@@ -3969,9 +3996,12 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // An engineer's hull, longer, with a gun turret over its right track: it fights too.
         Shape::CombatEngineerHull => {
             mesh.paint(Material::Metal);
+            // Tracks or wheels, crawling as it drives.
+            mesh.motion = motion::TREAD;
             for (low, high) in [(-0.39_f32, -0.24_f32), (0.24, 0.39)] {
                 mesh.bevel([low, -0.5, -0.5], [high, 0.36, -0.3], 0.04);
             }
+            mesh.motion = 0;
             mesh.paint(Material::Hull);
             for (low, high) in [(-0.395_f32, -0.22_f32), (0.22, 0.395)] {
                 mesh.block([low, -0.5, -0.3], [high, 0.36, -0.27]);

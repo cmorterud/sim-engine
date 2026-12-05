@@ -4,7 +4,7 @@
 //! Each is a puff that grows, changes color, and shrinks away over its life, drawn as an opaque
 //! low-poly shape with the units. They follow the simulation's clock, so they stop while paused.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use super::instances::{
     merge_by_id, painted, InstanceBatches, Launch, ShotLook, ShotStyle, UnitLook, RAW_TO_WORLD,
@@ -86,6 +86,10 @@ const TRACK_LIFE: f64 = 8.0;
 const TRACK_FADE: f64 = 5.0;
 /// How far apart a vehicle's track marks are laid, as a share of its width.
 const TRACK_SPACING: f64 = 0.8;
+/// The side of the squares of ground in which only one fresh track mark is laid at a time, in
+/// world units: a column of vehicles driving one way churns it no darker than one does, until
+/// the first marks begin to fade.
+const TRACK_CELL: f64 = 10.0;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 struct Puff {
@@ -225,6 +229,8 @@ pub struct Effects {
     wreck_origins: Vec<(SimId, u16, [f32; 2])>,
     /// Where each tracked vehicle last left a mark.
     track_ends: Vec<(SimId, [f64; 3])>,
+    /// When a track mark was last laid in each square of ground (`TRACK_CELL`).
+    track_cells: BTreeMap<(i64, i64), f64>,
     /// The latest snapshot already looked at for explosions, by its tick.
     seen_tick: Option<u32>,
     /// Where each missile and ship last left a puff.
@@ -1251,12 +1257,18 @@ impl Effects {
                 for step in 1..=steps {
                     let share = step as f64 * spacing / distance;
                     let spot: [f64; 3] = std::array::from_fn(|axis| last[axis] + (at[axis] - last[axis]) * share);
+                    end = spot;
+                    // Ground still freshly marked is left as it is.
+                    let cell = ((spot[0] / TRACK_CELL).floor() as i64, (spot[1] / TRACK_CELL).floor() as i64);
+                    if self.track_cells.get(&cell).is_some_and(|&born| (0.0..TRACK_LIFE - TRACK_FADE).contains(&(time - born))) {
+                        continue;
+                    }
+                    self.track_cells.insert(cell, time);
                     if self.tracks.len() >= MAX_TRACKS {
                         self.tracks.pop_front();
                     }
                     // Each stretch reaches back over the one before, so that they join.
                     self.tracks.push_back(Track { at: spot, width: width as f32, length: (spacing * 1.7) as f32, heading, born: time });
-                    end = spot;
                 }
             }
             next_ends.push((unit.id, end));
@@ -1273,6 +1285,7 @@ impl Effects {
             .retain(|scar| time - scar.born < SCAR_LIFE && scar.born - time < 10.0);
         self.tracks
             .retain(|track| time - track.born < TRACK_LIFE && track.born - time < 10.0);
+        self.track_cells.retain(|_, born| time - *born < TRACK_LIFE && *born - time < 10.0);
         self.wake_stretches
             .retain(|wake| time - wake.born < WAKE_LIFE && wake.born - time < 10.0);
         self.beams
