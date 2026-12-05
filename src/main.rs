@@ -10,6 +10,7 @@ use web_time::Instant;
 use sim_engine::ai::{advance_ai_vs_ai, AiBrain, Difficulty};
 use sim_engine::ai_strategy::Strategy;
 use sim_engine::driver::{CommandSource, DriverOptions, DriverResult, SimDriver, TICK_DURATION};
+use sim_engine::replay::{MapRef, Replay};
 use sim_engine::audio::{self, AttackAlarm, SoundEngine, SoundSettings};
 use sim_engine::input::feedback::{MarkerKind, OrderFeedback};
 use sim_engine::input::hotkeys;
@@ -184,6 +185,10 @@ Usage: sim-engine [options]
                        change the speed, a tap of Space pauses, and Space held
                        with the mouse turns the camera
   --view <all|blue|red>  With --watch, whose sight to start with (default all)
+  --replay <file>      Watch a saved replay (.simreplay). Ctrl+S in a match or a watched
+                       match saves one to replays/. With --headless, play it without a
+                       window and check its checksums
+  --record <file>      With --headless, save the AI match as a replay
   --fog <on|off>       Fog of war, for every team and the AI too (default on)
   --quality <low|high> How much the land and sea draw (default high; low in the browser)
   --bloom <on|off|both>     A soft glow around the brightest light: sun glints, fire, engine
@@ -319,6 +324,11 @@ struct Options {
     no_fog: bool,
     /// Play a playtest scenario from data/scenarios.toml instead of a match.
     scenario: Option<String>,
+    /// Watch a saved replay: a file on the desktop; in the browser, `upload` for the one the
+    /// page was given, or the address of one.
+    replay: Option<String>,
+    /// With --headless, save the match as a replay here.
+    record: Option<PathBuf>,
     /// How much the land and sea draw, if not the platform's default.
     quality: Option<Quality>,
     /// Draw with bloom, which is off unless asked for (render/bloom.rs).
@@ -406,6 +416,7 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.view = params.get("view").and_then(|name| parse_view(&name)).flatten();
     options.no_fog = params.get("fog").and_then(|name| parse_switch(&name)) == Some(false);
     options.scenario = params.get("scenario");
+    options.replay = params.get("replay");
     options.quality = params.get("quality").and_then(|name| Quality::parse(&name));
     options.bloom = params.get("bloom").and_then(|name| parse_switch(&name)) == Some(true);
     Ok(Some(options))
@@ -539,6 +550,8 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--landscape-frames" => options.landscape_frames = number("--landscape-frames", value("--landscape-frames")?)? as u32,
             "--quality" => options.quality = Some(Quality::parse(&value("--quality")?).ok_or("--quality needs low or high")?),
             "--scenario" => options.scenario = Some(value("--scenario")?),
+            "--replay" => options.replay = Some(value("--replay")?),
+            "--record" => options.record = Some(PathBuf::from(value("--record")?)),
             "--help" | "-h" => return Err(USAGE.to_string()),
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
@@ -707,6 +720,14 @@ fn main() {
             ));
         }
     };
+    // The same map as settings, for a replay to make it again.
+    let map_ref = match (&options.scenario, &options.generate, options.map.as_ref().and_then(|name| name.to_str())) {
+        (Some(id), _, _) => MapRef::Scenario { id: id.clone() },
+        (None, Some(choices), _) => MapRef::Generated { choices: choices.clone() },
+        (None, None, None) => MapRef::Skirmish,
+        (None, None, Some("playtest")) => MapRef::Playtest,
+        (None, None, Some(name)) => MapRef::Bundled { name: name.to_string() },
+    };
     if options.sound_check {
         sound_check();
         return;
@@ -750,8 +771,14 @@ fn main() {
         }
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let (Some(_), Some(path)) = (options.headless_ticks, &options.replay) {
+        check_replay(path);
+        return;
+    }
     if let Some(ticks) = options.headless_ticks {
-        run_headless(seed, ticks, options.battle, &map_source, !options.no_fog);
+        let record = options.record.as_ref().map(|path| (path.as_path(), map_ref.clone()));
+        run_headless(seed, ticks, options.battle, &map_source, !options.no_fog, record);
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -770,10 +797,88 @@ fn main() {
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pollster::block_on(run_windowed(seed, options, map_source));
+    if let Some(path) = &options.replay {
+        let opened = std::fs::read(path).map_err(|error| format!("cannot read {path}: {error}")).and_then(|bytes| open_replay(&bytes));
+        match opened {
+            Ok((replay, source)) => pollster::block_on(run_windowed(replay.header.seed, options, source, replay.header.map.clone(), Some(replay))),
+            Err(message) => cannot_start(&message),
+        }
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pollster::block_on(run_windowed(seed, options, map_source, map_ref, None));
     // The browser cannot block while the graphics device starts, so the game starts once it has.
+    // A replay is fetched first, from the page (index.html, `simLoadReplay`).
     #[cfg(target_arch = "wasm32")]
-    wasm_bindgen_futures::spawn_local(run_windowed(seed, options, map_source));
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Some(which) = options.replay.clone() {
+            match web_replay::load(&which).await.and_then(|bytes| open_replay(&bytes)) {
+                Ok((replay, source)) => run_windowed(replay.header.seed, options, source, replay.header.map.clone(), Some(replay)).await,
+                Err(message) => cannot_start(&message),
+            }
+        } else {
+            run_windowed(seed, options, map_source, map_ref, None).await;
+        }
+    });
+}
+
+/// A replay file read, checked that this game plays it, and kept for the rest of the run, with
+/// its map.
+fn open_replay(bytes: &[u8]) -> Result<(&'static Replay, MapSource), String> {
+    let replay = Replay::from_bytes(bytes).map_err(|error| error.to_string())?;
+    replay.scenario().map_err(|error| error.to_string())?;
+    let source = replay.header.map.resolve(replay.header.per_team)?;
+    // Watched until the program ends, and a watcher opens few.
+    Ok((Box::leak(Box::new(replay)), source))
+}
+
+/// Saves the match so far as a replay: on the desktop into replays/, in the browser as a
+/// download. Returns where it went, or why it could not.
+fn save_replay(session: &Session, map_name: &str) -> Result<String, String> {
+    let replay = session.driver.as_ref().and_then(SimDriver::replay).ok_or("this match is not being recorded")?;
+    let name = replay.file_name(map_name);
+    let bytes = replay.to_bytes();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let directory = PathBuf::from("replays");
+        std::fs::create_dir_all(&directory).map_err(|error| format!("cannot make replays/: {error}"))?;
+        let path = directory.join(&name);
+        std::fs::write(&path, bytes).map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+        Ok(path.display().to_string())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_replay::save(&name, &bytes);
+        Ok(name)
+    }
+}
+
+/// The page's side of replays (index.html): it keeps an uploaded replay and fetches one by
+/// address, and turns a saved one into a download.
+#[cfg(target_arch = "wasm32")]
+mod web_replay {
+    use wasm_bindgen::prelude::*;
+    use wasm_bindgen_futures::js_sys;
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = window, js_name = simLoadReplay, catch)]
+        fn sim_load_replay(which: &str) -> Result<js_sys::Promise, JsValue>;
+        #[wasm_bindgen(js_namespace = window, js_name = simSaveReplay)]
+        fn sim_save_replay(name: &str, bytes: &[u8]);
+    }
+
+    /// The replay's bytes: `upload` for the one the page was given, or else its address.
+    pub async fn load(which: &str) -> Result<Vec<u8>, String> {
+        let why = |error: JsValue| error.as_string().unwrap_or_else(|| format!("{error:?}"));
+        let promise = sim_load_replay(which).map_err(why)?;
+        let value = wasm_bindgen_futures::JsFuture::from(promise).await.map_err(why)?;
+        Ok(js_sys::Uint8Array::new(&value).to_vec())
+    }
+
+    pub fn save(name: &str, bytes: &[u8]) {
+        sim_save_replay(name, bytes);
+    }
 }
 
 /// The match for the seed, or the scripted battle, with fog of war on or off. The battle shows
@@ -786,17 +891,31 @@ fn make_scenario(seed: u64, battle: bool, map: &MapSource, fog: bool) -> Scenari
     }
 }
 
-fn run_headless(seed: u64, ticks: u32, battle: bool, map: &MapSource, fog: bool) {
+fn run_headless(seed: u64, ticks: u32, battle: bool, map: &MapSource, fog: bool, record: Option<(&std::path::Path, MapRef)>) {
     let scenario = make_scenario(seed, battle, map, fog);
     let opening = scenario.opening_commands;
     let mut world = scenario.world;
     let mut brains: Vec<AiBrain> = (0..world.players.len()).map(|player| AiBrain::for_player(&world, sim_engine::sim::components::PlayerId(player as u8), seed, Difficulty::Normal, Strategy::balanced())).collect();
+    let mut replay = record.as_ref().filter(|_| !battle).map(|(_, map_ref)| Replay::new(Replay::header_for(&world, seed, map_ref.clone(), map.per_team(), |slot| format!("AI {}", slot + 1))));
     let started = Instant::now();
     while world.current_tick < ticks && world.match_result.is_none() {
         if battle {
             advance_scripted(&mut world, &opening, seed);
+        } else if let Some(replay) = &mut replay {
+            let commands = sim_engine::ai::ai_commands(&world, &mut brains);
+            replay.record(world.current_tick, &commands);
+            world.advance_tick(&commands.into_iter().map(|given| given.command).collect::<Vec<_>>());
+            replay.after_tick(&world);
         } else {
             advance_ai_vs_ai(&mut world, &mut brains);
+        }
+    }
+    if let (Some(mut replay), Some((path, _))) = (replay, record) {
+        replay.finish(&world);
+        let bytes = replay.to_bytes();
+        match std::fs::write(path, &bytes) {
+            Ok(()) => println!("replay saved: {} ({} KB, {} ticks with orders)", path.display(), bytes.len() / 1024, replay.ticks.len()),
+            Err(error) => println!("cannot write {}: {error}", path.display()),
         }
     }
     println!(
@@ -807,6 +926,28 @@ fn run_headless(seed: u64, ticks: u32, battle: bool, map: &MapSource, fog: bool)
         world.projectiles.len(),
         started.elapsed().as_secs_f64() * 1000.0 / f64::from(world.current_tick.max(1)),
     );
+}
+
+/// Plays a replay file without a window, checks every checksum, and exits with failure if it
+/// cannot be read or plays out differently.
+#[cfg(not(target_arch = "wasm32"))]
+fn check_replay(path: &str) {
+    let started = Instant::now();
+    let checked = std::fs::read(path).map_err(|error| format!("cannot read {path}: {error}")).and_then(|bytes| Replay::from_bytes(&bytes).map_err(|error| error.to_string())).and_then(|replay| {
+        let verdict = replay.verify().map_err(|error| error.to_string())?;
+        Ok((replay, verdict))
+    });
+    match checked {
+        Ok((replay, None)) => println!("replay: {} ticks, every checksum matches ({:.1} s)", replay.end.tick, started.elapsed().as_secs_f64()),
+        Ok((_, Some(tick))) => {
+            println!("replay: parts ways with the recording by tick {tick}");
+            std::process::exit(1);
+        }
+        Err(why) => {
+            println!("replay: {why}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// What a test run measures and which screenshots it still owes.
@@ -1031,11 +1172,24 @@ struct Session {
     current_arrived: Instant,
 }
 
+/// What a recorded match is, for its replay's header.
+#[derive(Clone)]
+struct RecordAs {
+    map: MapRef,
+    seed: u64,
+    per_team: usize,
+    /// Whether player 0 is a person rather than an AI.
+    human: bool,
+}
+
 impl Session {
-    fn start(scenario: Scenario, source: CommandSource, options: DriverOptions) -> Self {
+    fn start(scenario: Scenario, source: CommandSource, options: DriverOptions, record: Option<RecordAs>) -> Self {
+        let header = record.map(|record| {
+            Replay::header_for(&scenario.world, record.seed, record.map, record.per_team, |slot| if slot == 0 && record.human { "Player".to_string() } else { format!("AI {}", slot + 1) })
+        });
         Self {
             colors: PlayerColors::assign(&scenario.world.players),
-            driver: Some(SimDriver::start_with(scenario, source, true, options)),
+            driver: Some(SimDriver::start_recorded(scenario, source, true, options, header)),
             previous: Arc::new(SimSnapshot::default()),
             current: Arc::new(SimSnapshot::default()),
             current_arrived: Instant::now(),
@@ -1932,7 +2086,13 @@ fn fight_focus(snapshot: &sim_engine::sim::world::SimSnapshot, blueprints: &Blue
     }
 }
 
-async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
+async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource, map_ref: MapRef, replay: Option<&'static Replay>) {
+    // A replay is watched like an AI match, with its own fog setting.
+    if let Some(replay) = replay {
+        options.watch = true;
+        options.battle = false;
+        options.no_fog = !replay.header.fog;
+    }
     let battle = options.battle;
     // Watching plays the soak's match for the seed, with no player, seen from any side.
     let watching = options.watch && !battle;
@@ -1955,7 +2115,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
         _ => None,
     };
     let fog = !options.no_fog;
-    let scenario = make_scenario(seed, battle, &map_source, fog);
+    let scenario = match replay {
+        Some(replay) => replay.scenario().expect("checked when opened"),
+        None => make_scenario(seed, battle, &map_source, fog),
+    };
     // A watcher seeing through one team's eyes starts at its base, as its player would.
     let player_start = scenario.world.starts[if watching { watch_view.unwrap_or(PLAYER_TEAM) } else { PLAYER_TEAM }.index()];
     let map = read_map(&scenario);
@@ -1976,6 +2139,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
 
     let mut autotest = autotest_seconds.map(|seconds| Autotest::new(seconds, options.capture_dir.clone(), options.look_at));
     let source = match (autotest_seconds, battle) {
+        _ if replay.is_some() => CommandSource::Replay(replay.expect("just checked")),
         // Playtest captures use the same opening orders as interactive play.
         (_, false) if scenario_start.is_some() => CommandSource::Player,
         (Some(seconds), true) => CommandSource::Script { seed, ticks: fast_forward + seconds * 10 },
@@ -1986,7 +2150,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     };
     let viewer = if watching { watch_view } else { is_match.then_some(PLAYER_TEAM) };
     let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario, linger: watching && autotest_seconds.is_none() };
-    let mut session = Session::start(scenario, source, driver_options);
+    // Every match and watched AI match is recorded, for saving as a replay; a replay itself,
+    // the battle and the playtest scenarios are not.
+    let record = (is_match && replay.is_none() && scenario_start.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
+    let mut session = Session::start(scenario, source, driver_options, record.clone());
 
     let event_loop = EventLoop::new().expect("event loop starts");
     let builder = WindowBuilder::new().with_title("sim-engine");
@@ -2430,6 +2597,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                 if pressed && !event.repeat {
                                     let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
                                     match code {
+                                        KeyCode::KeyS if command_held => hotkey_actions.push(UiAction::SaveReplay),
                                         KeyCode::KeyV => hotkey_actions.push(UiAction::SetView(ui::next_watch_view(watch_view))),
                                         KeyCode::Minus => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, false))),
                                         KeyCode::Equal => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, true))),
@@ -2452,6 +2620,12 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                 patrol_points.clear();
                                 if placing.take().is_none() && !was_armed {
                                     selection.clear();
+                                }
+                            }
+                            // Ctrl (or Cmd) + S saves a replay of the match so far.
+                            PhysicalKey::Code(KeyCode::KeyS) if pressed && command_held && is_match => {
+                                if !event.repeat {
+                                    hotkey_actions.push(UiAction::SaveReplay);
                                 }
                             }
                             // Ctrl (or Cmd) + P stops the clock. Its release is not a patrol tap.
@@ -2990,11 +3164,11 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                             if watching {
                                 ui::world_overlay(ctx, &camera, &snapshot, &selected, &map.blueprints, pixels_per_point);
                                 let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
-                                let state = ui::WatchState { map: &map_name, seed, view: watch_view, speed, paused: game_paused };
+                                let state = ui::WatchState { map: &map_name, seed, view: watch_view, speed, paused: game_paused, replay: replay.is_some() };
                                 ui::watch_bar(ctx, &snapshot, &map.blueprints, &state, &mut range_toggles, &mut actions);
                                 minimap.show(ctx, &camera, &map.heights, f64::from(map.water_level), &climate, &snapshot, map.fog_side, &mut actions);
-                                let stopped = snapshot.tick >= sim_engine::soak::match_tick_limit(map_source.per_team(), map_source.map_units());
-                                ui::watch_end_window(ctx, snapshot.match_result, stopped, snapshot.tick, seed, &mut actions);
+                                let stopped = snapshot.tick >= replay.map_or_else(|| sim_engine::soak::match_tick_limit(map_source.per_team(), map_source.map_units()), |replay| replay.end.tick);
+                                ui::watch_end_window(ctx, snapshot.match_result, stopped, snapshot.tick, seed, replay.is_some(), &mut actions);
                             } else if is_match {
                                 ui::world_overlay(ctx, &camera, &snapshot, &selected, &map.blueprints, pixels_per_point);
                                 let sound_label = sound.as_ref().map(|_| sound_settings.label());
@@ -3120,6 +3294,13 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                         driver.set_viewer(view);
                                     }
                                 }
+                                UiAction::SaveReplay => match save_replay(&session, &map_name) {
+                                    Ok(saved) => {
+                                        println!("replay saved: {saved}");
+                                        feedback.set_label(MarkerKind::Move, format!("Replay saved: {saved}"));
+                                    }
+                                    Err(why) => feedback.set_label(MarkerKind::Move, format!("No replay saved: {why}")),
+                                },
                                 UiAction::ToggleAllyColors => {
                                     ally_colors = ally_colors.toggled();
                                     feedback.set_label(MarkerKind::Move, ally_colors.name().to_string());
@@ -3132,7 +3313,8 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                 UiAction::WatchSeed(next) => {
                                     seed = next;
                                     let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
-                                    session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units()), driver_options);
+                                    let record = record.clone().map(|record| RecordAs { seed, ..record });
+                                    session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units()), driver_options, record);
                                     if let Some(driver) = &session.driver {
                                         driver.set_speed(speed);
                                     }
@@ -3141,8 +3323,13 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                     attack_alarm = AttackAlarm::default();
                                     control_groups = ControlGroups::default();
                                     order_drag = None;
-                                    let source = if watching { watch_source(seed, map_source.per_team(), map_source.map_units()) } else { CommandSource::PlayerVsAi { seed, difficulty, strategy } };
-                                    session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), source, driver_options);
+                                    let (scenario, source) = match replay {
+                                        Some(replay) => (replay.scenario().expect("checked when opened"), CommandSource::Replay(replay)),
+                                        None if watching => (map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units())),
+                                        None => (map_source.scenario(seed).with_fog_of_war(fog), CommandSource::PlayerVsAi { seed, difficulty, strategy }),
+                                    };
+                                    let record = record.clone().map(|record| RecordAs { seed, ..record });
+                                    session = Session::start(scenario, source, driver_options, record);
                                     selection.clear();
                                     placing = None;
                                     line_start = None;

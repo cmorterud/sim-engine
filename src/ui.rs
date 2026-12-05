@@ -204,6 +204,8 @@ pub enum UiAction {
     SetSpeed(u32),
     /// Watch the match for this seed instead.
     WatchSeed(u64),
+    /// Save the match so far as a replay.
+    SaveReplay,
 }
 
 fn find_unit(snapshot: &SimSnapshot, id: SimId) -> Option<&UnitView> {
@@ -2323,6 +2325,7 @@ pub fn resource_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintD
             }
             range_menu(ui, ranges);
             ally_colors_button(ui, snapshot, actions);
+            save_replay_button(ui, actions);
         });
     });
     let ((), score) = hud::panel_rect(ctx, "score", Align2::RIGHT_TOP, Vec2::new(-4.0, 4.0), |ui| {
@@ -2869,10 +2872,24 @@ pub fn match_end_window(ctx: &egui::Context, result: MatchResult, player: Team, 
                 "Defeat" => "Your commander has been destroyed.",
                 _ => "Both commanders were destroyed.",
             });
-            if ui.button("Play again").clicked() {
-                actions.push(UiAction::Restart);
-            }
+            ui.horizontal(|ui| {
+                if ui.button("Play again").clicked() {
+                    actions.push(UiAction::Restart);
+                }
+                if ui.button("Save replay").on_hover_text(SAVE_REPLAY_HINT).clicked() {
+                    actions.push(UiAction::SaveReplay);
+                }
+            });
         });
+}
+
+const SAVE_REPLAY_HINT: &str = "[Ctrl+S] Save replay\nSave the match so far as a .simreplay file, to watch again or share: in the replays folder, or as a download in the browser.";
+
+/// A small button that saves the match so far as a replay.
+fn save_replay_button(ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+    if ui.small_button("Save replay").on_hover_text(SAVE_REPLAY_HINT).clicked() {
+        actions.push(UiAction::SaveReplay);
+    }
 }
 
 /// What the watch bar shows of a watched match, and what it can change.
@@ -2884,6 +2901,8 @@ pub struct WatchState<'a> {
     pub view: Option<Team>,
     pub speed: u32,
     pub paused: bool,
+    /// Whether this is a saved replay rather than the soak's match for the seed.
+    pub replay: bool,
 }
 
 /// The views a watcher can pick, in the order V steps through them.
@@ -2968,6 +2987,9 @@ pub fn watch_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintDb, 
             ui.add_space(6.0);
             range_menu(ui, ranges);
             ally_colors_button(ui, snapshot, actions);
+            if !state.replay {
+                save_replay_button(ui, actions);
+            }
         });
     });
     let ((), score) = hud::panel_rect(ctx, "score", Align2::RIGHT_TOP, Vec2::new(-4.0, 4.0), |ui| {
@@ -2991,10 +3013,10 @@ pub fn watch_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintDb, 
             }
         }
         panel_rule(ui, SCORE_WIDTH);
-        ui.label(egui::RichText::new("Observer").strong().color(Color32::from_rgb(255, 170, 60)));
+        ui.label(egui::RichText::new(if state.replay { "Replay" } else { "Observer" }).strong().color(Color32::from_rgb(255, 170, 60)));
         ui.vertical_centered(|ui| {
-            ui.label(egui::RichText::new(format!("Map: {}   seed {}", state.map, state.seed)).size(12.0).color(hud::DIM_TEXT))
-                .on_hover_text("The match the soak plays for this map and seed, which plays out the same every time.");
+            let hint = if state.replay { "A saved match, played again from its commands." } else { "The match the soak plays for this map and seed, which plays out the same every time." };
+            ui.label(egui::RichText::new(format!("Map: {}   seed {}", state.map, state.seed)).size(12.0).color(hud::DIM_TEXT)).on_hover_text(hint);
         });
     });
     note_score_bottom(ctx, score.bottom());
@@ -3002,11 +3024,13 @@ pub fn watch_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintDb, 
 
 /// The end of a watched match: who won, and what to watch next. `stopped` says the match ran
 /// to the soak's time limit without a winner.
-pub fn watch_end_window(ctx: &egui::Context, result: Option<MatchResult>, stopped: bool, tick: u32, seed: u64, actions: &mut Vec<UiAction>) {
+/// A replay (`replay`) ends where its recording does, `stopped`, and offers to watch it again.
+pub fn watch_end_window(ctx: &egui::Context, result: Option<MatchResult>, stopped: bool, tick: u32, seed: u64, replay: bool, actions: &mut Vec<UiAction>) {
     let title = match result {
         Some(MatchResult::Winner(Team::Blue)) => "Blue wins",
         Some(MatchResult::Winner(Team::Red)) => "Red wins",
         Some(MatchResult::Draw) => "Draw",
+        None if stopped && replay => "End of the replay",
         None if stopped => "Unfinished",
         None => return,
     };
@@ -3019,14 +3043,20 @@ pub fn watch_end_window(ctx: &egui::Context, result: Option<MatchResult>, stoppe
             ui.label(match result {
                 Some(MatchResult::Winner(_)) => format!("The other commander was destroyed at {}:{:02}.", seconds / 60, seconds % 60),
                 Some(MatchResult::Draw) => format!("Both commanders were destroyed at {}:{:02}.", seconds / 60, seconds % 60),
+                None if replay => format!("The recording stops at {}:{:02}.", seconds / 60, seconds % 60),
                 None => format!("No commander had fallen by {}:{:02}, where the soak stops a match.", seconds / 60, seconds % 60),
             });
             ui.horizontal(|ui| {
                 if ui.button("Watch again").clicked() {
                     actions.push(UiAction::Restart);
                 }
-                if ui.button(format!("Watch seed {}", seed + 1)).clicked() {
-                    actions.push(UiAction::WatchSeed(seed + 1));
+                if !replay {
+                    if ui.button(format!("Watch seed {}", seed + 1)).clicked() {
+                        actions.push(UiAction::WatchSeed(seed + 1));
+                    }
+                    if ui.button("Save replay").on_hover_text(SAVE_REPLAY_HINT).clicked() {
+                        actions.push(UiAction::SaveReplay);
+                    }
                 }
             });
         });
