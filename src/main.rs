@@ -2164,6 +2164,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
     // the battle and the playtest scenarios are not.
     let record = (is_match && replay.is_none() && scenario_start.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
     let mut session = Session::start(scenario, source, driver_options, record.clone());
+    // The tick a replay's timeline is being dragged to, while it is.
+    let mut scrub: Option<u32> = None;
 
     let event_loop = EventLoop::new().expect("event loop starts");
     let builder = WindowBuilder::new().with_title("sim-engine");
@@ -2608,6 +2610,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                                     let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
                                     match code {
                                         KeyCode::KeyS if command_held => hotkey_actions.push(UiAction::SaveReplay),
+                                        KeyCode::BracketLeft if replay.is_some() => hotkey_actions.push(UiAction::Seek(session.current.tick.saturating_sub(ui::TIMELINE_JUMP_TICKS))),
+                                        KeyCode::BracketRight if replay.is_some() => hotkey_actions.push(UiAction::Seek(session.current.tick + ui::TIMELINE_JUMP_TICKS)),
                                         KeyCode::KeyV => hotkey_actions.push(UiAction::SetView(ui::next_watch_view(watch_view))),
                                         KeyCode::Minus => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, false))),
                                         KeyCode::Equal => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, true))),
@@ -2835,6 +2839,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                                 session.previous = std::mem::replace(&mut session.current, snapshot);
                                 session.current_arrived = now;
                                 arrived = true;
+                            }
+                            // After a seek, nothing moves between the snapshots either side of it.
+                            if arrived && session.current.tick.abs_diff(session.previous.tick) > 1 {
+                                session.previous = Arc::clone(&session.current);
                             }
                             if arrived {
                                 match (&session.current.fog, map.fog_side) {
@@ -3176,6 +3184,11 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                                 let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
                                 let state = ui::WatchState { map: &map_name, seed, view: watch_view, speed, paused: game_paused, replay: replay.is_some() };
                                 ui::watch_bar(ctx, &snapshot, &map.blueprints, &state, &mut range_toggles, &mut actions);
+                                if let Some(replay) = replay {
+                                    let seeking = session.driver.as_ref().is_some_and(SimDriver::seeking);
+                                    let timeline = ui::TimelineState { tick: snapshot.tick, end: replay.end.tick, seeking };
+                                    ui::replay_timeline(ctx, &timeline, &mut scrub, &mut actions);
+                                }
                                 minimap.show(ctx, &camera, &map.heights, f64::from(map.water_level), &climate, &snapshot, map.fog_side, &mut actions);
                                 let stopped = snapshot.tick >= replay.map_or_else(|| sim_engine::soak::match_tick_limit(map_source.per_team(), map_source.map_units()), |replay| replay.end.tick);
                                 ui::watch_end_window(ctx, snapshot.match_result, stopped, snapshot.tick, seed, replay.is_some(), &mut actions);
@@ -3311,6 +3324,11 @@ async fn run_windowed(mut seed: u64, mut options: Options, map_source: MapSource
                                     }
                                     Err(why) => feedback.set_label(MarkerKind::Move, format!("No replay saved: {why}")),
                                 },
+                                UiAction::Seek(tick) => {
+                                    if let Some(driver) = &session.driver {
+                                        driver.seek(tick);
+                                    }
+                                }
                                 UiAction::ToggleAllyColors => {
                                     ally_colors = ally_colors.toggled();
                                     feedback.set_label(MarkerKind::Move, ally_colors.name().to_string());

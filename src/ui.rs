@@ -206,6 +206,8 @@ pub enum UiAction {
     WatchSeed(u64),
     /// Save the match so far as a replay.
     SaveReplay,
+    /// Go to this tick of the replay being watched.
+    Seek(u32),
 }
 
 fn find_unit(snapshot: &SimSnapshot, id: SimId) -> Option<&UnitView> {
@@ -3020,6 +3022,81 @@ pub fn watch_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintDb, 
         });
     });
     note_score_bottom(ctx, score.bottom());
+}
+
+/// Where a replay's timeline stands, for its bar.
+pub struct TimelineState {
+    /// The tick on screen.
+    pub tick: u32,
+    /// The last tick of the replay.
+    pub end: u32,
+    pub seeking: bool,
+}
+
+/// How far the timeline's buttons and keys jump: ten seconds.
+pub const TIMELINE_JUMP_TICKS: u32 = 100;
+/// How wide the timeline's track is, in points.
+const TIMELINE_WIDTH: f32 = 560.0;
+
+/// The tick at `x` along a timeline track spanning `left` to `right`, for a replay `end` ticks
+/// long.
+pub fn timeline_tick_at(x: f32, left: f32, right: f32, end: u32) -> u32 {
+    let share = ((x - left) / (right - left).max(1.0)).clamp(0.0, 1.0);
+    (share * end as f32).round() as u32
+}
+
+/// A replay's timeline at the bottom: where the replay is, which a drag or a click on the track
+/// moves, and jumps back and forward. `scrub` holds the tick being dragged to while the button
+/// is down, so that the handle follows the pointer while the replay catches up.
+pub fn replay_timeline(ctx: &egui::Context, state: &TimelineState, scrub: &mut Option<u32>, actions: &mut Vec<UiAction>) {
+    hud::panel(ctx, "replay timeline", Align2::CENTER_BOTTOM, Vec2::new(0.0, -8.0), |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let shown = scrub.unwrap_or(state.tick).min(state.end);
+            if ui.small_button("-10 s").on_hover_text(bold_keys("[[] Ten seconds back")).clicked() {
+                actions.push(UiAction::Seek(shown.saturating_sub(TIMELINE_JUMP_TICKS)));
+            }
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(TIMELINE_WIDTH, 22.0), egui::Sense::click_and_drag());
+            let (left, right) = (rect.left() + 7.0, rect.right() - 7.0);
+            let hovered_tick = response.hover_pos().map(|at| timeline_tick_at(at.x, left, right, state.end));
+            if let Some(at) = response.interact_pointer_pos() {
+                let tick = timeline_tick_at(at.x, left, right, state.end);
+                // While dragging, a new place only every second of the match, so that each seek
+                // has a moment to land.
+                if scrub.is_none_or(|was| was.abs_diff(tick) >= 10) {
+                    actions.push(UiAction::Seek(tick));
+                    *scrub = Some(tick);
+                }
+            }
+            if response.drag_stopped() || response.clicked() {
+                if let Some(tick) = scrub.take() {
+                    actions.push(UiAction::Seek(tick));
+                }
+            }
+            let painter = ui.painter_at(rect.expand(2.0));
+            let y = rect.center().y;
+            let at = |tick: u32| left + (right - left) * (tick as f32 / state.end.max(1) as f32);
+            painter.line_segment([Pos2::new(left, y), Pos2::new(right, y)], Stroke::new(5.0_f32, Color32::from_rgb(44, 49, 44)));
+            painter.line_segment([Pos2::new(left, y), Pos2::new(at(shown), y)], Stroke::new(5.0_f32, hud::GLOW.gamma_multiply(0.75)));
+            // A mark each minute.
+            for minute in (600..state.end).step_by(600) {
+                painter.line_segment([Pos2::new(at(minute), y - 5.0), Pos2::new(at(minute), y - 3.0)], Stroke::new(1.0_f32, hud::DIM_TEXT));
+            }
+            let handle = if response.hovered() || response.dragged() { 7.0 } else { 6.0 };
+            painter.circle(Pos2::new(at(shown), y), handle, hud::GLOW, Stroke::new(1.5_f32, Color32::from_rgb(30, 26, 18)));
+            if let Some(tick) = hovered_tick {
+                response.on_hover_text_at_pointer(clock_text(tick));
+            }
+            if ui.small_button("+10 s").on_hover_text(bold_keys("[]] Ten seconds on")).clicked() {
+                actions.push(UiAction::Seek((shown + TIMELINE_JUMP_TICKS).min(state.end)));
+            }
+            let time = format!("{} / {}", clock_text(shown), clock_text(state.end));
+            ui.label(egui::RichText::new(time).monospace().size(12.0).color(hud::CLOCK));
+            if state.seeking {
+                ui.label(egui::RichText::new("Seeking\u{2026}").size(12.0).color(hud::DIM_TEXT));
+            }
+        });
+    });
 }
 
 /// The end of a watched match: who won, and what to watch next. `stopped` says the match ran

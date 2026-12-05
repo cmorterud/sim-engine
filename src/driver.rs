@@ -19,7 +19,7 @@ use web_time::Instant;
 
 use crate::ai::{ai_commands, AiBrain, Difficulty};
 use crate::ai_strategy::Strategy;
-use crate::replay::{Replay, ReplayHeader};
+use crate::replay::{Replay, ReplayHeader, Timeline};
 use crate::sim::commands::{PlayerCommand, SimCommand};
 use crate::sim::components::PlayerId;
 use crate::sim::components::Team;
@@ -30,6 +30,25 @@ pub const TICK_DURATION: Duration = Duration::from_millis(100);
 
 /// The fastest a watched match can play, in ticks per tick of real time.
 pub const MAX_SPEED: u32 = 16;
+
+/// Copies of a replay's world its timeline keeps for seeking (`replay::Timeline`): fewer in
+/// the browser, where memory is tighter. A copy of a large team match takes about 11 MB.
+#[cfg(not(target_arch = "wasm32"))]
+const TIMELINE_COPIES: usize = 20;
+#[cfg(target_arch = "wasm32")]
+const TIMELINE_COPIES: usize = 10;
+
+/// Ticks a seek plays between looks for a newer seek and the stop signal.
+#[cfg(not(target_arch = "wasm32"))]
+const SEEK_CHUNK: u32 = 20;
+
+/// How often a long seek shows where it has got to.
+#[cfg(not(target_arch = "wasm32"))]
+const SEEK_VIEW_INTERVAL: Duration = Duration::from_millis(250);
+
+/// No seek asked for.
+#[cfg(not(target_arch = "wasm32"))]
+const NO_SEEK: u32 = u32::MAX;
 
 /// A viewer as one number, for sharing between threads: 0 for everything, 1 Blue, 2 Red.
 #[cfg(not(target_arch = "wasm32"))]
@@ -111,6 +130,10 @@ pub struct SimDriver {
 struct Controls {
     viewer: std::sync::atomic::AtomicU8,
     speed: AtomicU32,
+    /// A tick of a replay to go to, or `NO_SEEK`.
+    seek_target: AtomicU32,
+    /// Whether a seek is asked for or under way.
+    seeking: AtomicBool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -137,7 +160,7 @@ impl SimDriver {
         let thread_stop = Arc::clone(&stop);
         let paused = Arc::new(AtomicBool::new(options.start_paused));
         let thread_paused = Arc::clone(&paused);
-        let controls = Arc::new(Controls { viewer: std::sync::atomic::AtomicU8::new(viewer_code(options.viewer)), speed: AtomicU32::new(1) });
+        let controls = Arc::new(Controls { viewer: std::sync::atomic::AtomicU8::new(viewer_code(options.viewer)), speed: AtomicU32::new(1), seek_target: AtomicU32::new(NO_SEEK), seeking: AtomicBool::new(false) });
         let thread_controls = Arc::clone(&controls);
         let thread = thread::Builder::new()
             .name("simulation".into())
@@ -200,6 +223,19 @@ impl SimDriver {
         self.controls.speed.load(Ordering::Relaxed)
     }
 
+    /// Goes to a tick of a replay, before or after the one shown, as fast as it can, keeping
+    /// the clock paused or running as it is. A newer seek replaces one under way. Only a
+    /// replay seeks; for any other source this does nothing.
+    pub fn seek(&self, tick: u32) {
+        self.controls.seeking.store(true, Ordering::Relaxed);
+        self.controls.seek_target.store(tick.min(NO_SEEK - 1), Ordering::Relaxed);
+    }
+
+    /// Whether a seek is under way.
+    pub fn seeking(&self) -> bool {
+        self.controls.seeking.load(Ordering::Relaxed)
+    }
+
     pub fn last_tick_micros(&self) -> u32 {
         self.tick_micros.load(Ordering::Relaxed)
     }
@@ -239,21 +275,55 @@ fn run(
 ) -> DriverResult {
     let Scenario { mut world, opening_commands } = scenario;
     let mut brains = brains_for(&world, source);
+    let mut timeline = match source {
+        CommandSource::Replay(replay) => Some(Timeline::new(replay, &world, TIMELINE_COPIES)),
+        _ => None,
+    };
     for _ in 0..options.fast_forward_ticks {
         if world.match_result.is_some() {
             break;
         }
         let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains);
         record(&mut recording.lock().expect("only this thread writes it"), &world, &given);
+        if let Some(timeline) = &mut timeline {
+            timeline.note(&world);
+        }
     }
     let mut viewer = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
     let _ = snapshots.send(Arc::new(world.snapshot_for(viewer)));
     let mut next_tick = Instant::now();
+    // The tick a seek is playing to, and when it last showed where it had got to.
+    let mut seek_to: Option<u32> = None;
+    let mut seek_shown = Instant::now();
     loop {
         if stop.load(Ordering::Relaxed) {
             break;
         }
         let wanted = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
+        if let Some(timeline) = &mut timeline {
+            let asked = controls.seek_target.swap(NO_SEEK, Ordering::Relaxed);
+            if asked != NO_SEEK {
+                seek_to = Some(timeline.begin_seek(&mut world, asked));
+            }
+            if let Some(target) = seek_to {
+                let arrived = timeline.advance_towards(&mut world, target, SEEK_CHUNK);
+                if arrived || seek_shown.elapsed() >= SEEK_VIEW_INTERVAL {
+                    viewer = wanted;
+                    if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
+                        break;
+                    }
+                    seek_shown = Instant::now();
+                }
+                if arrived {
+                    seek_to = None;
+                    if controls.seek_target.load(Ordering::Relaxed) == NO_SEEK {
+                        controls.seeking.store(false, Ordering::Relaxed);
+                    }
+                    next_tick = Instant::now();
+                }
+                continue;
+            }
+        }
         if paused.load(Ordering::Relaxed) || source_done(&world, source) {
             // Nothing changes, so no snapshot is sent and the last one stays on screen, unless
             // the watcher asks for another side's view of it.
@@ -276,6 +346,9 @@ fn run(
         if world.match_result.is_none() {
             let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains);
             record(&mut recording.lock().expect("only this thread writes it"), &world, &given);
+            if let Some(timeline) = &mut timeline {
+                timeline.note(&world);
+            }
         }
         tick_micros.store(started.elapsed().as_micros() as u32, Ordering::Relaxed);
         if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
@@ -377,6 +450,10 @@ struct Inline {
     next_tick: Instant,
     tick_micros: u32,
     recording: Option<Replay>,
+    /// A replay's copies for seeking, and the seek asked for and the one under way.
+    timeline: Option<Timeline>,
+    seek_asked: Option<u32>,
+    seek_to: Option<u32>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -396,12 +473,19 @@ impl SimDriver {
         let Scenario { mut world, opening_commands } = scenario;
         let mut brains = brains_for(&world, source);
         let mut recording = record_header.map(Replay::new);
+        let mut timeline = match source {
+            CommandSource::Replay(replay) => Some(Timeline::new(replay, &world, TIMELINE_COPIES)),
+            _ => None,
+        };
         for _ in 0..options.fast_forward_ticks {
             if world.match_result.is_some() {
                 break;
             }
             let given = step(&mut world, source, &opening_commands, Vec::new(), &mut brains);
             record(&mut recording, &world, &given);
+            if let Some(timeline) = &mut timeline {
+                timeline.note(&world);
+            }
         }
         let first = Arc::new(world.snapshot_for(options.viewer));
         Self {
@@ -421,6 +505,9 @@ impl SimDriver {
                 next_tick: Instant::now(),
                 tick_micros: 0,
                 recording,
+                timeline,
+                seek_asked: None,
+                seek_to: None,
             }),
         }
     }
@@ -473,6 +560,21 @@ impl SimDriver {
         self.state.borrow().speed
     }
 
+    /// Goes to a tick of a replay, a frame's worth of work at a time. A newer seek replaces
+    /// one under way. Only a replay seeks.
+    pub fn seek(&self, tick: u32) {
+        let mut state = self.state.borrow_mut();
+        if state.timeline.is_some() {
+            state.seek_asked = Some(tick);
+        }
+    }
+
+    /// Whether a seek is under way.
+    pub fn seeking(&self) -> bool {
+        let state = self.state.borrow();
+        state.seek_asked.is_some() || state.seek_to.is_some()
+    }
+
     pub fn last_tick_micros(&self) -> u32 {
         self.state.borrow().tick_micros
     }
@@ -496,6 +598,24 @@ impl Inline {
     fn advance(&mut self) {
         const FRAME_TICK_BUDGET: Duration = Duration::from_millis(12);
         let started = Instant::now();
+        if let Some(timeline) = &mut self.timeline {
+            if let Some(asked) = self.seek_asked.take() {
+                self.seek_to = Some(timeline.begin_seek(&mut self.world, asked));
+            }
+            if let Some(target) = self.seek_to {
+                let mut arrived = false;
+                while !arrived && started.elapsed() < FRAME_TICK_BUDGET {
+                    arrived = timeline.advance_towards(&mut self.world, target, 5);
+                }
+                self.snapshots.push_back(Arc::new(self.world.snapshot_for(self.viewer)));
+                if arrived {
+                    self.seek_to = None;
+                    self.finished = false;
+                    self.next_tick = Instant::now();
+                }
+                return;
+            }
+        }
         for _ in 0..self.speed {
             if !self.advance_one() || started.elapsed() > FRAME_TICK_BUDGET {
                 break;
@@ -523,6 +643,9 @@ impl Inline {
             let commands = std::mem::take(&mut self.pending);
             let given = step(&mut self.world, self.source, &self.opening, commands, &mut self.brains);
             record(&mut self.recording, &self.world, &given);
+            if let Some(timeline) = &mut self.timeline {
+                timeline.note(&self.world);
+            }
         }
         self.tick_micros = started.elapsed().as_micros() as u32;
         self.snapshots.push_back(Arc::new(self.world.snapshot_for(self.viewer)));

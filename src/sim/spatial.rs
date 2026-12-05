@@ -83,7 +83,7 @@ pub struct GridUnit {
 
 /// One list's occupied cells: entries sorted by `(row, column, SimId)`,
 /// with `row_start` giving the slice for each row.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct TeamEntries {
     entries: Vec<GridEntry>,
     row_start: Vec<u32>,
@@ -92,6 +92,7 @@ struct TeamEntries {
 /// Sparse grid. Memory and rebuild cost depend on the unit count plus the row
 /// count, so large empty maps cost almost nothing, and results are deterministic
 /// by construction because no hashing or ECS iteration order is involved.
+#[derive(Clone)]
 pub struct SpatialGrid {
     rows: usize,
     columns: i32,

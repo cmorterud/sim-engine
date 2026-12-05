@@ -94,3 +94,85 @@ fn a_match_without_a_header_is_not_recorded() {
     }
     assert!(driver.replay().is_none());
 }
+
+/// Records an AI match headless, as `--headless --record` does.
+fn record_ai_match(map: MapRef, per_team: usize, seed: u64, ticks: u32) -> Replay {
+    let mut world = map.resolve(per_team).unwrap().scenario(seed).world;
+    let mut brains: Vec<sim_engine::ai::AiBrain> =
+        (0..world.players.len()).map(|player| sim_engine::ai::AiBrain::for_player(&world, PlayerId(player as u8), seed, Difficulty::Normal, Strategy::balanced())).collect();
+    let mut replay = Replay::new(Replay::header_for(&world, seed, map, per_team, |slot| format!("AI {slot}")));
+    while world.current_tick < ticks && world.match_result.is_none() {
+        let commands = sim_engine::ai::ai_commands(&world, &mut brains);
+        replay.record(world.current_tick, &commands);
+        world.advance_tick(&commands.into_iter().map(|given| given.command).collect::<Vec<_>>());
+        replay.after_tick(&world);
+    }
+    replay.finish(&world);
+    replay
+}
+
+/// A copy of the world, taken anywhere in a match, plays on exactly as the world does: what the
+/// replay timeline's seeking stands on (`ecs_copy`).
+#[test]
+fn a_copied_world_plays_on_exactly_as_the_original() {
+    for (map, per_team, ticks, copies) in [(MapRef::Bundled { name: "scattered_isles".into() }, 4, 2_400, [300, 1_200, 2_000]), (MapRef::Skirmish, 1, 9_000, [1_000, 4_000, 7_500])] {
+        let replay = record_ai_match(map, per_team, 3, ticks);
+        let mut world = replay.scenario().unwrap().world;
+        let mut copies_taken = Vec::new();
+        while world.current_tick < replay.end.tick {
+            if copies.contains(&world.current_tick) {
+                copies_taken.push(world.clone());
+            }
+            replay.step(&mut world);
+        }
+        let end = world.compute_checksum();
+        assert_eq!(Some(end), replay.end.checksum);
+        for mut copy in copies_taken {
+            let from = copy.current_tick;
+            while copy.current_tick < replay.end.tick {
+                replay.step(&mut copy);
+                if let Some(expected) = replay.checksum_after(copy.current_tick) {
+                    assert_eq!(copy.compute_checksum(), expected, "a copy taken at tick {from} parted ways by tick {}", copy.current_tick);
+                }
+            }
+            assert_eq!(copy.compute_checksum(), end);
+        }
+    }
+}
+
+/// A paused replay seeks forwards and back, and lands on the world it had at that tick.
+#[test]
+fn a_replay_seeks_back_and_forth_while_paused() {
+    let replay: &'static Replay = Box::leak(Box::new(record_ai_match(MapRef::Skirmish, 1, 6, 1_200)));
+    let checksum_at = |tick: u32| {
+        let mut world = replay.scenario().unwrap().world;
+        while world.current_tick < tick {
+            replay.step(&mut world);
+        }
+        world.compute_checksum()
+    };
+    let options = DriverOptions { start_paused: true, linger: true, ..DriverOptions::default() };
+    let seek_and_finish = |targets: &[u32]| {
+        let driver = SimDriver::start_with(replay.scenario().unwrap(), CommandSource::Replay(replay), false, options);
+        for &target in targets {
+            driver.seek(target);
+            assert!(driver.seeking());
+            let started = Instant::now();
+            loop {
+                let snapshot = driver.try_snapshot();
+                if !driver.seeking() && snapshot.is_none_or(|snapshot| snapshot.tick == target.min(1_200)) {
+                    break;
+                }
+                assert!(started.elapsed() < Duration::from_secs(60), "the seek to {target} never finished");
+                std::thread::yield_now();
+            }
+        }
+        driver.finish()
+    };
+    let forward = seek_and_finish(&[900]);
+    assert_eq!((forward.tick, forward.checksum), (900, checksum_at(900)));
+    let back = seek_and_finish(&[1_100, 250]);
+    assert_eq!((back.tick, back.checksum), (250, checksum_at(250)));
+    let past_the_end = seek_and_finish(&[5_000]);
+    assert_eq!(past_the_end.tick, 1_200);
+}

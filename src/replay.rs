@@ -277,6 +277,94 @@ impl Replay {
     }
 }
 
+/// Copies of a replay's world kept along its timeline, for seeking: going to a tick starts from
+/// the last copy at or before it, or from the world as it is when that is nearer, and plays the
+/// recorded commands from there. Copies are kept every `interval` ticks as the replay plays
+/// through them; when there would be more than the most allowed, every other one goes and the
+/// interval doubles, so a long match keeps as many, further apart.
+pub struct Timeline {
+    replay: &'static Replay,
+    /// Sorted by tick, the start first.
+    copies: Vec<SimWorld>,
+    interval: u32,
+    most: usize,
+}
+
+impl Timeline {
+    /// Ticks between copies to begin with: ten seconds.
+    pub const FIRST_INTERVAL: u32 = 100;
+
+    /// A timeline for `replay` starting from `start`, its world at the beginning, keeping at most
+    /// `most` copies besides that one.
+    pub fn new(replay: &'static Replay, start: &SimWorld, most: usize) -> Self {
+        Self { replay, copies: vec![start.clone()], interval: Self::FIRST_INTERVAL, most: most.max(2) }
+    }
+
+    /// The replay's last tick, where the timeline ends.
+    pub fn end(&self) -> u32 {
+        self.replay.end.tick
+    }
+
+    /// Ticks between copies now.
+    pub fn interval(&self) -> u32 {
+        self.interval
+    }
+
+    /// The ticks with copies kept.
+    pub fn copy_ticks(&self) -> Vec<u32> {
+        self.copies.iter().map(|copy| copy.current_tick).collect()
+    }
+
+    /// Keeps a copy of `world` if one is due at its tick and not yet kept. Call after each tick.
+    pub fn note(&mut self, world: &SimWorld) {
+        let tick = world.current_tick;
+        if tick == 0 || !tick.is_multiple_of(self.interval) {
+            return;
+        }
+        let Err(at) = self.copies.binary_search_by_key(&tick, |copy| copy.current_tick) else {
+            return;
+        };
+        self.copies.insert(at, world.clone());
+        if self.copies.len() > self.most + 1 {
+            self.interval *= 2;
+            let interval = self.interval;
+            self.copies.retain(|copy| copy.current_tick.is_multiple_of(interval));
+        }
+    }
+
+    /// Sets `world` up to play on to `target`: from itself, if it is at or before `target` and
+    /// no copy is nearer, or else from the nearest copy before. Returns the tick it is aimed at,
+    /// `target` kept within the replay.
+    pub fn begin_seek(&self, world: &mut SimWorld, target: u32) -> u32 {
+        let target = target.min(self.end());
+        let index = self.copies.partition_point(|copy| copy.current_tick <= target).saturating_sub(1);
+        let nearest = &self.copies[index];
+        if !(nearest.current_tick..=target).contains(&world.current_tick) {
+            *world = nearest.clone();
+        }
+        target
+    }
+
+    /// Plays `world` on towards `target`, at most `most_ticks` ticks, keeping copies as it goes.
+    /// Returns whether it got there.
+    pub fn advance_towards(&mut self, world: &mut SimWorld, target: u32, most_ticks: u32) -> bool {
+        for _ in 0..most_ticks {
+            if world.current_tick >= target {
+                break;
+            }
+            self.replay.step(world);
+            self.note(world);
+        }
+        world.current_tick >= target
+    }
+
+    /// Goes straight to `target`, however long that takes.
+    pub fn seek(&mut self, world: &mut SimWorld, target: u32) {
+        let target = self.begin_seek(world, target);
+        while !self.advance_towards(world, target, u32::MAX) {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,5 +462,38 @@ mod tests {
         let custom = MapRef::Custom { toml: std::fs::read_to_string("data/maps/stillwater.toml").unwrap() };
         assert!(custom.resolve(2).is_ok());
         assert!(MapRef::Custom { toml: "kind = 3".into() }.resolve(1).is_err());
+    }
+
+    #[test]
+    fn seeking_anywhere_on_the_timeline_lands_on_the_same_world_as_playing_there() {
+        let map = MapRef::Skirmish;
+        let seed = 4;
+        let mut world = map.resolve(1).unwrap().scenario(seed).world;
+        let mut brains: Vec<crate::ai::AiBrain> = (0..world.players.len())
+            .map(|player| crate::ai::AiBrain::for_player(&world, PlayerId(player as u8), seed, crate::ai::Difficulty::Normal, crate::ai_strategy::Strategy::balanced()))
+            .collect();
+        let mut replay = Replay::new(Replay::header_for(&world, seed, map, 1, |_| String::new()));
+        let mut checksums = vec![world.compute_checksum()];
+        while world.current_tick < 2_000 {
+            let commands = crate::ai::ai_commands(&world, &mut brains);
+            replay.record(world.current_tick, &commands);
+            world.advance_tick(&commands.into_iter().map(|given| given.command).collect::<Vec<_>>());
+            replay.after_tick(&world);
+            checksums.push(world.compute_checksum());
+        }
+        replay.finish(&world);
+        let replay: &'static Replay = Box::leak(Box::new(replay));
+        let start = replay.scenario().unwrap().world;
+        let mut timeline = Timeline::new(replay, &start, 4);
+        let mut world = start;
+        for target in [1_500, 300, 301, 1_999, 0, 2_500, 950, 100] {
+            timeline.seek(&mut world, target);
+            let landed = target.min(2_000);
+            assert_eq!(world.current_tick, landed);
+            assert_eq!(world.compute_checksum(), checksums[landed as usize], "seeking to {target}");
+        }
+        assert!(timeline.copy_ticks().len() <= 5, "at most 4 copies and the start: {:?}", timeline.copy_ticks());
+        assert!(timeline.interval() >= 400, "the interval doubled as copies were thinned: {}", timeline.interval());
+        assert!(timeline.copy_ticks().iter().all(|tick| tick.is_multiple_of(timeline.interval())));
     }
 }
