@@ -191,7 +191,8 @@ Usage: sim-engine [options]
   --landscape <dir>    Save pictures of the map's land and sea, with no units or interface,
                        from fixed views picked from its heights, then exit
   --landscape-frames <n>  With --landscape or --polish, also draw each view n more times and
-                       print how long it took on the graphics card, where it can tell
+                       print how long each frame took, waited for, and each pass's time on
+                       the graphics card where the adapter can tell
   --polish <dir>       Save pictures of the fixed polish views in data/polish_views.toml:
                        the same moments of the same fights, bases and scenery every run, with
                        units and effects but no interface, for comparing how the game looks
@@ -1352,8 +1353,8 @@ fn run_landscape(seed: u64, options: &Options, map_source: &MapSource, directory
         }
         if options.landscape_frames > 0 {
             match renderer.time_scene(&scene, options.landscape_frames) {
-                Some(([terrain, _, water], wall)) => println!("landscape: {} gpu ms per frame: terrain {terrain:.2}, water {water:.2}; whole frame {wall:.2}", view.name),
-                None => println!("landscape: {} gpu timing not available on this adapter", view.name),
+                (Some([terrain, _, water]), wall) => println!("landscape: {} gpu ms per frame: terrain {terrain:.2}, water {water:.2}; whole frame {wall:.2}", view.name),
+                (None, wall) => println!("landscape: {} whole frame {wall:.2} ms wall-clock (this adapter cannot time each pass on the graphics card)", view.name),
             }
         }
     }
@@ -1498,9 +1499,11 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
                 }
                 taken += 1;
                 if tick == view.tick && options.landscape_frames > 0 {
+                    // Against the frame budget (docs/frame-budget.md): 16.7 ms is 60 frames a second.
+                    let [width, height] = renderer.picture_size();
                     match renderer.time_scene(&drawn, options.landscape_frames) {
-                        Some(([terrain, units, water], wall)) => println!("polish: {} gpu ms per frame: terrain {terrain:.2}, units {units:.2}, water {water:.2}; whole frame {wall:.2}", view.name),
-                        None => println!("polish: {} gpu timing not available on this adapter", view.name),
+                        (Some([terrain, units, water]), wall) => println!("polish: {} gpu ms per frame: terrain {terrain:.2}, units {units:.2}, water {water:.2}; whole frame {wall:.2} ({:.0} fps at {width}x{height}; budget 16.7 ms)", view.name, 1000.0 / wall.max(0.001)),
+                        (None, wall) => println!("polish: {} whole frame {wall:.2} ms ({:.0} fps at {width}x{height}; budget 16.7 ms; wall-clock, this adapter cannot time each pass on the graphics card)", view.name, 1000.0 / wall.max(0.001)),
                     }
                 }
             }
