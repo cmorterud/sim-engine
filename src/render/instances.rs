@@ -305,6 +305,10 @@ pub struct Motion {
     /// The ground, for standing structures level on a slope. Without it, a structure stands at
     /// the height of the ground at its middle.
     ground: Option<crate::render::camera::HeightField>,
+    /// The clock the waves move on, in seconds, for ships riding the swell the water shows.
+    pub wave_time: f64,
+    /// The height of the map's water, if it has any.
+    pub water: Option<f64>,
     /// Silos with their doors moving, by id: how far open at the last tick and at this one,
     /// from 0 to 1, sorted.
     doors: Vec<(SimId, f32, f32)>,
@@ -735,12 +739,25 @@ impl Motion {
             let aim = unit_vector(unit.aim).unwrap_or(heading);
             (shot.at, aim, look.shot_scale)
         });
-        let footing = Footing { at: center, heading, length, ground, bottom, shot };
+        // A ship rides the swell, as the water draws it, while it is at the surface.
+        let afloat = matches!(look.moves, Moves::Sails | Moves::Dives);
+        let ground = if afloat {
+            let wave_time = self.wave_time;
+            self.water.filter(|&water| center[2] + f64::from(length) * 0.15 >= water).map(|water| ride::ground_points(center, heading, length).map(|point| water + ride::swell_height(point, wave_time)))
+        } else {
+            ground
+        };
+        let footing = Footing { at: center, heading, length, ground, bottom, shot, afloat };
         let time = self.time;
         let seat = self.rides.entry(unit.id).or_insert_with(|| Ride::new(&footing, time)).update(&footing, time);
-        let pivot = [center[0], center[1], bottom];
+        let pivot = if afloat { center } else { [center[0], center[1], bottom] };
         let [x, y] = heading;
-        let tilt = Tilt::about(pivot, [y, -x, 0.0], seat.pitch).then(&Tilt::about(pivot, [x, y, 0.0], -seat.roll));
+        let mut tilt = Tilt::about(pivot, [y, -x, 0.0], seat.pitch).then(&Tilt::about(pivot, [x, y, 0.0], -seat.roll));
+        if afloat {
+            // Up and down with the water about the level it floats at.
+            let level = self.water.unwrap_or(0.0);
+            tilt.lift = (f64::from(seat.heave) - level).clamp(-2.0, 2.0);
+        }
         (tilt, seat.treads)
     }
 
@@ -1958,7 +1975,7 @@ pub fn build_unit_instances(
                 // wheels, and everything on it with it.
                 // An aircraft banks into its turns and pitches to climb and dive.
                 let riding = look.and_then(|look| match look.moves {
-                    Moves::Drives => Some(motion.ride(unit, look, center, body, drawn)),
+                    Moves::Drives | Moves::Sails | Moves::Dives => Some(motion.ride(unit, look, center, body, drawn)),
                     Moves::Flies | Moves::Hangs => Some((motion.flight(unit, look, center, body), [0.0; 2])),
                     _ => None,
                 });
@@ -2375,6 +2392,8 @@ pub struct Tilt {
     pub pivot: [f64; 3],
     /// Rows of a rotation in world space.
     pub rotation: [[f32; 3]; 3],
+    /// How far the whole is then raised, in world units, as the swell lifts a ship.
+    pub lift: f64,
 }
 
 impl Tilt {
@@ -2385,6 +2404,7 @@ impl Tilt {
         let rest = 1.0 - cos;
         Self {
             pivot,
+            lift: 0.0,
             rotation: [
                 [cos + x * x * rest, x * y * rest - z * sin, x * z * rest + y * sin],
                 [y * x * rest + z * sin, cos + y * y * rest, y * z * rest - x * sin],
@@ -2397,14 +2417,15 @@ impl Tilt {
     pub fn then(&self, after: &Self) -> Self {
         let (a, b) = (after.rotation, self.rotation);
         let rotation = std::array::from_fn(|row| std::array::from_fn(|column| (0..3).map(|k| a[row][k] * b[k][column]).sum()));
-        Self { pivot: self.pivot, rotation }
+        Self { pivot: self.pivot, rotation, lift: self.lift + after.lift }
     }
 
     /// Where a point in the world is turned to.
     pub fn point(&self, at: [f64; 3]) -> [f64; 3] {
         let offset: [f32; 3] = std::array::from_fn(|axis| (at[axis] - self.pivot[axis]) as f32);
         let turned = self.turn(offset);
-        std::array::from_fn(|axis| self.pivot[axis] + f64::from(turned[axis]))
+        let lift = [0.0, 0.0, self.lift];
+        std::array::from_fn(|axis| self.pivot[axis] + f64::from(turned[axis]) + lift[axis])
     }
 
     pub fn turn(&self, vector: [f32; 3]) -> [f32; 3] {
@@ -2422,6 +2443,7 @@ impl Tilt {
         let [x, y, z, _] = part.model_matrix[3];
         let turned = self.turn([x - pivot[0], y - pivot[1], z - pivot[2]]);
         part.model_matrix[3][..3].copy_from_slice(&std::array::from_fn::<f32, 3, _>(|axis| pivot[axis] + turned[axis]));
+        part.model_matrix[3][2] += self.lift as f32;
     }
 }
 

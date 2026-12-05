@@ -242,6 +242,9 @@ pub struct Effects {
     track_ends: Vec<(SimId, [f64; 3])>,
     /// When a track mark was last laid in each square of ground (`TRACK_CELL`).
     track_cells: BTreeMap<(i64, i64), f64>,
+    /// Whether each submarine was under the water at the last frame, for spray as it breaks
+    /// the surface or dives.
+    submerged: BTreeMap<SimId, bool>,
     /// The latest snapshot already looked at for explosions, by its tick.
     seen_tick: Option<u32>,
     /// Where each missile and ship last left a puff.
@@ -1180,6 +1183,27 @@ impl Effects {
                 }
             }
         });
+        // A submarine breaks the surface, or dives, in a burst of spray.
+        if let Some(water) = water {
+            let mut submerged = BTreeMap::new();
+            merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
+                if !looks.get(usize::from(unit.blueprint)).is_some_and(|look| look.moves == Moves::Dives) {
+                    return;
+                }
+                let center = interpolate(before.map_or([unit.x, unit.y, unit.z], |before| [before.x, before.y, before.z]), [unit.x, unit.y, unit.z]);
+                let radius = f64::from(unit.radius) * RAW_TO_WORLD;
+                let under = center[2] + radius * 0.3 < water;
+                if self.submerged.get(&unit.id).is_some_and(|&was| was != under) {
+                    for index in 0..8 {
+                        let angle = f64::from(index) * std::f64::consts::TAU / 8.0;
+                        let at = [center[0] + angle.cos() * radius * 0.6, center[1] + angle.sin() * radius * 0.6, water + 0.5];
+                        self.add(Puff { shape: Shape::Wake, at, rise: 4.0, born: time, life: 1.2, size: (radius * 0.45) as f32, growth: 1.8, height_share: 0.5, color: FOAM, fade_to: FOAM_OLD, dense: false });
+                    }
+                }
+                submerged.insert(unit.id, under);
+            });
+            self.submerged = submerged;
+        }
         if let Some(water) = water {
             merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
                 let Some(before) = before else { return };

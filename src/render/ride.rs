@@ -37,6 +37,41 @@ const LONGEST_STEP: f64 = 0.1;
 /// The spring is worked through in steps of at most this many seconds.
 const SPRING_STEP: f32 = 1.0 / 120.0;
 
+/// How a ship rides the swell: how often it rocks, a second, for one `SHIP_REFERENCE_LENGTH`
+/// long, and how gently it settles; how much more it rolls than the water's slope across it,
+/// as ships do, being narrow; how far its bow lifts at speed, in radians for each world unit
+/// a second, and the most; how far it heels out of a turn; and how hard its own broadside
+/// heels it.
+const SHIP_HZ: f32 = 0.55;
+const SHIP_REFERENCE_LENGTH: f32 = 40.0;
+const SHIP_DAMPING: f32 = 0.45;
+const SHIP_ROLL_GAIN: f32 = 1.2;
+const BOW_LIFT: f64 = 0.0012;
+const MOST_BOW_LIFT: f64 = 0.04;
+const SHIP_HEEL: f64 = 0.0012;
+const SHIP_KICK: f32 = 0.5;
+/// How far a submarine tips its nose to dive or surface, at most, in radians.
+const MOST_DIVE: f64 = 0.3;
+
+/// The long swells on the water, as the water shader draws them (`swell_slope` in
+/// shaders.wgsl, whose trains these must match): direction east and north, length in world
+/// units, and steepness.
+const SWELL_TRAINS: [[f64; 4]; 4] = [[0.83, 0.55, 95.0, 0.07], [0.37, 0.93, 61.0, 0.06], [0.98, -0.20, 38.0, 0.05], [-0.45, 0.89, 24.0, 0.04]];
+
+/// How high the swell lifts the water at a point, in world units, at `time` on the waves'
+/// clock: the height whose slope the water shader lights.
+pub fn swell_height(at: [f64; 2], time: f64) -> f64 {
+    SWELL_TRAINS
+        .iter()
+        .map(|&[east, north, length, steepness]| {
+            let wavenumber = std::f64::consts::TAU / length;
+            let speed = (9.8 * wavenumber).sqrt();
+            let phase = (east * at[0] + north * at[1]) * wavenumber - speed * time;
+            steepness / wavenumber * phase.sin()
+        })
+        .sum()
+}
+
 /// An angle on a spring, in radians, and how fast it is changing.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 struct Spring {
@@ -45,12 +80,12 @@ struct Spring {
 }
 
 impl Spring {
-    fn step(&mut self, target: f32, hz: f32, seconds: f32) {
+    fn step(&mut self, target: f32, hz: f32, damping: f32, seconds: f32) {
         let omega = hz * std::f32::consts::TAU;
         let mut left = seconds;
         while left > 0.0 {
             let step = left.min(SPRING_STEP);
-            self.rate += (omega * omega * (target - self.angle) - 2.0 * DAMPING * omega * self.rate) * step;
+            self.rate += (omega * omega * (target - self.angle) - 2.0 * damping * omega * self.rate) * step;
             self.angle += self.rate * step;
             left -= step;
         }
@@ -73,14 +108,20 @@ pub struct Ride {
     shot: f64,
     /// How far each track, left and right, has crawled, in links.
     treads: [f64; 2],
+    /// Smoothed climb, in world units a second, for a submarine's dive.
+    climb: f64,
+    /// How high the water has lifted it.
+    heave: f64,
 }
 
 /// How a hull is drawn this frame: tipped back by `pitch` (nose up), over by `roll` (right
-/// side up), in radians, and how far each track has crawled, in links.
+/// side up), in radians, lifted by `heave` in world units, and how far each track has
+/// crawled, in links.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct Seat {
     pub pitch: f32,
     pub roll: f32,
+    pub heave: f32,
     pub treads: [f32; 2],
 }
 
@@ -99,6 +140,9 @@ pub struct Footing {
     pub bottom: f64,
     /// Its latest shot: when, which way, and how heavy its shells are drawn.
     pub shot: Option<(f64, [f32; 2], f32)>,
+    /// Whether it floats, rolling on the swell (`ground` is then the water's height there),
+    /// rather than riding the ground on tracks or wheels.
+    pub afloat: bool,
 }
 
 /// Where to sample the ground for a vehicle: ahead, behind, right, and left of its middle.
@@ -121,6 +165,8 @@ impl Ride {
             roll: Spring { angle: roll, rate: 0.0 },
             shot: footing.shot.map_or(f64::MIN, |(at, _, _)| at),
             treads: [0.0; 2],
+            climb: 0.0,
+            heave: 0.0,
         }
     }
 
@@ -130,6 +176,7 @@ impl Ride {
         self.time = time;
         let length = f64::from(footing.length.max(1.0));
         let moved = [footing.at[0] - self.at[0], footing.at[1] - self.at[1]];
+        let risen = footing.at[2] - self.at[2];
         let jumped = moved[0].hypot(moved[1]) > length * 4.0;
         let [x, y] = footing.heading.map(f64::from);
         let forward = moved[0] * x + moved[1] * y;
@@ -148,24 +195,41 @@ impl Ride {
             let accel = (speed - self.speed) / seconds;
             self.speed = speed;
             self.turning += (turned / seconds - self.turning) * share;
+            self.climb += (risen / seconds - self.climb) * share;
             let (slope_pitch, slope_roll) = slope(footing);
             // Squat back when speeding up, and lean out of a turn: a turn to the left throws
-            // the hull's right side down.
-            let squat = (accel * SQUAT).clamp(-MOST_SWAY, MOST_SWAY) as f32;
-            let lean = (-self.speed * self.turning * LEAN).clamp(-MOST_SWAY, MOST_SWAY) as f32;
+            // the hull's right side down. A ship's bow lifts with its speed, and a submarine
+            // tips its nose the way it dives or rises.
+            let squat = if footing.afloat {
+                (self.speed * BOW_LIFT).clamp(-MOST_BOW_LIFT, MOST_BOW_LIFT) + self.climb.atan2(self.speed.abs().max(1.0)).clamp(-MOST_DIVE, MOST_DIVE)
+            } else {
+                (accel * SQUAT).clamp(-MOST_SWAY, MOST_SWAY)
+            } as f32;
+            let heel = if footing.afloat { SHIP_HEEL } else { LEAN };
+            let lean = (-self.speed * self.turning * heel).clamp(-MOST_SWAY, MOST_SWAY) as f32;
+            let kick = if footing.afloat { KICK * SHIP_KICK } else { KICK };
             if let Some((at, aim, weight)) = footing.shot.filter(|(at, _, _)| *at > self.shot) {
                 self.shot = at;
                 // Rocked away from the way the gun fired.
                 let ahead = aim[0] * footing.heading[0] + aim[1] * footing.heading[1];
                 let right = aim[0] * footing.heading[1] - aim[1] * footing.heading[0];
-                self.pitch.rate += KICK * weight * ahead;
-                self.roll.rate += KICK * weight * right;
+                self.pitch.rate += kick * weight * ahead;
+                self.roll.rate += kick * weight * right;
             }
-            let hz = SPRING_HZ * (REFERENCE_LENGTH / footing.length.max(1.0)).sqrt();
-            self.pitch.step(slope_pitch + squat, hz, seconds as f32);
-            self.roll.step(slope_roll + lean, hz, seconds as f32);
+            let (hz, damping) = if footing.afloat {
+                (SHIP_HZ * (SHIP_REFERENCE_LENGTH / footing.length.max(1.0)).sqrt(), SHIP_DAMPING)
+            } else {
+                (SPRING_HZ * (REFERENCE_LENGTH / footing.length.max(1.0)).sqrt(), DAMPING)
+            };
+            self.pitch.step(slope_pitch + squat, hz, damping, seconds as f32);
+            self.roll.step(slope_roll + lean, hz, damping, seconds as f32);
+            // Afloat, it rises and falls with the water under it, a little behind it.
+            if footing.afloat {
+                let under = footing.ground.map_or(0.0, |heights| heights.iter().sum::<f64>() * 0.25);
+                self.heave += (under - self.heave) * (seconds / 0.4).min(1.0);
+            }
         }
-        Seat { pitch: self.pitch.angle, roll: self.roll.angle, treads: self.treads.map(|tread| tread as f32) }
+        Seat { pitch: self.pitch.angle, roll: self.roll.angle, heave: self.heave as f32, treads: self.treads.map(|tread| tread as f32) }
     }
 }
 
@@ -175,11 +239,12 @@ fn slope(footing: &Footing) -> (f32, f32) {
         return (0.0, 0.0);
     };
     let under = (ahead + behind + right + left) * 0.25;
-    if footing.bottom - under > OFF_THE_GROUND {
+    if !footing.afloat && footing.bottom - under > OFF_THE_GROUND {
         return (0.0, 0.0);
     }
     let length = f64::from(footing.length.max(1.0));
-    (((ahead - behind) / length).atan() as f32, ((right - left) / (length * TRACK_SPREAD * 2.0)).atan() as f32)
+    let roll = ((right - left) / (length * TRACK_SPREAD * 2.0)).atan() as f32;
+    (((ahead - behind) / length).atan() as f32, if footing.afloat { roll * SHIP_ROLL_GAIN } else { roll })
 }
 
 /// How far an aircraft banks for each world unit a second per second it is pulled sideways
@@ -299,7 +364,7 @@ mod tests {
     use super::*;
 
     fn flat(at: [f64; 3], heading: [f32; 2]) -> Footing {
-        Footing { at, heading, length: 20.0, ground: Some([0.0; 4]), bottom: 0.0, shot: None }
+        Footing { at, heading, length: 20.0, ground: Some([0.0; 4]), bottom: 0.0, shot: None, afloat: false }
     }
 
     #[test]
@@ -431,4 +496,36 @@ mod tests {
         }
         assert!(attitude.pitch.abs() < 0.01 && attitude.bank.abs() < 0.01);
     }
+    #[test]
+    fn the_swell_matches_the_slope_the_water_is_lit_by() {
+        // The shader's slope is the height's rate of change: check it numerically.
+        let (at, time, step) = ([123.0, 456.0], 7.5, 0.01);
+        let east = (swell_height([at[0] + step, at[1]], time) - swell_height([at[0] - step, at[1]], time)) / (2.0 * step);
+        let slope: f64 = SWELL_TRAINS
+            .iter()
+            .map(|&[e, n, length, steepness]| {
+                let wavenumber = std::f64::consts::TAU / length;
+                e * steepness * ((e * at[0] + n * at[1]) * wavenumber - (9.8 * wavenumber).sqrt() * time).cos()
+            })
+            .sum();
+        assert!((east - slope).abs() < 1e-4, "{east} against {slope}");
+    }
+
+    #[test]
+    fn a_small_ship_rolls_more_than_a_long_one() {
+        let most_roll = |length: f32| {
+            let footing = |time: f64| {
+                let at = [500.0, 500.0, 0.0];
+                let heading = [1.0_f32, 0.0];
+                let points = ground_points(at, heading, length);
+                Footing { at, heading, length, ground: Some(points.map(|point| swell_height(point, time))), bottom: -10.0, shot: None, afloat: true }
+            };
+            let mut ride = Ride::new(&footing(0.0), 0.0);
+            (1..1200).map(|frame| f64::from(frame) / 60.0).map(|time| ride.update(&footing(time), time).roll.abs()).fold(0.0_f32, f32::max)
+        };
+        let (small, large) = (most_roll(16.0), most_roll(90.0));
+        assert!(small > large * 1.3, "small {small}, large {large}");
+        assert!(small > 0.02 && small < 0.25, "small {small}");
+    }
+
 }
