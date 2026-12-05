@@ -40,6 +40,13 @@ const FIRE_COOL: [f32; 3] = [0.85, 0.28, 0.05];
 const FIRE_BURNING: [f32; 3] = [1.0, 0.55, 0.16];
 const SMOKE_DARK: [f32; 3] = [0.24, 0.23, 0.22];
 const SMOKE_PALE: [f32; 3] = [0.45, 0.44, 0.42];
+/// The thick black smoke of something burning.
+const SMOKE_BLACK: [f32; 3] = [0.1, 0.095, 0.09];
+/// Units smoke below this share of their health and burn below this one.
+const SMOKES_BELOW: f64 = 0.6;
+const BURNS_BELOW: f64 = 0.3;
+/// How often a damaged unit sends up a puff, in seconds: just hurt, and near death.
+const DAMAGE_SMOKE_EVERY: [f64; 2] = [0.9, 0.16];
 const TRAIL_FRESH: [f32; 3] = [0.92, 0.90, 0.86];
 const TRAIL_OLD: [f32; 3] = [0.62, 0.62, 0.60];
 /// Wingtip vapour and contrails: condensed water, whiter than smoke.
@@ -257,6 +264,8 @@ pub struct Effects {
     shots: Vec<(SimId, ShotStyle)>,
     /// When each wreck sinking in the water last sent up foam, smoke, or bubbles, by wreck.
     sinking_puffs: Vec<(SimId, f64)>,
+    /// When each badly damaged unit last sent up smoke, or flames, by unit.
+    damage_puffs: Vec<(SimId, f64)>,
     /// Muzzle flashes, each for a moment as a gun fires.
     flashes: VecDeque<Flash>,
     /// Gunsmoke, and the smoke a missile throws out as it leaves its launcher, blown out the way
@@ -1065,6 +1074,52 @@ impl Effects {
         self.sinking_puffs = next_clocks;
     }
 
+    /// Smoke from units that have lost more than `SMOKES_BELOW` of their health, more and darker
+    /// the worse they are hurt, and flames licking up from those below `BURNS_BELOW`, so that
+    /// a battle shows who is losing it. Each unit sends up a puff now and then rather than every
+    /// frame, so that a field of wrecks-to-be stays within the puffs' budget. Not from what is
+    /// remembered out of sight, nor from a structure still going up.
+    fn damage_smoke(&mut self, previous: &SimSnapshot, current: &SimSnapshot, alpha: f64, time: f64) {
+        let mut clocks = std::mem::take(&mut self.damage_puffs);
+        let mut next_clocks = Vec::with_capacity(clocks.len());
+        clocks.sort_unstable_by_key(|clock| clock.0);
+        merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
+            let health = f64::from(unit.health_permille) / 1000.0;
+            if health >= SMOKES_BELOW || unit.remembered || unit.built_permille < 1000 {
+                return;
+            }
+            let now = [unit.x, unit.y, unit.z];
+            let then = before.map_or(now, |before| [before.x, before.y, before.z]);
+            let at: [f64; 3] = std::array::from_fn(|axis| (f64::from(then[axis]) + (f64::from(now[axis]) - f64::from(then[axis])) * alpha) * RAW_TO_WORLD);
+            let radius = f64::from(unit.radius) * RAW_TO_WORLD;
+            // From a wisp now and then just hurt to a steady plume near death.
+            let hurt = 1.0 - health / SMOKES_BELOW;
+            let every = DAMAGE_SMOKE_EVERY[0] + (DAMAGE_SMOKE_EVERY[1] - DAMAGE_SMOKE_EVERY[0]) * hurt;
+            let last = clocks.binary_search_by_key(&unit.id, |clock| clock.0).ok().map(|index| clocks[index].1);
+            // New, or out of sight for a while: start from a scattered moment, so that units hurt
+            // together do not all puff at once.
+            let mut next = last.filter(|last| time - last < 2.0 && *last <= time).map_or(time + every * noise(u64::from(unit.id.0) ^ 0x5d), |last| last + every);
+            let mut sent = last.unwrap_or(time);
+            while next <= time {
+                let seed = (u64::from(unit.id.0) << 24) ^ (next / every) as u64;
+                let angle = noise(seed ^ 0x31) * std::f64::consts::TAU;
+                let reach = radius * 0.4 * noise(seed ^ 0x32);
+                let spot = [at[0] + angle.cos() * reach, at[1] + angle.sin() * reach, at[2] + radius * 0.45];
+                let size = (radius * (0.35 + 0.35 * hurt) * (0.8 + 0.4 * noise(seed ^ 0x33))) as f32;
+                let (color, fade_to) = if health < BURNS_BELOW { (SMOKE_BLACK, SMOKE_DARK) } else { (SMOKE_DARK, SMOKE_PALE) };
+                self.add(Puff { shape: Shape::Smoke, at: spot, rise: radius * 0.9 + 2.0, born: next, life: 1.6 + 1.4 * hurt, size, growth: 1.6, height_share: 1.0, color, fade_to, dense: false });
+                if health < BURNS_BELOW {
+                    let flame = [spot[0], spot[1], spot[2] - radius * 0.15];
+                    self.add(Puff { shape: Shape::Fireball, at: flame, rise: radius * 0.6, born: next, life: 0.35, size: size * 0.55, growth: 0.4, height_share: 1.3, color: FIRE_HOT, fade_to: FIRE_COOL, dense: false });
+                }
+                sent = next;
+                next += every;
+            }
+            next_clocks.push((unit.id, sent));
+        });
+        self.damage_puffs = next_clocks;
+    }
+
     /// Lays smoke behind missiles and foam behind ships, as far as each has moved since the last
     /// frame. `water` is the height of the water, if the map has any.
     pub fn trail(&mut self, previous: &SimSnapshot, current: &SimSnapshot, alpha: f64, looks: &[UnitLook], water: Option<f64>, time: f64) {
@@ -1254,6 +1309,7 @@ impl Effects {
         }
         self.trail_ends = next_ends;
         self.wreck_trails(previous, current, alpha, water, time);
+        self.damage_smoke(previous, current, alpha, time);
         self.lay_tracks(previous, current, alpha, looks, water, time);
         if let Some(water) = water {
             self.lay_wakes(previous, current, alpha, looks, water, time);
@@ -1543,6 +1599,31 @@ mod tests {
         let mut out = InstanceBatches::default();
         effects.build(time, [0.0; 3], &mut out);
         out.shape(shape).len()
+    }
+
+    /// Puffs a unit at `health_permille` sends up over a few seconds, as smoke and as flame.
+    fn damage_puffs(health_permille: u16) -> (usize, usize) {
+        let mut effects = Effects::new();
+        let mut state = snapshot(1);
+        state.units.push(UnitView { health_permille, ..unit(9) });
+        let (mut smoke, mut fire) = (0, 0);
+        for step in 0..40 {
+            let time = f64::from(step) * 0.1;
+            effects.damage_smoke(&state, &state, 1.0, time);
+            smoke = smoke.max(count(&mut effects, time, Shape::Smoke));
+            fire = fire.max(count(&mut effects, time, Shape::Fireball));
+        }
+        (smoke, fire)
+    }
+
+    #[test]
+    fn hurt_units_smoke_and_the_worst_hurt_burn() {
+        assert_eq!(damage_puffs(1000), (0, 0), "a sound unit sends up nothing");
+        assert_eq!(damage_puffs(700), (0, 0), "nor one only scratched");
+        let (wisps, flames) = damage_puffs(500);
+        assert!(wisps > 0 && flames == 0, "hurt: smoke but no fire ({wisps}, {flames})");
+        let (plume, burning) = damage_puffs(100);
+        assert!(plume > wisps && burning > 0, "near death: more smoke, and flames ({plume}, {burning})");
     }
 
     #[test]
