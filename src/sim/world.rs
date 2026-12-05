@@ -514,6 +514,11 @@ pub struct SensorRangeView {
 
 /// How close, in units, an enemy must come to see a cloaked unit without deep scan.
 pub const CLOAK_REVEAL_UNITS: i32 = 100;
+
+/// From this tier up, the experimentals, a unit's extra weapons spread their fire
+/// (`ExtraWeapon::spreads`, the design owner's pick, 2026-12-05). Every unit below keeps its
+/// weapons on the nearest target, as before.
+pub const SPREAD_FIRE_TIER: u8 = 4;
 /// Below this speed, in raw `Fp` units a tick, a unit counts as stopped for a missile launcher
 /// choosing what to fire at: half a unit a tick.
 const MISSILE_STILL_SPEED_RAW: i64 = 1 << (FP_FRAC_BITS - 1);
@@ -3476,6 +3481,8 @@ impl SimWorld {
                 // A broadside's guns fire only with the main weapon: each time it fires, they are
                 // due once more, in turn after it, a ripple apart, so that they land as one volley.
                 let mut in_turn = 0;
+                // What the unit's weapons already have, for an experimental's turrets to pass over.
+                let mut taken: Vec<SimId> = combat.target.into_iter().chain(extras.0.iter().filter_map(|weapon| weapon.target)).collect();
                 for weapon in &mut extras.0 {
                     if main_fired && weapon.broadside {
                         in_turn += 1;
@@ -3523,15 +3530,20 @@ impl SimWorld {
                         weapon.target = None;
                     } else if forced.is_some() {
                         weapon.target = forced;
-                    } else if !weapon.target.and_then(locate).is_some_and(usable) {
+                    } else if !weapon.target.and_then(locate).is_some_and(usable) || (weapon.spreads && weapon.ticks_until_ready == 0 && weapon.target.is_some_and(|held| taken.iter().filter(|&&other| other == held).count() > 1)) {
+                        if let Some(index) = weapon.target.and_then(|held| taken.iter().position(|&other| other == held)) {
+                            taken.swap_remove(index);
+                        }
                         weapon.target = None;
-                        // A nose gun looks every tick it is ready, as its target comes and goes from its arc.
-                        let looks = (arc.is_some() && weapon.ticks_until_ready == 0 && aloft) || stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL);
+                        // A nose gun looks every tick it is ready, as its target comes and goes from
+                        // its arc, and so does an experimental's turret, as its targets fall.
+                        let looks = ((arc.is_some() || weapon.spreads) && weapon.ticks_until_ready == 0 && aloft) || stats.phase.wrapping_add(tick).is_multiple_of(TARGET_SEARCH_INTERVAL);
                         if looks {
-                            let mut best: Option<(bool, i64, SimId)> = None;
+                            let spreads = weapon.spreads;
+                            let mut best: Option<(bool, bool, i64, SimId)> = None;
                             let mut consider = |other: &super::spatial::GridEntry| {
                                 if usable(other) {
-                                    let candidate = (other.is_structure, squared_distance(other.x, other.y), other.id);
+                                    let candidate = (spreads && taken.contains(&other.id), other.is_structure, squared_distance(other.x, other.y), other.id);
                                     if best.is_none_or(|current| candidate < current) {
                                         best = Some(candidate);
                                     }
@@ -3550,7 +3562,8 @@ impl SimWorld {
                             if weapon.torpedo {
                                 grid.for_each_candidate(enemy, Layer::Sub, me.x, me.y, reach as i32 + max_mobile, &mut consider);
                             }
-                            weapon.target = best.map(|(_, _, found)| found);
+                            weapon.target = best.map(|(_, _, _, found)| found);
+                            taken.extend(weapon.target);
                         }
                     }
                     // On patrol, the nearest enemy in its reach, ahead or not, is one to go after.

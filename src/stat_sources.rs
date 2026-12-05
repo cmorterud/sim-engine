@@ -182,6 +182,9 @@ fn table() -> toml::Table {
 /// What sets one family of a unit's stats, as data/stat_sources.toml has it. None for a family the
 /// table leaves out, which tests/stat_sources_test.rs forbids for one the unit has.
 pub fn stat_source(key: &str, family: Family) -> Option<String> {
+    if let Some(source) = crate::experimentals::stat_source(key, family) {
+        return source;
+    }
     table().get("units")?.get(key)?.get(family.key())?.as_str().map(str::to_string)
 }
 

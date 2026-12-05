@@ -78,3 +78,5 @@ A few rules are measured rather than calculated, because only the simulation kno
 ## Where it stands
 
 Every unit's cost comes from the price list today, land, sea and air, structures included. The other stats are being derived family by family (health, damage, range, speed, turning, timing and so on): [`data/stat_sources.toml`](../data/stat_sources.toml) records what sets each one, a rule, a target or a named anchor, and says why when a number is not derived yet. About half are so far. [`PROVENANCE.md`](../PROVENANCE.md) records which numbers are still starting values. The goal is that every stat of every unit, including new experimental ones, comes from the model alone.
+
+Experimentals (T4) are designed in a few lines and derived the same way: see [Adding an experimental](adding-an-experimental.md).

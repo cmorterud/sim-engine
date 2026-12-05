@@ -1,0 +1,22 @@
+# Experimentals (T4), each derived from the model (src/experimentals.rs; docs/how-balance-works.md).
+#
+# Write an entry, then run `cargo run --release -- --balance-derive experimental <id>` from the
+# repository: it works out every other stat by the rules the rest of the roster follows, carried
+# to tier 4, solves its strength so that it beats an equal cost of its domain's T3 line unit
+# keeping the bottom of [counters] winner_survivors (the design owner's pick, 2026-12-05), checks
+# that its answer still beats it at equal cost, prints the card, and writes the unit into
+# data/units.toml between `# experimental begin/end` lines.
+#
+# [[experimental]]
+# id = "my_walker"
+# name = "My Walker"
+# domain = "land"              # land or navy
+# movement = "land"            # land: land, hover or seabed; navy: naval
+# role = "heavy"               # line, heavy or artillery
+# cost = 7200                  # materiel
+# speed_over_line = 0.5        # its top speed over its domain's T3 line unit's
+# answer = "t3_mobile_artillery" # the unit that beats it at equal cost
+# weapons = [
+#     { job = "surface", kind = "gun", share = 0.8 },   # gun, laser or artillery
+#     { job = "air", kind = "gun", share = 0.2 },
+# ]

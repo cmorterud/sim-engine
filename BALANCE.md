@@ -755,6 +755,18 @@ out close and why: evidence about the process, not a target.
   today's value; reloads a rule sets stay with their rules. Nothing in play changes. 236 unit
   families are not derived yet.
 
+- Experimentals from the model (2026-12-05; src/experimentals.rs, docs/adding-an-experimental.md).
+  The designer writes an entry in data/experimentals.toml (domain, role, cost, speed over the T3
+  line, weapon jobs, answer) and `--balance-derive experimental <key>` works out the rest at T4.
+  Its strength is solved so that it beats an equal cost of its domain's T3 line unit keeping
+  `[counters] winner_survivors`' bottom, 0.40 (the design owner's pick), and its answer must still
+  beat it at equal cost. Its guns fire at the T3 line's reload from as many turrets as keep each
+  shot to the anchor's health, and from T4 each turret passes over a target its others already
+  have (the design owner's pick, as missile defenses spread over a volley): measured on a test
+  experimental, a single turret's overkill let an equal cost of Medium Tanks win keeping 0.54; with
+  spread fire it beats them. Radius is the ground an equal cost of its T3 line stands on. No unit
+  is T4 yet, so nothing moves.
+
 ## Order of work
 
 1. Targets (this draft), cost model, and archetype templates; first-pass T1 land numbers.

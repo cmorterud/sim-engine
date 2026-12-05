@@ -136,7 +136,7 @@ Usage: sim-engine [options]
                        With --soak, the strategies Blue and Red play (default
                        balanced,balanced)
   --balance            Measure the unit data with the balance harness's duels (BALANCE.md)
-  --balance-derive <t1|t2|t3|t1-air|air-bases|counters|structures|battle-line|domains|list|enhancements|factories|sources|stat-sources|family <name>|unit <key>>
+  --balance-derive <t1|t2|t3|t1-air|air-bases|counters|structures|battle-line|domains|list|enhancements|factories|sources|stat-sources|family <name>|unit <key>|experimental <key>>
                        Derive a tier of land units' numbers, or T1 air's, from
                        data/balance_targets.toml, priced by duels against the tiers below as
                        the unit data has them; with air-bases, the Mobile Flak's gun from
@@ -445,6 +445,7 @@ fn parse_options() -> Result<Option<Options>, String> {
                 options.balance_derive = Some(match what.as_str() {
                     "unit" => format!("unit {}", value("--balance-derive unit")?),
                     "family" => format!("family {}", value("--balance-derive family")?),
+                    "experimental" => format!("experimental {}", value("--balance-derive experimental")?),
                     _ => what,
                 });
             }
@@ -650,8 +651,9 @@ fn main() {
             "sources" => sim_engine::price_list::sources_report(&sim_engine::sim::blueprints::BlueprintDb::standard()),
             "stat-sources" => sim_engine::stat_sources::sources_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), None),
             other if other.starts_with("family ") => sim_engine::stat_sources::sources_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), Some(&other["family ".len()..])),
+            other if other.starts_with("experimental ") => sim_engine::experimentals::report(&other["experimental ".len()..]),
             other if other.starts_with("unit ") => sim_engine::price_list::unit_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), &other["unit ".len()..]),
-            other => println!("--balance-derive takes t1, t2, t3, t1-air, air-bases, counters, structures, battle-line, domains, list, enhancements, factories, sources, stat-sources, family <name>, or unit <key>, not {other}"),
+            other => println!("--balance-derive takes t1, t2, t3, t1-air, air-bases, counters, structures, battle-line, domains, list, enhancements, factories, sources, stat-sources, family <name>, unit <key>, or experimental <key>, not {other}"),
         }
         return;
     }

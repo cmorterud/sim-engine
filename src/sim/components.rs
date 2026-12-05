@@ -460,6 +460,11 @@ pub struct ExtraWeapon {
     pub due: bool,
     /// Its shells go up in a high arc (`WeaponDef::lobbed`).
     pub lobbed: bool,
+    /// An experimental's turret (2026-12-05, the design owner's pick): it passes over a target
+    /// its unit's other weapons already have while one they do not is in its reach, so that its
+    /// many guns spread over a swarm instead of all firing at one small unit, as missile
+    /// defenses spread over a volley. It looks again each time it is ready.
+    pub spreads: bool,
 }
 
 impl ExtraWeapon {

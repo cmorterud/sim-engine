@@ -1,0 +1,13 @@
+# A placeholder experimental for tests/experimentals_test.rs: not a design, and not in the game.
+[[experimental]]
+id = "test_experimental_walker"
+name = "Test Experimental Walker"
+domain = "land"
+role = "heavy"
+cost = 7200
+speed_over_line = 0.5
+answer = "t3_strategic_bomber"
+weapons = [
+    { job = "surface", kind = "gun", share = 0.8 },
+    { job = "air", kind = "gun", share = 0.2 },
+]

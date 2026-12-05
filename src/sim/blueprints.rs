@@ -11,7 +11,7 @@ use crate::math::fp::{fp_int, Fp, FpWide, Vec3Fp};
 /// Economy totals, costs, and rates. 64-bit, because they can exceed the range of `Fp`.
 pub type Res = FpWide;
 
-const STANDARD_DATA: &str = include_str!("../../data/units.toml");
+pub const STANDARD_DATA: &str = include_str!("../../data/units.toml");
 pub const TICKS_PER_SECOND: i64 = 10;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
