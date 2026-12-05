@@ -230,6 +230,8 @@ pub struct Renderer {
     wave_sampler: wgpu::Sampler,
     land_view: wgpu::TextureView,
     detail_view: wgpu::TextureView,
+    /// The shaders' tile of random values for smooth noise (`noise_texels`).
+    noise_view: wgpu::TextureView,
     relief_view: wgpu::TextureView,
     instance_buffer: InstanceBuffer,
     /// Every shape's instances, one after another, with where each shape's begin and end.
@@ -581,7 +583,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 6,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
@@ -652,9 +654,22 @@ impl Renderer {
                     },
                     count: None,
                 },
+                // A tile of random values for the shaders' smooth noise (`value_noise`), sampled
+                // with the waves' sampler, which repeats it.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let shore_view = r8_texture(&device, &queue, "shore", 1, &[0]);
+        let noise_view = r8_texture(&device, &queue, "noise", NOISE_SIDE, &noise_texels());
         let levels = wave_levels();
         let wave_view = rgba_texture(&device, &queue, "waves", &levels.iter().map(|level| (level.side, level.texels.as_slice())).collect::<Vec<_>>());
         let levels = detail_levels();
@@ -721,6 +736,7 @@ impl Renderer {
                 relief: &relief_view,
                 block_levels: &block_level_view,
                 strays: &stray_view,
+                noise: &noise_view,
             }),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -793,6 +809,7 @@ impl Renderer {
             wave_sampler,
             land_view,
             detail_view,
+            noise_view,
             relief_view,
             instance_buffer,
             flat_instances: Vec::new(),
@@ -1606,6 +1623,27 @@ impl ScenePipelines {
 
 /// Encodes 4-byte pixels as a top-down 24-bit BMP. BMP stores blue first.
 /// A one-byte-a-texel texture, `side` texels a side, filled with `bytes`, and its view.
+/// How many texels a side the noise tile has: the shaders' noise repeats every this many of
+/// its cells, which at the finest scale they use is a few hundred units.
+const NOISE_SIDE: u32 = 256;
+
+/// The noise tile: one random value a texel, from an integer hash of where it is, so that it
+/// is the same on every machine. The shaders sample it between texels, eased (`value_noise`),
+/// which gives the same smooth noise as working the hash out at every corner, in one fetch.
+fn noise_texels() -> Vec<u8> {
+    (0..NOISE_SIDE * NOISE_SIDE)
+        .map(|index| {
+            let mut value = index.wrapping_mul(0x9e37_79b9) ^ 0x85eb_ca6b;
+            value ^= value >> 15;
+            value = value.wrapping_mul(0x2c1b_3c6d);
+            value ^= value >> 12;
+            value = value.wrapping_mul(0x297a_2d39);
+            value ^= value >> 15;
+            (value >> 24) as u8
+        })
+        .collect()
+}
+
 fn r8_texture(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, side: u32, bytes: &[u8]) -> wgpu::TextureView {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -1709,9 +1747,10 @@ struct Bindings<'a> {
     relief: &'a wgpu::TextureView,
     block_levels: &'a wgpu::TextureView,
     strays: &'a wgpu::TextureView,
+    noise: &'a wgpu::TextureView,
 }
 
-fn bind_group_entries<'a>(bindings: &Bindings<'a>) -> [wgpu::BindGroupEntry<'a>; 13] {
+fn bind_group_entries<'a>(bindings: &Bindings<'a>) -> [wgpu::BindGroupEntry<'a>; 14] {
     [
         wgpu::BindGroupEntry { binding: 0, resource: bindings.globals.as_entire_binding() },
         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(bindings.heights) },
@@ -1726,6 +1765,7 @@ fn bind_group_entries<'a>(bindings: &Bindings<'a>) -> [wgpu::BindGroupEntry<'a>;
         wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(bindings.relief) },
         wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(bindings.block_levels) },
         wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(bindings.strays) },
+        wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(bindings.noise) },
     ]
 }
 
@@ -1747,6 +1787,7 @@ fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, render
             relief: &renderer.relief_view,
             block_levels: &renderer.block_level_view,
             strays: &renderer.stray_view,
+            noise: &renderer.noise_view,
         }),
     })
 }

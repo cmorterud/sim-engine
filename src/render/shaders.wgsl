@@ -48,6 +48,10 @@ struct Globals {
 // How far each block's ground strays from its true heights when drawn coarser, per step of
 // detail, a texel a block at its middle (tiles.rs). Sampled with the fog's sampler.
 @group(0) @binding(12) var stray_texture: texture_2d<f32>;
+// A tile of random values for smooth noise (`value_noise`), repeating, sampled with the waves'
+// sampler.
+@group(0) @binding(13) var noise_texture: texture_2d<f32>;
+const NOISE_SIDE: f32 = 256.0;
 
 // The map's climate (climate.rs): the colors of its ground, water and sky, in linear light.
 struct Climate {
@@ -574,6 +578,10 @@ struct ShadowOutput {
     @location(0) darkness: f32,
 };
 
+// Below this depth of water, in world units, the seabed's shadows are not drawn: the water
+// lets under a tenth of the light down and back up there.
+const SHADOW_DEPTH: f32 = 12.0;
+
 // A shape flattened onto the ground along the sunlight, so that its shadow has its outline.
 @vertex
 fn vs_shadow(
@@ -600,8 +608,16 @@ fn vs_shadow(
         out.darkness = 0.0;
         return out;
     }
-    let point = (model * vec4<f32>(animate(position, normal, material, pivot, instance).position, 1.0)).xyz;
+    // Nor does anything over deep water: its shadow would fall on the seabed, which the water
+    // hides, and a ship's many triangles darkening it one over another were a large part of a
+    // fleet's cost.
     let ground = ground_at(center.xy);
+    if (ground < water - SHADOW_DEPTH) {
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+        out.darkness = 0.0;
+        return out;
+    }
+    let point = (model * vec4<f32>(animate(position, normal, material, pivot, instance).position, 1.0)).xyz;
     let flat = point.xy - LIGHT.xy / LIGHT.z * max(point.z - ground, 0.0);
     out.clip = globals.view_proj * vec4<f32>(flat, drawn_ground_at(flat) + SHADOW_LIFT, 1.0);
     let height = clamp((center.z - ground) / HIGH_SHADOW_HEIGHT, 0.0, 1.0);
@@ -1181,8 +1197,15 @@ fn value_noise_slope(point: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(value, slope);
 }
 
+// The same smooth noise from the noise tile, in one fetch: the sample point is moved within
+// its texel by the same easing, so that the filter's blend of the four corners is the eased
+// one. Each layer of noise worked out from the hash cost four hashes, and a big screen's ground
+// had over twenty layers a pixel, which was most of its cost.
 fn value_noise(point: vec2<f32>) -> f32 {
-    return value_noise_slope(point).x;
+    let cell = floor(point);
+    let along = point - cell;
+    let eased = along * along * (3.0 - 2.0 * along);
+    return textureSampleLevel(noise_texture, wave_sampler, (cell + eased + vec2<f32>(0.5)) / NOISE_SIDE, 0.0).r;
 }
 
 // How strongly the sky and the sun light the ground, so that flat open ground in the sun is
@@ -1292,9 +1315,9 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     let footprint = length(fwidth(input.world));
     let contour = abs(fract(height / 8.0) - 0.5);
     let contour_width = max(fwidth(height / 8.0), 0.0001);
-    // Layers of uneven thickness: thin beds and thick ones, rather than evenly ruled lines.
-    let strata_coord = height / 9.0 + value_noise(vec2<f32>(height / 31.0, 7.5)) * 2.4 + value_noise(input.world / 45.0) * 1.8;
-    let strata_width = fwidth(strata_coord);
+    // How fine the rock's layers are on screen (worked out with the layers, on steep ground
+    // only, below): their wobble is broad, so the height's own rate of change stands in.
+    let strata_width = fwidth(height / 9.0) * 1.4;
 
     let smooth_normal = normalize(surface.xyz);
     // How much close-up detail shows: all of it when a pixel covers well under a unit of
@@ -1322,8 +1345,13 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
         * (1.0 - smoothstep(2.5, 6.0, footprint))
         * smoothstep(5.0, 14.0, above_water);
     // Small bumps break up the light up close.
-    let bumps = value_noise_slope(input.world / 4.0).yz / 4.0 * 1.4 + value_noise_slope(input.world / 1.3).yz / 1.3 * 0.2;
-    let normal = normalize(smooth_normal + vec3<f32>(-bumps * near, 0.0));
+    // Like every close-up pattern here, worked out only where it shows: once a pixel covers a
+    // unit and a half of ground, these layers of noise would all be multiplied by nothing.
+    var normal = smooth_normal;
+    if (near > 0.0) {
+        let bumps = value_noise_slope(input.world / 4.0).yz / 4.0 * 1.4 + value_noise_slope(input.world / 1.3).yz / 1.3 * 0.2;
+        normal = normalize(smooth_normal + vec3<f32>(-bumps * near, 0.0));
+    }
     // The same sky and sun as units: the sky's light by how open the ground is to it, and the
     // sun's where no hill stands in its way.
     let land = land_at(input.world);
@@ -1333,7 +1361,10 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     // Grass, darker in the lows and drier on the heights, in soft patches with bare dirt here
     // and there, speckled with lighter and darker grass and small stones up close.
     let t = clamp((height + 36.0) / 72.0, 0.0, 1.0);
-    let patches = value_noise(input.world / 220.0) * 0.5 + value_noise(input.world / 61.0) * 0.3 + value_noise(input.world / 17.0) * 0.2;
+    let broad = value_noise(input.world / 220.0);
+    let middling = value_noise(input.world / 61.0);
+    let small = value_noise(input.world / 17.0);
+    let patches = broad * 0.5 + middling * 0.3 + small * 0.2;
     var base = mix(climate.grass_low.rgb, climate.grass_high.rgb, t) * (0.91 + 0.18 * patches);
     base = base * (1.0 + (patches - 0.5) * 0.26 * play_contrast);
     // Damp ground is lusher and darker, and dry sunny slopes paler and yellower.
@@ -1347,62 +1378,81 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     // A patchwork across the map, a few hundred units a patch, so that it does not read as one
     // carpet: open meadow, paler and yellower; darker clumpy scrub, more of it where it is damp;
     // and gravel on dry, gentle ground. All from the climate's own colors.
-    let ragged = value_noise(input.world / 23.0 + vec2<f32>(17.0, 29.0)) - 0.5;
-    let field = value_noise(input.world / 480.0 + vec2<f32>(31.7, 9.2)) * 0.7 + value_noise(input.world / 130.0 + vec2<f32>(3.1, 47.5)) * 0.3 + ragged * 0.08;
+    // Built mostly from the patches' own noise, which is already worked out: each layer of
+    // noise is a large share of the ground's cost on a big screen.
+    let ragged = small - 0.5;
+    let field = value_noise(input.world / 480.0 + vec2<f32>(31.7, 9.2)) * 0.7 + middling * 0.3 + ragged * 0.08;
     let meadow = (1.0 - smoothstep(0.26, 0.4, field)) * (1.0 - bare);
     base = mix(base, mix(climate.grass_high.rgb, climate.grass_dry.rgb, 0.4) * 1.04, meadow * 0.4);
     // Clumps a few units across, evened out far off where they would only shimmer.
-    let clumps = mix(0.5, value_noise(input.world / 7.0 + vec2<f32>(11.0, 5.0)), near);
+    var clumps = 0.5;
+    if (near > 0.0) {
+        clumps = mix(0.5, value_noise(input.world / 7.0 + vec2<f32>(11.0, 5.0)), near);
+    }
     let scrub = smoothstep(0.6, 0.74, field + damp * 0.12) * (1.0 - bare);
     let scrub_color = mix(climate.grass_lush.rgb, climate.grass_low.rgb, 0.4) * (0.72 + 0.26 * clumps);
     base = mix(base, scrub_color, scrub * mix(0.35, 0.6, smoothstep(0.4, 0.7, clumps)));
-    let stony = value_noise(input.world / 150.0 + vec2<f32>(71.0, 13.0)) + ragged * 0.18;
+    let stony = (1.0 - broad) * 0.75 + (1.0 - middling) * 0.25 + ragged * 0.18;
     let gravel = smoothstep(0.8, 0.9, stony) * (1.0 - damp) * (1.0 - smoothstep(0.08, 0.2, 1.0 - smooth_normal.z));
     base = mix(base, mix(climate.pebble.rgb, climate.dirt.rgb, 0.5) * (0.9 + 0.2 * clumps), gravel * smoothstep(0.3, 0.7, clumps) * 0.45);
     let ground_detail = mix(detail.r * 1.3, detail.g * 1.4, min(bare * 2.5, 1.0));
     base = base * (1.0 + ground_detail * 0.8);
-    let speckle = value_noise(input.world / 1.7);
-    base = base * (1.0 + (speckle - 0.5) * 0.24 * near);
+    if (near > 0.0) {
+        let speckle = value_noise(input.world / 1.7);
+        base = base * (1.0 + (speckle - 0.5) * 0.24 * near);
+        let stones = smoothstep(0.88, 0.95, value_noise(input.world / 1.5 + vec2<f32>(17.3, 5.1)));
+        base = mix(base, climate.pebble.rgb, stones * near * 0.55);
+    }
     // Wind running across the grass: long, soft bands of lighter and darker grass, drawn out
     // across the wind and moving with it, from close up to the middle distance.
-    if (high_quality()) {
+    let windswept = 1.0 - smoothstep(0.6, 2.5, footprint);
+    if (high_quality() && windswept > 0.0) {
         let along = dot(input.world, WIND);
         let across = dot(input.world, vec2<f32>(-WIND.y, WIND.x));
         let gust = value_noise(vec2<f32>(along / 28.0 - globals.water.x * 0.3, across / 90.0));
-        let windswept = 1.0 - smoothstep(0.6, 2.5, footprint);
         base = base * (1.0 + (gust - 0.5) * GRASS_WIND * windswept);
     }
-    let stones = smoothstep(0.88, 0.95, value_noise(input.world / 1.5 + vec2<f32>(17.3, 5.1)));
-    base = mix(base, climate.pebble.rgb, stones * near * 0.55);
     // Rock where it is steep, in layers of lighter and darker stone with dark cracks between,
     // patterned as seen from the side: along the face and up it, so that it does not smear
     // down a cliff as a pattern laid from above would.
     let steep = smoothstep(0.18, 0.42, 1.0 - smooth_normal.z);
-    // Each crack sits where one layer meets the next, so that no sliver of bright stone is
-    // left between them to read as a contour line. Layers and cracks fade to their mean once they are too fine on screen to draw cleanly,
-    // so that a far cliff is not combed with shimmering lines.
-    let band = fract(strata_coord);
-    let fine = 1.0 - smoothstep(0.12, 0.35, strata_width);
-    let layers = mix(0.98, mix(0.86, 1.1, smoothstep(0.2, 0.6, band)), fine);
-    let crack = (1.0 - smoothstep(0.0, max(0.04, strata_width * 1.5), min(band, 1.0 - band))) * fine;
-    let facing = smooth_normal.xy / max(length(smooth_normal.xy), 0.001);
-    let along_face = dot(input.world, vec2<f32>(-facing.y, facing.x));
-    let blocks = value_noise(vec2<f32>(along_face / 5.0, height / 2.5)) * 0.6 + value_noise(vec2<f32>(along_face / 1.6, height / 0.9)) * 0.4;
-    let joint = abs(fract(along_face / 9.0 + value_noise(vec2<f32>(height / 6.0, along_face / 40.0)) * 0.8) - 0.5);
-    let joints = smoothstep(0.43, 0.49, joint) * fine;
-    let rock_detail = (0.84 + 0.32 * blocks) * (1.0 - 0.22 * joints * steep);
     let rock_tint = mix(climate.rock.rgb, climate.rock_warm.rgb, smoothstep(0.35, 0.65, patches));
-    base = mix(base, rock_tint * layers * (1.0 - 0.16 * crack) * (0.9 + 0.2 * patches) * rock_detail, steep);
+    var crack = 0.0;
+    if (steep > 0.0) {
+        // Layers of uneven thickness, thin beds and thick ones, rather than evenly ruled lines:
+        // the waves added to the height never fall faster than the height rises, so the layers
+        // never fold back on themselves into a comb of fine lines.
+        // Each crack sits where one layer meets the next, so that no sliver of bright stone is
+        // left between them to read as a contour line. Layers and cracks fade to their mean
+        // once they are too fine on screen to draw cleanly, so that a far cliff is not combed
+        // with shimmering lines.
+        let strata_coord = height / 9.0 + (sin(height * 0.07) * 0.6 + sin(height * 0.19 + 1.7) * 0.4 + 1.0) * 0.8 + value_noise(input.world / 45.0) * 1.8;
+        let band = fract(strata_coord);
+        let fine = 1.0 - smoothstep(0.12, 0.35, strata_width);
+        let layers = mix(0.98, mix(0.86, 1.1, smoothstep(0.2, 0.6, band)), fine);
+        crack = (1.0 - smoothstep(0.0, max(0.04, strata_width * 1.5), min(band, 1.0 - band))) * fine;
+        let facing = smooth_normal.xy / max(length(smooth_normal.xy), 0.001);
+        let along_face = dot(input.world, vec2<f32>(-facing.y, facing.x));
+        let blocks = value_noise(vec2<f32>(along_face / 5.0, height / 2.5)) * 0.6 + value_noise(vec2<f32>(along_face / 1.6, height / 0.9)) * 0.4;
+        let joint = abs(fract(along_face / 9.0 + value_noise(vec2<f32>(height / 6.0, along_face / 40.0)) * 0.8) - 0.5);
+        let joints = smoothstep(0.43, 0.49, joint) * fine;
+        let rock_detail = (0.84 + 0.32 * blocks) * (1.0 - 0.22 * joints * steep);
+        base = mix(base, rock_tint * layers * (1.0 - 0.16 * crack) * (0.9 + 0.2 * patches) * rock_detail, steep);
+    }
     // Scree in the hollows at the foot of slopes: broken stone, paler, in a pebbly spread.
     let foot = smoothstep(0.04, 0.16, surface.w) * smoothstep(0.04, 0.14, 1.0 - smooth_normal.z) * (1.0 - steep);
-    let rubble = value_noise(input.world / 2.2 + vec2<f32>(5.0, 29.0));
-    base = mix(base, mix(climate.pebble.rgb, rock_tint, 0.4) * (0.8 + 0.4 * rubble), foot * smoothstep(0.3, 0.6, rubble + foot * 0.3) * 0.75);
+    if (foot > 0.0) {
+        let rubble = value_noise(input.world / 2.2 + vec2<f32>(5.0, 29.0));
+        base = mix(base, mix(climate.pebble.rgb, rock_tint, 0.4) * (0.8 + 0.4 * rubble), foot * smoothstep(0.3, 0.6, rubble + foot * 0.3) * 0.75);
+    }
     // Sand along the shore, a little above the water, rippled by the wind: a beach a few
     // strides wide along the water's edge (the shore field), its inland edge wandering.
     let sand_detail = 1.0 + detail.a * 0.45;
-    let beach = -shore_distance(input.world) + (value_noise(input.world / 23.0) - 0.5) * 10.0;
-    let sandy = (1.0 - smoothstep(7.0, 15.0, beach)) * (1.0 - smoothstep(4.0, 9.0, above_water));
-    base = mix(base, climate.sand.rgb * sand_detail, sandy * (1.0 - steep));
+    if (above_water < 9.0) {
+        let beach = -shore_distance(input.world) + (value_noise(input.world / 23.0) - 0.5) * 10.0;
+        let sandy = (1.0 - smoothstep(7.0, 15.0, beach)) * (1.0 - smoothstep(4.0, 9.0, above_water));
+        base = mix(base, climate.sand.rgb * sand_detail, sandy * (1.0 - steep));
+    }
 
     // Hollows and the feet of slopes are darker, crests a little lighter, so that the shape of
     // the land reads from far away.
@@ -1432,10 +1482,12 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     } else {
         // Sand the waves wash over is darker and glossier, up to where the last one reached.
         let inland = -shore_distance(input.world);
-        let wander = select(0.5, value_noise(input.world / 40.0), high_quality());
-        let reach = 3.0 + 2.5 * (0.5 + 0.5 * sin(time * 0.8 + wander * 6.0));
-        let wet = (1.0 - smoothstep(reach * 0.6, reach, inland)) * (1.0 - steep);
-        color = color * mix(1.0, 0.62, wet);
+        if (inland < 5.5) {
+            let wander = select(0.5, value_noise(input.world / 40.0), high_quality());
+            let reach = 3.0 + 2.5 * (0.5 + 0.5 * sin(time * 0.8 + wander * 6.0));
+            let wet = (1.0 - smoothstep(reach * 0.6, reach, inland)) * (1.0 - steep);
+            color = color * mix(1.0, 0.62, wet);
+        }
     }
     return vec4<f32>(tone(hazed(strategic_sight(color * sight, fog, input.fog_coordinates), input.relative)), 1.0);
 }
