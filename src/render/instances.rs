@@ -85,7 +85,7 @@ const APRON_HEIGHT: f32 = 2.4;
 /// had a hull color of its own, a yellow engineer beside a tan tank, which read as many factions.
 /// It is pale, and takes on none of the team's color, so that Blue's trim stands as far from it
 /// as Red's does: a stronger light blue with a little of the team's in it left Blue blue on blue.
-const FACTION_HULL: [f32; 3] = [0.80, 0.86, 0.91];
+pub(super) const FACTION_HULL: [f32; 3] = [0.80, 0.86, 0.91];
 /// How far glowing parts are lifted towards white.
 const GLOW_WHITEN: f32 = 0.25;
 /// How far a unit must have moved in a tick, in raw squared units, to count as heading somewhere.
@@ -163,14 +163,20 @@ fn instance(center: [f64; 3], size: [f32; 3], heading: [f32; 2], color: [f32; 3]
 
 /// A unit's marks (`UnitInstanceRaw::marks`, `fs_unit`): a hull number from 10 to 99, the same
 /// for the unit all its life and scattered so that neighbours differ, with the bit above its
-/// byte set for one that moves. Structures carry none.
+/// byte set for one that moves (structures carry no number); and in the third byte how much
+/// health it has left, in 255ths, for the scorching on a badly hurt unit.
 pub(super) fn marks(unit: &UnitView) -> u32 {
+    let health = (u32::from(unit.health_permille.min(1000)) * 255 + 500) / 1000;
+    let health = health << MARKS_HEALTH_SHIFT;
     if unit.is_structure {
-        return 0;
+        return health;
     }
     let scattered = unit.id.0.wrapping_mul(2_654_435_761) >> 16;
-    (10 + scattered % 90) | MARKS_MOBILE
+    (10 + scattered % 90) | MARKS_MOBILE | health
 }
+
+/// How far up a part's marks hold how much health its unit has left (`marks`).
+pub const MARKS_HEALTH_SHIFT: u32 = 16;
 
 /// The bit of a part's marks that says it is a vehicle's or ship's, which wears its number.
 pub const MARKS_MOBILE: u32 = 1 << 8;

@@ -242,6 +242,8 @@ const WEAR_SEA: u32 = 2u;
 const WEAR_SEAMS: u32 = 3u;
 // The bit of an instance's marks that says it is a vehicle's or ship's (instances::MARKS_MOBILE).
 const MARKS_MOBILE: u32 = 256u;
+// How far up an instance's marks hold how much health its unit has left, in 255ths.
+const MARKS_HEALTH_SHIFT: u32 = 16u;
 // Track links along a vehicle's length (ride::LINKS), how dark the gaps between them are, and
 // how far apart on screen, in links a pixel, the pattern has faded to its mean.
 const TREAD_LINKS: f32 = 14.0;
@@ -503,6 +505,12 @@ fn vs_unit(
         let row = select(-1, i32(floor(size.y * 0.47 / (plate * PLATE.y))), wear == WEAR_SEA);
         out.material = out.material | (u32(clamp(row + 16, 0, 31)) << 10u) | ((instance.marks & 0x7fu) << 15u);
     }
+    // How badly the unit is hurt, from 0 down to SCORCHED_BELOW of its health to 15 at none, for
+    // the scorching on its paint.
+    let health = f32((instance.marks >> MARKS_HEALTH_SHIFT) & 0xffu) / 255.0;
+    if (instance.marks != 0u && health < SCORCHED_BELOW) {
+        out.material = out.material | (u32(round((1.0 - health / SCORCHED_BELOW) * 15.0)) << 22u);
+    }
     out.openness = f32(material >> OPENNESS_SHIFT) / 255.0;
     // Each side's tracks crawl by how far that side has driven, packed into the model's third
     // column's last component: the left's in 255ths in the whole part, the right's in the fraction.
@@ -620,6 +628,11 @@ fn hull_number(point: vec2<f32>, number: u32, blur: f32) -> f32 {
     return 1.0 - smoothstep(DIGIT_STROKE, DIGIT_STROKE + blur, nearest);
 }
 
+// A unit scorches below this share of its health: blackened patches spreading over its paint
+// as it is hurt worse, nearly all of it near death, in linear light.
+const SCORCHED_BELOW: f32 = 0.6;
+const CHARRED: vec3<f32> = vec3<f32>(0.018, 0.016, 0.015);
+
 // Subtle wear on a painted part (meshes::Shape::wear): seams between armor plates with a bolt
 // at each corner, dust and mud up the lower hull of land units, a dark band and rust streaks
 // at ships' waterlines, and paint chipped from exposed faces close up. All of it is laid out
@@ -670,6 +683,14 @@ fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec3<f
             let chips = smoothstep(0.9, 0.95, value_noise(plane * 6.0 + vec2<f32>(along * 2.0, rise * 9.0)));
             color = mix(color, CHIP_METAL, chips * smoothstep(0.9, 1.0, input.openness) * 0.45);
         }
+    }
+    let hurt = f32((input.material >> 22u) & 15u) / 15.0;
+    if (hurt > 0.0) {
+        // Patches of soot that grow and join as the unit is hurt worse, darkest at their hearts.
+        let soot = value_noise(plane * 0.8 + vec2<f32>(rise * 1.6, along * 0.3));
+        let reach = hurt * 0.75;
+        let scorched = 1.0 - smoothstep(reach - 0.12, reach + 0.04, soot);
+        color = mix(color * (1.0 - 0.25 * hurt), CHARRED, scorched * 0.85);
     }
     if (wear == WEAR_GROUND && side > 0.0 && rise < GRIME_HEIGHT * 1.2) {
         // Thickest at the foot and thinning upwards in uneven streaks, splashed higher here and there.

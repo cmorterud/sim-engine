@@ -40,6 +40,13 @@ const FIRE_COOL: [f32; 3] = [0.85, 0.28, 0.05];
 const FIRE_BURNING: [f32; 3] = [1.0, 0.55, 0.16];
 const SMOKE_DARK: [f32; 3] = [0.24, 0.23, 0.22];
 const SMOKE_PALE: [f32; 3] = [0.45, 0.44, 0.42];
+/// The thick black smoke of something burning.
+const SMOKE_BLACK: [f32; 3] = [0.1, 0.095, 0.09];
+/// Units smoke below this share of their health and burn below this one.
+const SMOKES_BELOW: f64 = 0.6;
+const BURNS_BELOW: f64 = 0.3;
+/// How often a damaged unit sends up a puff, in seconds: just hurt, and near death.
+const DAMAGE_SMOKE_EVERY: [f64; 2] = [0.9, 0.16];
 const TRAIL_FRESH: [f32; 3] = [0.92, 0.90, 0.86];
 const TRAIL_OLD: [f32; 3] = [0.62, 0.62, 0.60];
 /// Wingtip vapour and contrails: condensed water, whiter than smoke.
@@ -257,11 +264,70 @@ pub struct Effects {
     shots: Vec<(SimId, ShotStyle)>,
     /// When each wreck sinking in the water last sent up foam, smoke, or bubbles, by wreck.
     sinking_puffs: Vec<(SimId, f64)>,
+    /// When each badly damaged unit last sent up smoke, or flames, by unit.
+    damage_puffs: Vec<(SimId, f64)>,
     /// Muzzle flashes, each for a moment as a gun fires.
     flashes: VecDeque<Flash>,
     /// Gunsmoke, and the smoke a missile throws out as it leaves its launcher, blown out the way
     /// the shot went and slowing as it spreads.
     drifts: VecDeque<Drift>,
+    /// Pieces thrown out of units as they blow up, tumbling, bouncing and coming to rest.
+    debris: VecDeque<Debris>,
+}
+
+/// A piece thrown out of a unit as it blows up: flung from `at` at `velocity`, tumbling about
+/// `axis`, bouncing on the ground at `floor` and then lying there until it fades.
+#[derive(Clone, Copy, Debug)]
+struct Debris {
+    at: [f64; 3],
+    velocity: [f64; 3],
+    floor: f64,
+    axis: [f32; 3],
+    spin: f32,
+    size: [f32; 3],
+    color: [f32; 3],
+    born: f64,
+    life: f64,
+}
+
+/// How fast debris falls, in world units a second each second, how much of its speed it keeps
+/// as it bounces, and how long before the end it shrinks away.
+const DEBRIS_FALL: f64 = 14.0;
+const DEBRIS_BOUNCE: f64 = 0.35;
+const DEBRIS_FADE: f64 = 0.5;
+const MAX_DEBRIS: usize = 800;
+/// A burnt piece's color.
+const CHARRED_PIECE: [f32; 3] = [0.09, 0.085, 0.08];
+
+impl Debris {
+    /// Where it is `age` seconds after it was thrown, and how far it has turned, in radians:
+    /// in flight, then a bounce a third as high, then lying still.
+    fn at_age(&self, age: f64) -> ([f64; 3], f32) {
+        let mut at = self.at;
+        let mut velocity = self.velocity;
+        let mut left = age;
+        let mut turned = 0.0;
+        for bounce in 0..2 {
+            // When it next comes down to the floor, from the quadratic of its height.
+            let height = at[2] - self.floor;
+            let landing = (velocity[2] + (velocity[2] * velocity[2] + 2.0 * DEBRIS_FALL * height.max(0.0)).sqrt()) / DEBRIS_FALL;
+            let flight = left.min(landing);
+            for axis in 0..2 {
+                at[axis] += velocity[axis] * flight;
+            }
+            at[2] += velocity[2] * flight - 0.5 * DEBRIS_FALL * flight * flight;
+            turned += f64::from(self.spin) * flight * if bounce == 0 { 1.0 } else { 0.5 };
+            if left <= landing {
+                return (at, turned as f32);
+            }
+            left -= landing;
+            at[2] = self.floor;
+            let impact = velocity[2] - DEBRIS_FALL * landing;
+            velocity = [velocity[0] * 0.5, velocity[1] * 0.5, -impact * DEBRIS_BOUNCE];
+        }
+        at[2] = self.floor;
+        (at, turned as f32)
+    }
 }
 
 /// A gun's muzzle flash: a star of flame out from its muzzle the way the shot left.
@@ -972,6 +1038,8 @@ impl Effects {
             let size = (radius * 2.6) as f32;
             let at = raw_point(unit.x, unit.y, unit.z);
             self.explode(at, size, time, u64::from(unit.id.0) << 1);
+            let floor = ground(at[0], at[1]).max(water.unwrap_or(f64::MIN));
+            self.scatter_debris(&unit, at, radius, floor, time);
             // Units that die on the ground scorch it.
             if let Some(spot) = marks(at, radius * 2.0 + SCAR_REACH) {
                 self.scar(spot, (radius * 1.6) as f32, false, time, u64::from(unit.id.0) << 1);
@@ -1063,6 +1131,90 @@ impl Effects {
             next_clocks.push((wreck.id, sent));
         });
         self.sinking_puffs = next_clocks;
+    }
+
+    /// Pieces of a unit `radius` across that has blown up at `at`: a few for a small one, more
+    /// for a large, most burnt black, some bare hull and a few still in its team's color, flung up and out.
+    fn scatter_debris(&mut self, unit: &UnitView, at: [f64; 3], radius: f64, floor: f64, time: f64) {
+        let pieces = (radius * 1.2).clamp(4.0, 12.0) as u64;
+        let team = match unit.team {
+            crate::sim::components::Team::Blue => super::instances::BLUE,
+            crate::sim::components::Team::Red => super::instances::RED,
+        };
+        for index in 0..pieces {
+            let seed = (u64::from(unit.id.0) << 16) ^ (index * 31 + 7);
+            let angle = noise(seed ^ 0x41) * std::f64::consts::TAU;
+            let out = radius * (1.2 + 2.2 * noise(seed ^ 0x42));
+            let up = radius * (1.5 + 2.5 * noise(seed ^ 0x43)) + 4.0;
+            let side = (radius * (0.14 + 0.18 * noise(seed ^ 0x44))) as f32;
+            let tumble = [noise(seed ^ 0x45) as f32 - 0.5, noise(seed ^ 0x46) as f32 - 0.5, 0.3];
+            let length = tumble.iter().map(|value| value * value).sum::<f32>().sqrt();
+            let color = match index % 4 {
+                0 => team.map(|channel| channel * 0.7),
+                1 => super::instances::FACTION_HULL.map(|channel| channel * 0.55),
+                _ => CHARRED_PIECE,
+            };
+            if self.debris.len() >= MAX_DEBRIS {
+                self.debris.pop_front();
+            }
+            self.debris.push_back(Debris {
+                at: [at[0], at[1], at[2].max(floor) + radius * 0.3],
+                velocity: [angle.cos() * out, angle.sin() * out, up],
+                floor,
+                axis: tumble.map(|value| value / length),
+                spin: (6.0 + 8.0 * noise(seed ^ 0x47)) as f32,
+                size: [side, side * 0.8, side * 0.45],
+                color,
+                born: time,
+                life: 2.5 + 1.5 * noise(seed ^ 0x48),
+            });
+        }
+    }
+
+    /// Smoke from units that have lost more than `SMOKES_BELOW` of their health, more and darker
+    /// the worse they are hurt, and flames licking up from those below `BURNS_BELOW`, so that
+    /// a battle shows who is losing it. Each unit sends up a puff now and then rather than every
+    /// frame, so that a field of wrecks-to-be stays within the puffs' budget. Not from what is
+    /// remembered out of sight, nor from a structure still going up.
+    fn damage_smoke(&mut self, previous: &SimSnapshot, current: &SimSnapshot, alpha: f64, time: f64) {
+        let mut clocks = std::mem::take(&mut self.damage_puffs);
+        let mut next_clocks = Vec::with_capacity(clocks.len());
+        clocks.sort_unstable_by_key(|clock| clock.0);
+        merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
+            let health = f64::from(unit.health_permille) / 1000.0;
+            if health >= SMOKES_BELOW || unit.remembered || unit.built_permille < 1000 {
+                return;
+            }
+            let now = [unit.x, unit.y, unit.z];
+            let then = before.map_or(now, |before| [before.x, before.y, before.z]);
+            let at: [f64; 3] = std::array::from_fn(|axis| (f64::from(then[axis]) + (f64::from(now[axis]) - f64::from(then[axis])) * alpha) * RAW_TO_WORLD);
+            let radius = f64::from(unit.radius) * RAW_TO_WORLD;
+            // From a wisp now and then just hurt to a steady plume near death.
+            let hurt = 1.0 - health / SMOKES_BELOW;
+            let every = DAMAGE_SMOKE_EVERY[0] + (DAMAGE_SMOKE_EVERY[1] - DAMAGE_SMOKE_EVERY[0]) * hurt;
+            let last = clocks.binary_search_by_key(&unit.id, |clock| clock.0).ok().map(|index| clocks[index].1);
+            // New, or out of sight for a while: start from a scattered moment, so that units hurt
+            // together do not all puff at once.
+            let mut next = last.filter(|last| time - last < 2.0 && *last <= time).map_or(time + every * noise(u64::from(unit.id.0) ^ 0x5d), |last| last + every);
+            let mut sent = last.unwrap_or(time);
+            while next <= time {
+                let seed = (u64::from(unit.id.0) << 24) ^ (next / every) as u64;
+                let angle = noise(seed ^ 0x31) * std::f64::consts::TAU;
+                let reach = radius * 0.4 * noise(seed ^ 0x32);
+                let spot = [at[0] + angle.cos() * reach, at[1] + angle.sin() * reach, at[2] + radius * 0.45];
+                let size = (radius * (0.35 + 0.35 * hurt) * (0.8 + 0.4 * noise(seed ^ 0x33))) as f32;
+                let (color, fade_to) = if health < BURNS_BELOW { (SMOKE_BLACK, SMOKE_DARK) } else { (SMOKE_DARK, SMOKE_PALE) };
+                self.add(Puff { shape: Shape::Smoke, at: spot, rise: radius * 0.9 + 2.0, born: next, life: 1.6 + 1.4 * hurt, size, growth: 1.6, height_share: 1.0, color, fade_to, dense: false });
+                if health < BURNS_BELOW {
+                    let flame = [spot[0], spot[1], spot[2] - radius * 0.15];
+                    self.add(Puff { shape: Shape::Fireball, at: flame, rise: radius * 0.6, born: next, life: 0.35, size: size * 0.55, growth: 0.4, height_share: 1.3, color: FIRE_HOT, fade_to: FIRE_COOL, dense: false });
+                }
+                sent = next;
+                next += every;
+            }
+            next_clocks.push((unit.id, sent));
+        });
+        self.damage_puffs = next_clocks;
     }
 
     /// Lays smoke behind missiles and foam behind ships, as far as each has moved since the last
@@ -1254,6 +1406,7 @@ impl Effects {
         }
         self.trail_ends = next_ends;
         self.wreck_trails(previous, current, alpha, water, time);
+        self.damage_smoke(previous, current, alpha, time);
         self.lay_tracks(previous, current, alpha, looks, water, time);
         if let Some(water) = water {
             self.lay_wakes(previous, current, alpha, looks, water, time);
@@ -1394,6 +1547,21 @@ impl Effects {
             .retain(|flash| time - flash.born < flash.life && flash.born - time < 10.0);
         self.drifts
             .retain(|drift| time - drift.born < drift.life && drift.born - time < 10.0);
+        self.debris
+            .retain(|piece| time - piece.born < piece.life && piece.born - time < 10.0);
+        for piece in &self.debris {
+            let age = time - piece.born;
+            if age < 0.0 {
+                continue;
+            }
+            let (at, turned) = piece.at_age(age);
+            let shrink = (((piece.life - age) / DEBRIS_FADE).min(1.0)) as f32;
+            let size = piece.size.map(|side| side * shrink);
+            let center = [at[0], at[1], at[2] + f64::from(size[2]) * 0.5];
+            let mut part = painted(center, size, [0.0, 1.0], piece.color, piece.color, piece.color, 0.0, eye);
+            super::instances::Tilt::about(center, piece.axis, turned).apply(&mut part, eye);
+            out.push(Shape::Cube, part);
+        }
         for flash in &self.flashes {
             let age = (time - flash.born) / flash.life;
             if !(0.0..1.0).contains(&age) {
@@ -1543,6 +1711,46 @@ mod tests {
         let mut out = InstanceBatches::default();
         effects.build(time, [0.0; 3], &mut out);
         out.shape(shape).len()
+    }
+
+    /// Puffs a unit at `health_permille` sends up over a few seconds, as smoke and as flame.
+    fn damage_puffs(health_permille: u16) -> (usize, usize) {
+        let mut effects = Effects::new();
+        let mut state = snapshot(1);
+        state.units.push(UnitView { health_permille, ..unit(9) });
+        let (mut smoke, mut fire) = (0, 0);
+        for step in 0..40 {
+            let time = f64::from(step) * 0.1;
+            effects.damage_smoke(&state, &state, 1.0, time);
+            smoke = smoke.max(count(&mut effects, time, Shape::Smoke));
+            fire = fire.max(count(&mut effects, time, Shape::Fireball));
+        }
+        (smoke, fire)
+    }
+
+    #[test]
+    fn debris_flies_bounces_and_comes_to_rest_on_the_ground() {
+        let piece = Debris { at: [0.0, 0.0, 12.0], velocity: [3.0, 0.0, 8.0], floor: 10.0, axis: [0.0, 0.0, 1.0], spin: 6.0, size: [1.0; 3], color: [0.0; 3], born: 0.0, life: 3.0 };
+        let mut highest = 0.0_f64;
+        for step in 0..300 {
+            let (at, _) = piece.at_age(f64::from(step) * 0.01);
+            assert!(at[2] >= piece.floor - 1e-9, "never under the ground: {at:?}");
+            highest = highest.max(at[2]);
+        }
+        assert!(highest > 13.0, "it was flung up first: {highest}");
+        let (rest, _) = piece.at_age(2.9);
+        let (later, _) = piece.at_age(3.0);
+        assert!((rest[2] - piece.floor).abs() < 1e-9 && rest == later, "and lies still at the end");
+    }
+
+    #[test]
+    fn hurt_units_smoke_and_the_worst_hurt_burn() {
+        assert_eq!(damage_puffs(1000), (0, 0), "a sound unit sends up nothing");
+        assert_eq!(damage_puffs(700), (0, 0), "nor one only scratched");
+        let (wisps, flames) = damage_puffs(500);
+        assert!(wisps > 0 && flames == 0, "hurt: smoke but no fire ({wisps}, {flames})");
+        let (plume, burning) = damage_puffs(100);
+        assert!(plume > wisps && burning > 0, "near death: more smoke, and flames ({plume}, {burning})");
     }
 
     #[test]
