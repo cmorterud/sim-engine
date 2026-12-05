@@ -1169,6 +1169,9 @@ const GROUND_SUN: f32 = 0.95;
 const GRASS_WIND: f32 = 0.16;
 // World units one copy of the close-up patterns spans.
 const DETAIL_SIZE: f32 = 7.0;
+// Below where the most light that gets down to the seabed and back up, in any color, is this,
+// the seabed is drawn plain (shade_terrain).
+const DEEP_SEABED: f32 = 0.05;
 
 // Where a point on the map is in a texture `side` texels a side whose first and last texels lie
 // on the map's edges.
@@ -1274,6 +1277,21 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     // ground, none by the time it covers a unit and a half.
     let near = 1.0 - smoothstep(0.25, 1.5, footprint);
     let above_water = height - globals.terrain_scale.w;
+    // The close-up patterns, faded by their own smaller copies with distance. Low quality
+    // goes without.
+    var detail = vec4<f32>(0.0);
+    if (high_quality()) {
+        detail = textureSample(detail_texture, wave_sampler, input.world / DETAIL_SIZE) - vec4<f32>(0.5);
+    }
+    // Seabed so deep that the water drawn over it lets none of it show: under a twentieth of the
+    // light gets down and back up in any color, and the water covers all but a few hundredths
+    // of that. Its grass, rock and sand are not worked out for nothing: a plain floor in the
+    // same hue stands in, which on a sea view saves most of the ground's cost.
+    let deep = water_transmittance(-above_water);
+    if (max(deep.r, max(deep.g, deep.b)) < DEEP_SEABED) {
+        let sea_floor = climate.dirt_damp.rgb * climate.sky.rgb * GROUND_AMBIENT * deep / max(dot(deep, vec3<f32>(1.0 / 3.0)), 0.05);
+        return vec4<f32>(tone(hazed(strategic_sight(sea_floor * sight, fog, input.fog_coordinates), input.relative)), 1.0);
+    }
     // Favor broad relief and color patches as the close detail fades. Ease out again
     // in the strategic view, and keep the treatment inland so the surf stays distinct.
     let play_contrast = smoothstep(0.25, 0.65, footprint)
@@ -1287,12 +1305,6 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     let land = land_at(input.world);
     let ambient = mix(climate.ground_bounce.rgb, climate.sky.rgb, normal.z * 0.5 + 0.5) * mix(0.35, 1.0, land.g) * GROUND_AMBIENT;
     let light = ambient + climate.sun.rgb * max(dot(normal, LIGHT), 0.0) * land.r * cloud_light(input.world) * GROUND_SUN;
-    // The close-up patterns, faded by their own smaller copies with distance. Low quality
-    // goes without.
-    var detail = vec4<f32>(0.0);
-    if (high_quality()) {
-        detail = textureSample(detail_texture, wave_sampler, input.world / DETAIL_SIZE) - vec4<f32>(0.5);
-    }
 
     // Grass, darker in the lows and drier on the heights, in soft patches with bare dirt here
     // and there, speckled with lighter and darker grass and small stones up close.
@@ -1461,6 +1473,9 @@ struct WaterOutput {
 };
 
 const FOAM_COLOR: vec3<f32> = vec3<f32>(0.85, 0.90, 0.92);
+// How far out from the water's edge foam is worked out at all: its bands fade by e every 12
+// units, so are a hundredth of their strength by here.
+const FOAM_REACH: f32 = 56.0;
 // Where the water's glints come from: the bright sky ahead of the camera, which looks north,
 // low over the horizon, rather than the sun, which is behind it, so that they show in the
 // usual view.
@@ -1486,26 +1501,27 @@ fn vs_water(@builtin(vertex_index) index: u32) -> WaterOutput {
 
 // The slope of the long swells, east and north: four trains of waves, each as fast as deep
 // water carries waves of its length, fading out once they are too small on screen to see.
+// Written out train by train rather than looped over an array: a loop of no fixed length over
+// a local array keeps the array in memory on some graphics cards (Apple's among them), which
+// for every pixel of sea cost far more than the waves themselves.
 fn swell_slope(at: vec2<f32>, time: f32, footprint: f32) -> vec2<f32> {
-    // Direction (east, north), then length in world units and steepness.
-    var trains = array<vec4<f32>, 4>(
-        vec4<f32>(0.83, 0.55, 95.0, 0.07),
-        vec4<f32>(0.37, 0.93, 61.0, 0.06),
-        vec4<f32>(0.98, -0.20, 38.0, 0.05),
-        vec4<f32>(-0.45, 0.89, 24.0, 0.04),
-    );
-    var slope = vec2<f32>(0.0);
+    // Direction (east, north), length in world units, and steepness.
+    var slope = swell_train(at, time, footprint, vec2<f32>(0.83, 0.55), 95.0, 0.07)
+        + swell_train(at, time, footprint, vec2<f32>(0.37, 0.93), 61.0, 0.06);
     // On low quality, the two longest only.
-    let count = select(2, 4, high_quality());
-    for (var index = 0; index < count; index = index + 1) {
-        let train = trains[index];
-        let wavenumber = 6.2831853 / train.z;
-        let speed = sqrt(9.8 * wavenumber);
-        let phase = dot(train.xy, at) * wavenumber - speed * time;
-        let shown = 1.0 - smoothstep(train.z / 12.0, train.z / 4.0, footprint);
-        slope = slope + train.xy * train.w * cos(phase) * shown;
+    if (high_quality()) {
+        slope = slope + swell_train(at, time, footprint, vec2<f32>(0.98, -0.20), 38.0, 0.05)
+            + swell_train(at, time, footprint, vec2<f32>(-0.45, 0.89), 24.0, 0.04);
     }
     return slope;
+}
+
+fn swell_train(at: vec2<f32>, time: f32, footprint: f32, direction: vec2<f32>, length: f32, steepness: f32) -> vec2<f32> {
+    let wavenumber = 6.2831853 / length;
+    let speed = sqrt(9.8 * wavenumber);
+    let phase = dot(direction, at) * wavenumber - speed * time;
+    let shown = 1.0 - smoothstep(length / 12.0, length / 4.0, footprint);
+    return direction * steepness * cos(phase) * shown;
 }
 
 // The small waves' slope, from two copies of their texture drifting across each other.
@@ -1533,12 +1549,6 @@ fn fs_water(input: WaterOutput) -> @location(0) vec4<f32> {
     let chop = chop_slope(at, time);
     let fog = textureSample(fog_texture, fog_sampler, input.fog_coordinates).r;
     let from_shore = shore_distance(at);
-    // Low quality breaks the foam up with one layer of noise instead of two.
-    let breakup = value_noise(at / 7.0 + vec2<f32>(time * 0.12, -time * 0.07));
-    var drift = breakup;
-    if (high_quality()) {
-        drift = value_noise(at / 23.0 + vec2<f32>(-time * 0.05, time * 0.04)) * 0.6 + breakup * 0.4;
-    }
 
     let normal = normalize(vec3<f32>(-(swell_slope(at, time, footprint) + chop), 1.0));
     let to_eye = normalize(-input.relative);
@@ -1565,15 +1575,25 @@ fn fs_water(input: WaterOutput) -> @location(0) vec4<f32> {
 
     // Foam: a thin line lapping at the edge, and bands that roll in towards the beach and fade
     // further out, both broken up. Fine foam fades out when it is too small on screen to keep.
-    let edge_width = max(2.5, footprint * 1.5);
-    let lapping = 1.0 - smoothstep(0.0, edge_width * (0.8 + 0.6 * breakup), from_shore);
-    // Each band has a sharp front towards the beach and trails off behind it, and wanders a
-    // little along the coast.
-    let wave = fract(from_shore / 16.0 + time * 0.22 + breakup * 0.5);
-    let rolling = smoothstep(0.55, 0.9, wave) * (1.0 - smoothstep(0.9, 0.97, wave));
-    let patchy = smoothstep(0.25, 0.75, drift);
-    let bands = rolling * patchy * exp(-from_shore / 12.0) * (1.0 - smoothstep(3.0, 8.0, footprint));
-    let foam = clamp(max(lapping * 0.85, bands * 0.6), 0.0, 1.0) * step(0.0, from_shore);
+    // Out at sea, past where any band reaches, none of it is worked out.
+    var foam = 0.0;
+    if (from_shore < FOAM_REACH) {
+        // Low quality breaks the foam up with one layer of noise instead of two.
+        let breakup = value_noise(at / 7.0 + vec2<f32>(time * 0.12, -time * 0.07));
+        var drift = breakup;
+        if (high_quality()) {
+            drift = value_noise(at / 23.0 + vec2<f32>(-time * 0.05, time * 0.04)) * 0.6 + breakup * 0.4;
+        }
+        let edge_width = max(2.5, footprint * 1.5);
+        let lapping = 1.0 - smoothstep(0.0, edge_width * (0.8 + 0.6 * breakup), from_shore);
+        // Each band has a sharp front towards the beach and trails off behind it, and wanders a
+        // little along the coast.
+        let wave = fract(from_shore / 16.0 + time * 0.22 + breakup * 0.5);
+        let rolling = smoothstep(0.55, 0.9, wave) * (1.0 - smoothstep(0.9, 0.97, wave));
+        let patchy = smoothstep(0.25, 0.75, drift);
+        let bands = rolling * patchy * exp(-from_shore / 12.0) * (1.0 - smoothstep(3.0, 8.0, footprint));
+        foam = clamp(max(lapping * 0.85, bands * 0.6), 0.0, 1.0) * step(0.0, from_shore);
+    }
 
     // Colors premultiplied by how much they cover.
     // Under a cloud's shadow the water is duller: less light scattered up from within, and fewer

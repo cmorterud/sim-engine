@@ -519,6 +519,21 @@ mod tests {
         assert!((east - slope).abs() < 1e-4, "{east} against {slope}");
     }
 
+    /// The shader writes its trains out one by one; they must be these, in this order.
+    #[test]
+    fn the_shader_draws_these_trains() {
+        let shader = include_str!("shaders.wgsl");
+        let trains: Vec<[f64; 4]> = shader
+            .split("swell_train(at, time, footprint, vec2<f32>(")
+            .skip(1)
+            .map(|call| {
+                let numbers: Vec<f64> = call.split(')').take(2).collect::<Vec<_>>().join(",").split(',').filter_map(|part| part.trim().parse().ok()).collect();
+                [numbers[0], numbers[1], numbers[2], numbers[3]]
+            })
+            .collect();
+        assert_eq!(trains, SWELL_TRAINS.to_vec());
+    }
+
     #[test]
     fn a_small_ship_rolls_more_than_a_long_one() {
         let most_roll = |length: f32| {
