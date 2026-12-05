@@ -14,7 +14,7 @@ use sim_engine::audio::{self, AttackAlarm, SoundEngine, SoundSettings};
 use sim_engine::input::feedback::{MarkerKind, OrderFeedback};
 use sim_engine::input::hotkeys;
 use sim_engine::input::orders::{
-    assist_orders, attack_ground_orders, capture_orders, launch_orders, deposit_position, formation_commands, free_deposits, site_position, line_cells, mobile_units, move_orders, discharge_orders, pending_builds, queued_commands, PendingBuild, placement_cell, placement_is_valid, placement_target, right_click_orders, PlacementMap, RightClick,
+    assist_orders, attack_ground_orders, capture_orders, launch_orders, deposit_position, formation_commands, free_deposits, site_position, line_cells, mobile_units, move_orders, discharge_orders, pending_builds, queued_commands, spread_aircraft, PendingBuild, placement_cell, placement_is_valid, placement_target, right_click_orders, PlacementMap, RightClick,
 };
 use sim_engine::input::selection::{group_center, ControlGroups, Selection};
 use sim_engine::math::fp::{Fp, Vec2Fp};
@@ -1192,6 +1192,7 @@ fn issue_planned_orders(
     });
     let orders = if queued { queued_commands(orders) } else { orders };
     let orders = if formation { formation_commands(orders) } else { orders };
+    let orders = if attack_move && !formation { spread_aircraft(orders, &session.current.units, &map.blueprints) } else { orders };
     let reason = if selection.selected().is_empty() { "No units selected" } else { reason };
     feedback.show_orders(&orders, ground_point(ground, &map.heights), &map.blueprints, reason);
     let ordered = !orders.is_empty();
@@ -1223,6 +1224,7 @@ fn issue_minimap_order(session: &Session, selection: &Selection, camera: &Camera
     let orders = if attack_move { right_click_orders(&click) } else { move_orders(&click) };
     let orders = if queued { queued_commands(orders) } else { orders };
     let orders = if formation { formation_commands(orders) } else { orders };
+    let orders = if attack_move && !formation { spread_aircraft(orders, &session.current.units, &map.blueprints) } else { orders };
     let reason = if selection.selected().is_empty() { "No units selected" } else { "The selected units cannot move" };
     feedback.show_orders(&orders, ground_point(ground, &map.heights), &map.blueprints, reason);
     for order in orders {
