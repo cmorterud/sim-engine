@@ -3,7 +3,7 @@
 
 use std::hash::Hasher;
 
-use super::components::SimId;
+use super::components::{MoveClass, SimId};
 use crate::math::fp::{wide_mul, Fp, Vec2Fp, FP_FRAC_BITS};
 
 /// The grid for a group order.
@@ -30,10 +30,20 @@ fn column_count(units: usize) -> usize {
 /// already stand, so that paths cross as little as possible. Ties go to the lowest id, and the
 /// result does not depend on the order the units were given in.
 pub fn plan_formation(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp) -> Formation {
+    plan_formation_facing(units, goal, spacing, None)
+}
+
+/// `plan_formation`, but with the grid facing `facing`, a unit vector, where the player chose
+/// one by dragging (`SimCommand::Faced`), rather than the way the group travels.
+pub fn plan_formation_facing(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp, facing: Option<Vec2Fp>) -> Formation {
     // Taken about the goal, so that mirror-image groups have mirror-image centers.
     let center = crate::math::fp::mean_about(units.iter().map(|&(_, position)| position), goal);
     let travel = (goal - center).normalized();
-    let forward = if travel == Vec2Fp::ZERO { Vec2Fp::new(Fp::ZERO, Fp::ONE) } else { travel };
+    let forward = match facing.filter(|facing| *facing != Vec2Fp::ZERO) {
+        Some(facing) => facing,
+        None if travel == Vec2Fp::ZERO => Vec2Fp::new(Fp::ZERO, Fp::ONE),
+        None => travel,
+    };
     let (fx, fy) = (i64::from(forward.x.to_bits()), i64::from(forward.y.to_bits()));
     // To the right of the direction of travel.
     let (rx, ry) = (fy, -fx);
@@ -70,6 +80,80 @@ pub fn plan_formation(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp) -> F
     }
     let reach = (columns as i64 + rows as i64) * spacing_raw / 2 + 4 * spacing_raw;
     Formation { slots, approach_radius: Fp::from_bits(reach as i32), center, forward }
+}
+
+/// The gap between formation spots, in halves of the largest unit's radius.
+pub const FORMATION_SPACING_RADII: i32 = 5;
+/// The gap between the spots aircraft land on together, in the largest one's radius: a radius
+/// clear between two of them, as models are about two radii long.
+pub const AIR_FORMATION_SPACING_RADII: i32 = 3;
+
+/// A unit given a move, as `arrival_spots` needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mover {
+    pub id: SimId,
+    pub position: Vec2Fp,
+    pub radius: Fp,
+    pub move_class: MoveClass,
+    pub is_structure: bool,
+}
+
+/// Where each unit of a group move or attack-move to `goal` will stand once there, worked out as
+/// the simulation's own group-move planning does (`SimWorld::plan_orders`), so that a preview of
+/// it shows where the units really end up: the group split by the way each kind goes and by
+/// width, each part in a grid of its own centered on the goal, ground units and aircraft apart.
+/// Facing the way each part travels, or `facing`, a unit vector, where the player chose one;
+/// then all the ground units stand in one grid, rather than a grid for each part.
+/// A unit with no spot of its own, alone or on an attack-move in the air, makes for the goal.
+/// `has_water` is the map's. Before spots on ground a unit cannot stand on are moved to the
+/// nearest it can, which this leaves to the caller, as it knows nothing of the terrain.
+pub fn arrival_spots(movers: &[Mover], goal: Vec2Fp, attack: bool, facing: Option<Vec2Fp>, has_water: bool) -> Vec<(SimId, Vec2Fp)> {
+    let family = |mover: &Mover| match mover.move_class {
+        MoveClass::Naval | MoveClass::Submarine => MoveClass::Naval,
+        MoveClass::Hover | MoveClass::Seabed if has_water => MoveClass::Hover,
+        MoveClass::Hover | MoveClass::Seabed | MoveClass::Land | MoveClass::Air => MoveClass::Land,
+    };
+    let clearance = |mover: &Mover| if mover.move_class == MoveClass::Air || mover.is_structure { 0 } else { super::flowfield::clearance_for_radius(mover.radius) };
+    let mut spots = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let unique: Vec<Mover> = movers.iter().copied().filter(|mover| seen.insert(mover.id)).collect();
+    // Given a facing, all the ground units stand in one grid, whatever routes they take.
+    let walking = |mover: &&Mover| mover.move_class != MoveClass::Air && !mover.is_structure;
+    let shared: Option<Vec<(SimId, Vec2Fp)>> = facing.and_then(|facing| {
+        let walkers: Vec<(SimId, Vec2Fp)> = unique.iter().filter(walking).map(|mover| (mover.id, mover.position)).collect();
+        let largest = unique.iter().filter(walking).map(|mover| mover.radius.to_bits()).max()?;
+        (walkers.len() >= 2).then(|| {
+            let formation = plan_formation_facing(&walkers, goal, Fp::from_bits(largest * FORMATION_SPACING_RADII / 2), Some(facing));
+            walkers.iter().map(|walker| walker.0).zip(formation.slots).collect()
+        })
+    });
+    for wanted in [MoveClass::Land, MoveClass::Hover, MoveClass::Naval] {
+        let group: Vec<Mover> = unique.iter().copied().filter(|mover| family(mover) == wanted).collect();
+        let widths: std::collections::BTreeSet<u8> = group.iter().map(clearance).collect();
+        for width in widths {
+            let part: Vec<Mover> = group.iter().copied().filter(|mover| clearance(mover) == width).collect();
+            let largest = part.iter().map(|mover| mover.radius.to_bits()).max().unwrap_or(0);
+            let walkers: Vec<(SimId, Vec2Fp)> = part.iter().filter(|mover| mover.move_class != MoveClass::Air && !mover.is_structure).map(|mover| (mover.id, mover.position)).collect();
+            let fliers: Vec<&Mover> = part.iter().filter(|mover| mover.move_class == MoveClass::Air).collect();
+            if let Some(shared) = &shared {
+                spots.extend(walkers.iter().map(|walker| (walker.0, shared.iter().find(|spot| spot.0 == walker.0).map_or(goal, |spot| spot.1))));
+            } else if walkers.len() >= 2 {
+                let formation = plan_formation_facing(&walkers, goal, Fp::from_bits(largest * FORMATION_SPACING_RADII / 2), facing);
+                spots.extend(walkers.iter().map(|walker| walker.0).zip(formation.slots));
+            } else {
+                spots.extend(walkers.iter().map(|walker| (walker.0, goal)));
+            }
+            if !attack && fliers.len() >= 2 {
+                let largest_flier = fliers.iter().map(|mover| mover.radius.to_bits()).max().unwrap_or(0);
+                let positions: Vec<(SimId, Vec2Fp)> = fliers.iter().map(|mover| (mover.id, mover.position)).collect();
+                let formation = plan_formation_facing(&positions, goal, Fp::from_bits(largest_flier.saturating_mul(AIR_FORMATION_SPACING_RADII)), facing);
+                spots.extend(positions.iter().map(|flier| flier.0).zip(formation.slots));
+            } else {
+                spots.extend(fliers.iter().map(|mover| (mover.id, goal)));
+            }
+        }
+    }
+    spots
 }
 
 /// A spread attack's plan (`plan_spread`): where each unit swings out to on the way in, and where

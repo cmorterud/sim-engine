@@ -34,6 +34,11 @@ pub enum SimCommand {
     /// Travel together at the pace of the slowest, keeping a formation all the way there.
     /// `attack` stops the whole group to fight, and `queued` goes after what is already ordered.
     FormationMove { units: Vec<SimId>, goal: Vec2Fp, attack: bool, queued: bool },
+    /// A move, attack-move, queued move or formation move whose formation at the goal faces
+    /// `facing` rather than the way the group travels, and whose units turn on the spot to
+    /// face it once there: the way the player dragged while holding the button down. The
+    /// length of `facing` does not matter; zero, or any other order, is given as is.
+    Faced { facing: Vec2Fp, order: Box<SimCommand> },
     /// Add a task after what is already ordered, for those that are builders.
     QueueTask { units: Vec<SimId>, task: BuildTask },
     /// Send a move that has not finished somewhere else, for everyone sharing it.

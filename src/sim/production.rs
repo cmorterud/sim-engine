@@ -940,6 +940,7 @@ impl SimWorld {
             | SimCommand::QueueMove { .. }
             | SimCommand::QueueAttack { .. }
             | SimCommand::FormationMove { .. }
+            | SimCommand::Faced { .. }
             | SimCommand::SpreadAttack { .. }
             | SimCommand::AttackGround { .. }
             | SimCommand::Discharge { .. }
@@ -2710,6 +2711,11 @@ impl SimWorld {
                 hasher.write(&order.slot_ticks.to_le_bytes());
                 hasher.write(&[u8::from(order.settles)]);
                 hash_slot(hasher, order.slot);
+                // Nothing without a facing, so that checksums from before it still hold.
+                if let Some(face) = order.face {
+                    hasher.write(&[1]);
+                    hash_slot(hasher, Some(face));
+                }
             }
         }
         if let Ok(intel) = self.ecs.get::<&Intel>(entity) {
