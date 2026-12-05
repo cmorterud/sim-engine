@@ -55,6 +55,8 @@ pub struct FrameInputs<'a> {
     /// The clock the waves move on, in seconds, as the water is drawn with it, so that ships
     /// ride the swell the water shows.
     pub wave_time: f64,
+    /// Whether grass, flowers, pebbles and reeds are scattered near the camera: on high quality.
+    pub ground_cover: bool,
 }
 
 /// What a frame drew, for the autotest's report.
@@ -136,6 +138,9 @@ impl WorldScene {
             out.push(Shape::Cube, instances::vent_instance(center, cell * 2.6, eye));
         }
         wrecks::build_wreck_instances(&previous.wrecks, &current.wrecks, alpha, eye, effects, looks, map.water, map.flora, motion.time, out);
+        if frame.ground_cover {
+            super::cover::build_cover(eye, &self.ground, map.water, map.flora, &current.units, out);
+        }
         for shield in frame.shown.shields.iter().filter(|shield| shield.up) {
             out.push(Shape::Dome, instances::dome_instance(shield, eye));
         }

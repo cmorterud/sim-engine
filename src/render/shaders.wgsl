@@ -193,6 +193,7 @@ const DOOR: u32 = 8192u;
 const ARM: u32 = 16384u;
 const FOREARM: u32 = 32768u;
 const TREAD: u32 = 65536u;
+const SWAY: u32 = 131072u;
 // Track links along a vehicle's length (ride::LINKS), how dark the gaps between them are, and
 // how far apart on screen, in links a pixel, the pattern has faded to its mean.
 const TREAD_LINKS: f32 = 14.0;
@@ -341,6 +342,26 @@ fn animate(position: vec3<f32>, normal: vec3<f32>, flags: u32, pivot: vec3<f32>,
     return Animated(point, turned);
 }
 
+// How far a tree bends, in radians: a little always, more in the gusts the grass shows as
+// they pass (the same field, `shade_terrain`'s wind), and a quicker flutter across the wind.
+const SWAY_REST: f32 = 0.015;
+const SWAY_GUST: f32 = 0.05;
+const SWAY_FLUTTER: f32 = 0.012;
+
+// How far a point of a tree or bush `rise` up it, from 0 at its foot to 1 at its top, moves
+// with the wind, in world units, for a tree `height` tall standing at camera-relative
+// `center`: further the higher it is, as a stem bends.
+fn sway(rise: f32, center: vec3<f32>, height: f32) -> vec3<f32> {
+    let world = world_from_relative(center.xy);
+    let time = globals.water.x;
+    let along = dot(world, WIND);
+    let across = dot(world, vec2<f32>(-WIND.y, WIND.x));
+    let gust = value_noise(vec2<f32>(along / 28.0 - time * 0.3, across / 90.0));
+    let lean = SWAY_REST + SWAY_GUST * gust + SWAY_FLUTTER * sin(time * 2.1 + along * 0.37 + across * 0.23);
+    let bend = rise * rise * height * lean;
+    return vec3<f32>(WIND * bend, 0.0);
+}
+
 // How far a shape has collapsed towards its tactical dot: 0 for a lit shape, 1 for a dot.
 fn dot_morph(instance: InstanceInput, center: vec3<f32>, center_clip: vec4<f32>) -> f32 {
     let icon_px = instance.color.a * globals.terrain_scale.y;
@@ -371,7 +392,10 @@ fn vs_unit(
     let icon_px = instance.color.a * globals.terrain_scale.y;
     let kind = material & MATERIAL_MASK;
     let moved = animate(position, normal, material, pivot, instance);
-    let relative = (model * vec4<f32>(moved.position, 1.0)).xyz;
+    var relative = (model * vec4<f32>(moved.position, 1.0)).xyz;
+    if ((material & SWAY) != 0u) {
+        relative = relative + sway(position.z - pivot.z, center, length(instance.m2.xyz));
+    }
     let cube_clip = globals.view_proj * vec4<f32>(relative, 1.0);
     let center_clip = globals.view_proj * vec4<f32>(center, 1.0);
 
