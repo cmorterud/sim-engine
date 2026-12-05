@@ -1527,3 +1527,50 @@ fn report_strategic_bomber_passes() {
             guards * flak_mass, arena.unit_health(plane).is_none());
     }
 }
+
+/// The y extent of some units, in world units.
+fn y_span(world: &SimWorld, ids: &[SimId]) -> i32 {
+    let ys: Vec<i32> = ids.iter().filter_map(|&id| world.unit_position(id)).map(|at| at.y.to_num::<i32>()).collect();
+    ys.iter().max().unwrap() - ys.iter().min().unwrap()
+}
+
+#[test]
+fn a_spread_attack_fans_aircraft_out_on_the_way_in_and_brings_them_over_the_target() {
+    let play = || {
+        let mut world = world();
+        let ids: Vec<SimId> = (0..36).map(|index| spawn(&mut world, "t1_interceptor", Team::Blue, point(600 - (index / 6) * 40, 2_460 + (index % 6) * 40))).collect();
+        let goal = point(4_200, 2_560);
+        world.advance_tick(&[SimCommand::SpreadAttack { units: ids.clone(), goal, queued: false }]);
+        let start = y_span(&world, &ids);
+        let mut widest = start;
+        let mut checksums = Vec::new();
+        for _ in 0..600 {
+            world.advance_tick(&[]);
+            widest = widest.max(y_span(&world, &ids));
+            checksums.push(world.compute_checksum());
+        }
+        let near = ids.iter().filter(|&&id| distance(&world, id, goal) < 900).count();
+        (start, widest, near, checksums)
+    };
+    let (start, widest, near, checksums) = play();
+    assert!(widest > start * 4, "the block of {start} across fans out on the way: {widest}");
+    assert!(near > 30, "and they all come over the target: {near} of 36");
+    assert_eq!(checksums, play().3, "deterministic");
+}
+
+#[test]
+fn a_spread_attack_widens_a_column_of_tanks_into_a_front_that_reaches_the_target() {
+    let mut world = world();
+    let ids: Vec<SimId> = (0..16).map(|index| spawn(&mut world, "t1_medium_tank", Team::Blue, point(600 - (index / 4) * 40, 2_500 + (index % 4) * 40))).collect();
+    let goal = point(3_600, 2_560);
+    world.advance_tick(&[SimCommand::SpreadAttack { units: ids.clone(), goal, queued: false }]);
+    let start = y_span(&world, &ids);
+    let mut widest = start;
+    for _ in 0..1_500 {
+        world.advance_tick(&[]);
+        widest = widest.max(y_span(&world, &ids));
+    }
+    assert!(widest > start * 3, "the column of {start} across widens into a front: {widest}");
+    let near = ids.iter().filter(|&&id| distance(&world, id, goal) < 500).count();
+    assert_eq!(near, ids.len(), "and every tank gets there");
+}

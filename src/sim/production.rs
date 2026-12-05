@@ -940,6 +940,7 @@ impl SimWorld {
             | SimCommand::QueueMove { .. }
             | SimCommand::QueueAttack { .. }
             | SimCommand::FormationMove { .. }
+            | SimCommand::SpreadAttack { .. }
             | SimCommand::AttackGround { .. }
             | SimCommand::Discharge { .. }
             | SimCommand::MoveOrder { .. }

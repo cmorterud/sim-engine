@@ -15,6 +15,7 @@ pub mod price_list;
 pub mod math;
 pub mod render;
 pub mod scenario_page;
+pub mod set_pieces;
 pub mod sim;
 pub mod soak;
 pub mod stat_sources;

@@ -6,6 +6,8 @@ on:
   # Every pull request into main gets the same checks, so that main only takes what passes.
   pull_request:
     branches: [main]
+  # The Set pieces workflow starts it on the pull requests it opens, which get no checks otherwise.
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -26,6 +26,11 @@ pub enum SimCommand {
     /// Attack one enemy after finishing what is already ordered, following it wherever it goes
     /// in the meantime. If it is gone by then, the attack is skipped.
     QueueAttack { units: Vec<SimId>, target: SimId },
+    /// Attack-move in a spread: the group fans out into lanes on the way, each unit keeping to
+    /// its own side so that no way crosses another, and comes at the goal from across an arc in
+    /// ragged waves, then attack-moves over it spread across a front (`formation::plan_spread`).
+    /// `queued` goes after what is already ordered.
+    SpreadAttack { units: Vec<SimId>, goal: Vec2Fp, queued: bool },
     /// Travel together at the pace of the slowest, keeping a formation all the way there.
     /// `attack` stops the whole group to fight, and `queued` goes after what is already ordered.
     FormationMove { units: Vec<SimId>, goal: Vec2Fp, attack: bool, queued: bool },

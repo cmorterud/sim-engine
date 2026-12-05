@@ -672,6 +672,9 @@ pub enum Material {
     Panel = 4,
     /// Cockpit canopies, bridge windows, and vision slits: dark, tinted, and shiny.
     Glass = 5,
+    /// Fire: lit from inside as glow is, but white-hot where it faces the eye and deep red at its
+    /// rim, churning, so that a fireball reads as a billow rather than a flat disc.
+    Fire = 6,
 }
 
 /// A pair of wings, as `MeshBuilder::wings` draws them: from `root_x` out to `tip_x` either
@@ -2835,8 +2838,8 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.beam([EDGE - 0.02, EDGE, -0.48], [-EDGE + 0.02, EDGE, 0.26], 0.012, 0.012);
         }
         Shape::Fireball => {
-            mesh.paint(Material::Glow);
-            mesh.ball([0.0; 3], 0.5, 9, 6);
+            mesh.paint(Material::Fire);
+            mesh.ball([0.0; 3], 0.5, 14, 9);
         }
         Shape::Smoke => {
             mesh.ball([-0.15, -0.12, -0.1], 0.3, 7, 5);
@@ -4779,7 +4782,7 @@ fn mid_model(vertices: &[MeshVertex], indices: &[u32]) -> Vec<u32> {
         let vertex = &vertices[index as usize];
         let at = Vec3::from(vertex.position);
         let kind = vertex.material & motion::MATERIAL_MASK;
-        let always = kind == Material::Trim as u32 || kind == Material::Glow as u32 || vertex.material & motion::FLASH != 0;
+        let always = kind == Material::Trim as u32 || kind == Material::Glow as u32 || kind == Material::Fire as u32 || vertex.material & motion::FLASH != 0;
         let entry = bounds.entry(part).or_insert((at, at, false));
         entry.0 = entry.0.min(at);
         entry.1 = entry.1.max(at);
@@ -4911,6 +4914,7 @@ fn material_of(bits: u32) -> Material {
         3 => Material::Glow,
         4 => Material::Panel,
         5 => Material::Glass,
+        6 => Material::Fire,
         _ => Material::Trim,
     }
 }
@@ -4921,7 +4925,7 @@ fn material_of(bits: u32) -> Material {
 /// keeps the shape's outline, bulk, and colors, at a few dozen triangles. Muzzle flashes, which
 /// show only for a moment, are left out.
 fn far_model(vertices: &[MeshVertex], indices: &[u32], cells: usize) -> FarModel {
-    const MATERIALS: usize = 6;
+    const MATERIALS: usize = Material::Fire as usize + 1;
     let cells = cells.max(1);
     let kept = || indices.as_chunks::<3>().0.iter().filter(|triangle| triangle.iter().all(|&index| vertices[index as usize].material & motion::FLASH == 0));
     let triangles: Vec<[Vec3; 3]> = kept().map(|triangle| triangle.map(|corner| Vec3::from(vertices[corner as usize].position))).collect();
@@ -5180,7 +5184,7 @@ pub(super) mod tests {
     #[test]
     fn every_vertex_has_a_known_material() {
         let set = MeshSet::build();
-        assert!(set.vertices.iter().all(|vertex| vertex.material & motion::MATERIAL_MASK <= Material::Glass as u32));
+        assert!(set.vertices.iter().all(|vertex| vertex.material & motion::MATERIAL_MASK <= Material::Fire as u32));
     }
 
     /// Only glowing parts flash or pulse, and a flash never shows until a gun fires.
@@ -5342,14 +5346,14 @@ pub(super) mod tests {
             }
             let far = far_vertices(&set, index);
             let kinds = |vertices: &[MeshVertex]| {
-                let mut seen = [false; 6];
+                let mut seen = [false; Material::Fire as usize + 1];
                 for vertex in vertices.iter().filter(|vertex| vertex.normal[2] > 0.5 && vertex.material & motion::FLASH == 0) {
                     seen[(vertex.material & motion::MATERIAL_MASK) as usize] = true;
                 }
                 seen
             };
             let (own, shown) = (kinds(&shape_vertices(&set, index)), kinds(&far));
-            for material in 0..6 {
+            for material in 0..=Material::Fire as usize {
                 // (Team color is always there, in the speck that grows into the dot.)
                 assert!(!shown[material] || own[material] || material == Material::Trim as usize, "{shape:?}'s far model shows a material its shape does not show from above: {material}");
             }

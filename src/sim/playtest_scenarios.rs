@@ -165,14 +165,20 @@ impl PlaytestScenario {
     /// The scenario's world, with Red's opening orders, and fog of war as asked.
     pub fn build(&self, seed: u64, fog: bool) -> Scenario {
         let config = SimConfig { map_units: MAP_UNITS, terrain: TerrainStyle::Flat, fog_of_war: fog, ..SimConfig::default() };
-        let mut world = self.ground.world(config, seed);
+        self.stage(self.ground.world(config, seed))
+    }
+
+    /// Sets out the scenario's units in `world`, with the energy to run them, and Red's opening
+    /// orders: on its own ground for `build`, or on a map's for a set piece (`crate::set_pieces`).
+    pub fn stage(&self, mut world: SimWorld) -> Scenario {
+        let map_units = world.config.map_units;
         let mut red_attackers = Vec::new();
         let mut red_start = None;
         for (team, groups) in [(Team::Red, &self.red), (Team::Blue, &self.blue)] {
             for group in groups {
                 let blueprint = world.blueprints.id(&group.unit);
                 if let Some([cell_x, cell_y]) = group.cell {
-                    let id = world.spawn_finished_structure(blueprint, team, cell_x, cell_y).expect("a scenario's structure fits");
+                    let id = world.spawn_finished_structure(blueprint, team, cell_x, cell_y).unwrap_or_else(|| panic!("{}: {} does not fit at cell {cell_x}, {cell_y}", self.id, group.unit));
                     if let Some(stock) = group.stock {
                         set_stock(&mut world, id, stock);
                     }
@@ -188,8 +194,8 @@ impl PlaytestScenario {
                 }
             }
         }
-        let blue_start = self.blue.first().and_then(|group| group.at).map_or(point(MAP_UNITS / 4, MAP_UNITS / 2), |[x, y]| point(x, y));
-        world.starts = [blue_start, red_start.unwrap_or(point(MAP_UNITS * 3 / 4, MAP_UNITS / 2))];
+        let blue_start = self.blue.first().and_then(|group| group.at).map_or(point(map_units / 4, map_units / 2), |[x, y]| point(x, y));
+        world.starts = [blue_start, red_start.unwrap_or(point(map_units * 3 / 4, map_units / 2))];
         world.start_economy(0, 0);
         for economy in &mut world.economies {
             for value in [&mut economy.base_energy_capacity, &mut economy.energy_capacity, &mut economy.energy] {
@@ -223,7 +229,7 @@ fn point(x: i32, y: i32) -> Vec2Fp {
 
 /// Where a block of a group's units stands, its first row at `at`, the rest behind it: west for
 /// Blue, east for Red.
-fn block_points(db: &BlueprintDb, group: &Group, team: Team) -> Vec<(i32, i32)> {
+pub fn block_points(db: &BlueprintDb, group: &Group, team: Team) -> Vec<(i32, i32)> {
     let [x, y] = group.at.expect("units have a position");
     let radius = db.get(db.id(&group.unit)).radius.to_num::<i32>().max(4);
     let spacing = radius * SPACING_RADII;
