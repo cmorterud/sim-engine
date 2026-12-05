@@ -8,10 +8,12 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 use std::hash::Hasher;
+use std::ops::Deref;
+use std::sync::Arc;
 
 use super::components::{MoveClass, SimId};
 use super::config::{
-    MAX_CACHED_FIELDS, MAX_FIELD_BUILDS_PER_TICK, REROUTE_INTERVAL_TICKS, SECTOR_CELLS,
+    MAX_CACHED_FIELDS, MAX_FIELD_BUILDS_PER_TICK, REROUTE_INTERVAL_TICKS, SECTOR_CELLS, TERRAIN_CELL_UNITS, WIDE_UNIT_RADIUS,
 };
 use super::terrain::{Terrain, COST_IMPASSABLE};
 use crate::math::fp::{Fp, Vec2Fp};
@@ -231,6 +233,101 @@ pub enum FlowSample {
 /// number alone.
 pub const NAVAL_ROUTE_BASE: u32 = 1 << 30;
 pub const AMPHIBIOUS_ROUTE_BASE: u32 = 1 << 29;
+/// A wide unit's route carries its clearance in these bits, below the class's: routes for each
+/// clearance are numbered from `clearance << WIDE_ROUTE_SHIFT` up, so the number alone still
+/// finds the field that holds it. A field numbers 2^25 routes before it would run into these.
+pub const WIDE_ROUTE_SHIFT: u32 = 25;
+/// The widest clearance a route can carry, in cells: 15 cells either side, a unit 310 across.
+pub const MAX_CLEARANCE: u8 = 15;
+
+/// The clearance a unit of this radius paths with: how many cells either side of the cell it
+/// stands in must be open for it to stand there (Large Footprints, GAME_SPECIFICATION.md). A
+/// unit at a cell's center with `k` open cells round it is `k` cells and a half from the nearest
+/// closed one, so it takes the least `k` with `(k + 1/2) x 20 >= radius`. Units up to
+/// `WIDE_UNIT_RADIUS`, every unit before the experimentals, path by their center alone, as they
+/// always have, and take 0.
+pub fn clearance_for_radius(radius: Fp) -> u8 {
+    if radius <= Fp::from_num(WIDE_UNIT_RADIUS) {
+        return 0;
+    }
+    let half_cell = TERRAIN_CELL_UNITS / 2;
+    let past = (radius - Fp::from_num(half_cell)).to_bits().max(0) as i64;
+    let cell = i64::from(TERRAIN_CELL_UNITS) << crate::math::fp::FP_FRAC_BITS;
+    let cells = (past + cell - 1) / cell;
+    cells.clamp(1, i64::from(MAX_CLEARANCE)) as u8
+}
+
+/// The class and clearance a route's number says holds it: its class's field, and within it the
+/// wide field of that clearance, or the class's own at 0.
+fn route_tag(id: u32) -> (u8, u8) {
+    let class = if id >= NAVAL_ROUTE_BASE {
+        2
+    } else if id >= AMPHIBIOUS_ROUTE_BASE {
+        1
+    } else {
+        0
+    };
+    (class, ((id >> WIDE_ROUTE_SHIFT) & 0xF) as u8)
+}
+
+/// A cost grid: the terrain's own, or a wide field's, with every cell closer than its clearance
+/// to a closed cell or the map's edge closed too.
+enum Grid<'t> {
+    Terrain(&'t [u8]),
+    Eroded(Arc<[u8]>),
+}
+
+impl Deref for Grid<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Terrain(cost) => cost,
+            Self::Eroded(cost) => cost,
+        }
+    }
+}
+
+/// Closes every cell within `clearance` cells, either way and diagonally, of a closed cell or of
+/// the map's edge. Open cells keep their cost. Two passes of running counts, so it costs the
+/// same at any clearance.
+fn erode(cost: &[u8], cells: usize, clearance: usize) -> Vec<u8> {
+    let blocked: Vec<bool> = cost.iter().map(|&value| value == COST_IMPASSABLE).collect();
+    let near = |line: &dyn Fn(usize) -> bool, out: &mut [bool]| {
+        // out[i] = any closed within `clearance` of i along the line, the edge counting as closed.
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = i < clearance || i + clearance >= cells;
+        }
+        let mut count = 0usize;
+        for i in 0..cells.min(clearance) {
+            count += usize::from(line(i));
+        }
+        for (i, slot) in out.iter_mut().enumerate() {
+            if i + clearance < cells {
+                count += usize::from(line(i + clearance));
+            }
+            if i > clearance {
+                count -= usize::from(line(i - clearance - 1));
+            }
+            *slot |= count > 0;
+        }
+    };
+    let mut across = vec![false; cells * cells];
+    let mut row = vec![false; cells];
+    for y in 0..cells {
+        near(&|x| blocked[y * cells + x], &mut row);
+        across[y * cells..(y + 1) * cells].copy_from_slice(&row);
+    }
+    let mut eroded = cost.to_vec();
+    for x in 0..cells {
+        near(&|y| across[y * cells + x], &mut row);
+        for (y, &closed) in row.iter().enumerate() {
+            if closed {
+                eroded[y * cells + x] = COST_IMPASSABLE;
+            }
+        }
+    }
+    eroded
+}
 
 /// A sector field to build for a route, at the back of its player's queue.
 fn enqueue(queues: &mut Vec<VecDeque<(u32, u32)>>, owner: usize, id: u32, sector: u32) {
@@ -248,6 +345,14 @@ pub struct FlowField {
     naval: Option<Box<FlowField>>,
     /// The same, for hovercraft and seabed walkers, over land and water both.
     amphibious: Option<Box<FlowField>>,
+    /// Cells either side a unit needs open to stand in a cell: 0 for this class's own field,
+    /// more for one of its wide fields.
+    clearance: u8,
+    /// This field's wide fields, by clearance, each made the first time a unit that wide needs a
+    /// route, so that games without one are exactly as they were.
+    wide: BTreeMap<u8, Box<FlowField>>,
+    /// A wide field's cost grid, worked out again from the terrain's after any change to it.
+    eroded: Option<Arc<[u8]>>,
     sectors_per_side: usize,
     cells: usize,
     portals: Vec<Portal>,
@@ -277,6 +382,9 @@ impl FlowField {
             class: MoveClass::Land,
             naval: None,
             amphibious: None,
+            clearance: 0,
+            wide: BTreeMap::new(),
+            eroded: None,
             sectors_per_side: cells / SECTOR_CELLS,
             cells,
             portals: Vec::new(),
@@ -302,35 +410,75 @@ impl FlowField {
         Self { class: MoveClass::Hover, next_route: AMPHIBIOUS_ROUTE_BASE, ..Self::new(terrain) }
     }
 
+    fn new_wide(&self, terrain: &Terrain, clearance: u8) -> Self {
+        let base = match self.class {
+            MoveClass::Naval => NAVAL_ROUTE_BASE,
+            MoveClass::Hover => AMPHIBIOUS_ROUTE_BASE,
+            _ => 0,
+        };
+        Self { class: self.class, clearance, next_route: base | (u32::from(clearance) << WIDE_ROUTE_SHIFT), ..Self::new(terrain) }
+    }
+
+    /// Whether this is the field every call comes to first: land's own.
+    fn is_root(&self) -> bool {
+        self.class == MoveClass::Land && self.clearance == 0
+    }
+
     /// Whether a route of this number is held by one of this field's others.
     fn held_elsewhere(&self, id: u32) -> bool {
-        self.class == MoveClass::Land && id >= AMPHIBIOUS_ROUTE_BASE
+        self.is_root() && route_tag(id) != (0, 0)
     }
 
     /// The field that holds a route, by its number.
     fn holder(&self, id: u32) -> Option<&Self> {
         if !self.held_elsewhere(id) {
-            Some(self)
-        } else if id >= NAVAL_ROUTE_BASE {
-            self.naval.as_deref()
+            return Some(self);
+        }
+        let (class, clearance) = route_tag(id);
+        let field = match class {
+            0 => self,
+            1 => self.amphibious.as_deref()?,
+            _ => self.naval.as_deref()?,
+        };
+        if clearance == 0 {
+            Some(field)
         } else {
-            self.amphibious.as_deref()
+            field.wide.get(&clearance).map(|wide| &**wide)
         }
     }
 
     fn holder_mut(&mut self, id: u32) -> Option<&mut Self> {
         if !self.held_elsewhere(id) {
-            Some(self)
-        } else if id >= NAVAL_ROUTE_BASE {
-            self.naval.as_deref_mut()
+            return Some(self);
+        }
+        let (class, clearance) = route_tag(id);
+        let field = match class {
+            0 => self,
+            1 => self.amphibious.as_deref_mut()?,
+            _ => self.naval.as_deref_mut()?,
+        };
+        if clearance == 0 {
+            Some(field)
         } else {
-            self.amphibious.as_deref_mut()
+            field.wide.get_mut(&clearance).map(|wide| &mut **wide)
         }
     }
 
-    /// This field's others, naval first, that exist.
+    /// This field's others, naval first, then amphibious, then its wide fields by clearance,
+    /// that exist.
     fn others_mut(&mut self) -> impl Iterator<Item = &mut Self> {
-        self.naval.as_deref_mut().into_iter().chain(self.amphibious.as_deref_mut())
+        self.naval.as_deref_mut().into_iter().chain(self.amphibious.as_deref_mut()).chain(self.wide.values_mut().map(|wide| &mut **wide))
+    }
+
+    /// The cost grid this field paths over.
+    fn grid<'t>(&mut self, terrain: &'t Terrain) -> Grid<'t> {
+        let cost = class_cost(terrain, self.class);
+        if self.clearance == 0 {
+            return Grid::Terrain(cost);
+        }
+        let cells = self.cells;
+        let clearance = usize::from(self.clearance);
+        Grid::Eroded(self.eroded.get_or_insert_with(|| erode(cost, cells, clearance).into()).clone())
     }
 
     /// Creates a route over the ground of a movement class: water for ships, and land for
@@ -339,6 +487,7 @@ impl FlowField {
     pub fn create_route_for(
         &mut self,
         class: MoveClass,
+        clearance: u8,
         terrain: &Terrain,
         tick: u32,
         goal: Vec2Fp,
@@ -347,16 +496,24 @@ impl FlowField {
         follow: Option<SimId>,
         owner: usize,
     ) -> Option<u32> {
-        if matches!(class, MoveClass::Naval | MoveClass::Submarine) && self.class == MoveClass::Land {
-            let naval = self.naval.get_or_insert_with(|| Box::new(Self::new_naval(terrain)));
-            return naval.create_route(terrain, tick, goal, references, arrive_radius, follow, owner);
+        let clearance = clearance.min(MAX_CLEARANCE);
+        let field = if matches!(class, MoveClass::Naval | MoveClass::Submarine) && self.class == MoveClass::Land {
+            &mut **self.naval.get_or_insert_with(|| Box::new(Self::new_naval(terrain)))
+        } else if matches!(class, MoveClass::Hover | MoveClass::Seabed) && self.class == MoveClass::Land && terrain.has_water() {
+            // Without water, amphibians cross exactly what land units do, and share their routes.
+            &mut **self.amphibious.get_or_insert_with(|| Box::new(Self::new_amphibious(terrain)))
+        } else {
+            self
+        };
+        if clearance == 0 {
+            return field.create_route(terrain, tick, goal, references, arrive_radius, follow, owner);
         }
-        // Without water, amphibians cross exactly what land units do, and share their routes.
-        if matches!(class, MoveClass::Hover | MoveClass::Seabed) && self.class == MoveClass::Land && terrain.has_water() {
-            let amphibious = self.amphibious.get_or_insert_with(|| Box::new(Self::new_amphibious(terrain)));
-            return amphibious.create_route(terrain, tick, goal, references, arrive_radius, follow, owner);
+        if !field.wide.contains_key(&clearance) {
+            let wide = field.new_wide(terrain, clearance);
+            field.wide.insert(clearance, Box::new(wide));
         }
-        self.create_route(terrain, tick, goal, references, arrive_radius, follow, owner)
+        let wide = field.wide.get_mut(&clearance).expect("just made");
+        wide.create_route(terrain, tick, goal, references, arrive_radius, follow, owner)
     }
 
     /// Call after any cost grid change. The graph and existing routes rebuild on next use.
@@ -365,6 +522,7 @@ impl FlowField {
             other.invalidate();
         }
         self.graph_dirty = true;
+        self.eroded = None;
         for links in &mut self.link_cache {
             links.clear();
         }
@@ -377,8 +535,14 @@ impl FlowField {
             other.invalidate_cells(cell_x, cell_y, size);
         }
         self.graph_dirty = true;
+        self.eroded = None;
         let last = self.cells.saturating_sub(1);
-        let corners = [(cell_x as usize, cell_y as usize), ((cell_x + size - 1) as usize, (cell_y + size - 1) as usize)];
+        // A wide field's grid changes as far again as its clearance round the square.
+        let reach = usize::from(self.clearance);
+        let corners = [
+            ((cell_x as usize).saturating_sub(reach), (cell_y as usize).saturating_sub(reach)),
+            ((cell_x + size - 1) as usize + reach, (cell_y + size - 1) as usize + reach),
+        ];
         let [(low_x, low_y), (high_x, high_y)] = corners.map(|(x, y)| (x.min(last) / SECTOR_CELLS, y.min(last) / SECTOR_CELLS));
         for sy in low_y..=high_y {
             for sx in low_x..=high_x {
@@ -417,7 +581,8 @@ impl FlowField {
     }
 
     fn build_graph(&mut self, terrain: &Terrain) {
-        let cost = class_cost(terrain, self.class);
+        let grid = self.grid(terrain);
+        let cost: &[u8] = &grid;
         let sectors = self.sectors_per_side;
         let cells = self.cells;
         self.portals.clear();
@@ -538,7 +703,8 @@ impl FlowField {
         owner: usize,
     ) -> Option<u32> {
         self.ensure_graph(terrain);
-        nearest_passable_cell_for(terrain, self.class, goal)?;
+        let grid = self.grid(terrain);
+        nearest_passable_in(&grid, terrain, goal)?;
         Some(self.insert_route(terrain, tick, goal, references, arrive_radius, follow, owner))
     }
 
@@ -582,9 +748,10 @@ impl FlowField {
     /// Runs Dijkstra outward from the goal over the portal graph. Every sector gets
     /// routing data at once, so a group spread across many sectors shares one search.
     fn route_to(&mut self, id: u32, terrain: &Terrain, goal: Vec2Fp) {
-        let cost = class_cost(terrain, self.class);
+        let grid = self.grid(terrain);
+        let cost: &[u8] = &grid;
         let cells = self.cells;
-        let Some(goal_cell) = nearest_passable_cell_for(terrain, self.class, goal) else {
+        let Some(goal_cell) = nearest_passable_in(cost, terrain, goal) else {
             return;
         };
         let goal_sector = self.sector_of_cell(goal_cell);
@@ -726,6 +893,17 @@ impl FlowField {
             return self.holder_mut(id).map_or(FlowSample::Hold, |other| other.sample(id, tick, position, terrain));
         }
         let cell = terrain.unit_cell_of(position);
+        // A wide unit standing too close to something to be on its grid, as one just out of its
+        // factory is, steps toward the nearest cell it can stand in, and takes the route there.
+        if self.clearance > 0 && self.routes.contains_key(&id) {
+            let grid = self.grid(terrain);
+            if grid[cell.1 * self.cells + cell.0] == COST_IMPASSABLE {
+                return match step_toward_open(&grid, self.cells, cell, usize::from(self.clearance) + 1) {
+                    Some(direction) => FlowSample::Direction(direction_vector(direction)),
+                    None => FlowSample::Hold,
+                };
+            }
+        }
         let sector = self.sector_of_cell(cell);
         let origin = self.sector_origin(sector);
         let Some(route) = self.routes.get_mut(&id) else {
@@ -785,7 +963,8 @@ impl FlowField {
     }
 
     fn build_field(&mut self, id: u32, sector: u32, terrain: &Terrain, tick: u32) {
-        let cost = class_cost(terrain, self.class);
+        let grid = self.grid(terrain);
+        let cost: &[u8] = &grid;
         let cells = self.cells;
         let origin = self.sector_origin(sector);
         let route = &self.routes[&id];
@@ -930,6 +1109,10 @@ impl FlowField {
             hasher.write(&[2]);
             amphibious.hash_state(hasher);
         }
+        for (&clearance, wide) in &self.wide {
+            hasher.write(&[3, clearance]);
+            wide.hash_state(hasher);
+        }
     }
 }
 
@@ -1000,6 +1183,33 @@ pub fn nearest_passable_cell_for(terrain: &Terrain, class: MoveClass, point: Vec
             MoveClass::Land | MoveClass::Air => MoveClass::Land,
         },
     );
+    nearest_passable_in(cost, terrain, point)
+}
+
+/// The direction of the first step toward the nearest open cell within `rings` of `cell`, by
+/// the same order of ties as `nearest_passable_in`, or none if there is none so near.
+fn step_toward_open(cost: &[u8], cells: usize, cell: (usize, usize), rings: usize) -> Option<usize> {
+    let (cx, cy) = (cell.0 as i64, cell.1 as i64);
+    let side = cells as i64;
+    let mut best: Option<(i64, i64, i64, i64)> = None;
+    for y in cy - rings as i64..=cy + rings as i64 {
+        for x in cx - rings as i64..=cx + rings as i64 {
+            if (0..side).contains(&x) && (0..side).contains(&y) && cost[(y * side + x) as usize] != COST_IMPASSABLE {
+                let (hx, hy) = (2 * x + 1 - side, 2 * y + 1 - side);
+                let candidate = ((x - cx).pow(2) + (y - cy).pow(2), hx * hx + hy * hy, y, x);
+                if best.is_none_or(|current| candidate < current) {
+                    best = Some(candidate);
+                }
+            }
+        }
+    }
+    let (_, _, y, x) = best?;
+    let (dx, dy) = ((x - cx).signum() as i32, (y - cy).signum() as i32);
+    NEIGHBORS.iter().position(|&step| step == (dx, dy))
+}
+
+/// The nearest open cell of a cost grid to a point, as `nearest_passable_cell` finds it.
+fn nearest_passable_in(cost: &[u8], terrain: &Terrain, point: Vec2Fp) -> Option<(usize, usize)> {
     let cells = terrain.cells_per_side() as i64;
     let (cx, cy) = terrain.unit_cell_of(point);
     let (cx, cy) = (cx as i64, cy as i64);
@@ -1256,6 +1466,126 @@ mod tests {
         let route = flow.create_route(&terrain, 0, point(4_800, 300), 1, fp_int(1), None, 0).unwrap();
         let (position, steps) = walk(&mut flow, &terrain, route, point(200, 300), 6_000);
         assert!(position.distance_squared(&point(4_800, 300)).to_num::<i64>() < 900, "stopped at {position:?} after {steps}");
+    }
+
+    #[test]
+    fn units_up_to_the_widest_ship_path_by_their_center_and_wider_ones_keep_clear() {
+        assert_eq!(clearance_for_radius(fp_int(7)), 0);
+        assert_eq!(clearance_for_radius(fp_int(WIDE_UNIT_RADIUS)), 0, "the battleship paths as it always has");
+        // (k + 1/2) x 20 >= radius: 47 and 50 need 2 cells, 70 needs 3, 71 needs 4.
+        assert_eq!(clearance_for_radius(fp_int(47)), 2);
+        assert_eq!(clearance_for_radius(fp_int(50)), 2);
+        assert_eq!(clearance_for_radius(fp_int(70)), 3);
+        assert_eq!(clearance_for_radius(fp_int(71)), 4);
+        assert_eq!(clearance_for_radius(fp_int(10_000)), MAX_CLEARANCE);
+    }
+
+    #[test]
+    fn erosion_closes_every_cell_within_the_clearance_of_a_wall_or_the_edge() {
+        let cells = 9;
+        let mut cost = vec![1u8; cells * cells];
+        cost[4 * cells + 4] = COST_IMPASSABLE;
+        let eroded = erode(&cost, cells, 1);
+        for y in 0..cells {
+            for x in 0..cells {
+                let near_wall = x.abs_diff(4) <= 1 && y.abs_diff(4) <= 1;
+                let near_edge = x == 0 || y == 0 || x == cells - 1 || y == cells - 1;
+                assert_eq!(eroded[y * cells + x] == COST_IMPASSABLE, near_wall || near_edge, "cell {x}, {y}");
+            }
+        }
+        // A brute-force check at a wider clearance, over a scatter of walls.
+        let mut cost = vec![1u8; 40 * 40];
+        for i in [0usize, 77, 410, 411, 900, 1203, 1599] {
+            cost[i] = COST_IMPASSABLE;
+        }
+        let eroded = erode(&cost, 40, 3);
+        for y in 0..40i64 {
+            for x in 0..40i64 {
+                let closed = (-3..=3).any(|dy| {
+                    (-3..=3).any(|dx| {
+                        let (nx, ny) = (x + dx, y + dy);
+                        !(0..40).contains(&nx) || !(0..40).contains(&ny) || cost[(ny * 40 + nx) as usize] == COST_IMPASSABLE
+                    })
+                });
+                assert_eq!(eroded[(y * 40 + x) as usize] == COST_IMPASSABLE, closed, "cell {x}, {y}");
+            }
+        }
+    }
+
+    /// A wall down the middle with a gap two cells wide near the top and one twenty cells wide
+    /// near the bottom.
+    fn wall_with_narrow_and_wide_gaps() -> Terrain {
+        let mut terrain = flat(SECTOR_UNITS * 4);
+        terrain.add_box_obstacle(rect(2_500, 0, 2_560, 260));
+        terrain.add_box_obstacle(rect(2_500, 300, 2_560, 4_400));
+        terrain.add_box_obstacle(rect(2_500, 4_800, 2_560, 5_120));
+        terrain
+    }
+
+    /// Walks a route and returns the furthest down the map it went while crossing the wall.
+    fn crossing_height(flow: &mut FlowField, terrain: &Terrain, route: u32, start: Vec2Fp) -> (Vec2Fp, i32) {
+        let goal = flow.goal(route).unwrap();
+        let mut position = start;
+        let mut crossed_at = 0;
+        for step in 0..8_000 {
+            if position.distance_squared(&goal).to_num::<i64>() < 900 {
+                break;
+            }
+            flow.build_pending(terrain, step);
+            if let FlowSample::Direction(direction) = flow.sample(route, step, position, terrain) {
+                position = position + direction.scaled(fp_int(5));
+                assert!(terrain.is_passable(position), "walked into a wall at {position:?}");
+            }
+            if (2_440..2_620).contains(&position.x.to_num::<i32>()) {
+                crossed_at = crossed_at.max(position.y.to_num::<i32>());
+            }
+        }
+        (position, crossed_at)
+    }
+
+    #[test]
+    fn a_wide_unit_goes_round_by_the_gap_it_fits_and_a_narrow_one_by_the_short_way() {
+        let terrain = wall_with_narrow_and_wide_gaps();
+        let goal = point(4_800, 300);
+        let mut flow = FlowField::new(&terrain);
+        let narrow = flow.create_route_for(MoveClass::Land, 0, &terrain, 0, goal, 1, fp_int(1), None, 0).unwrap();
+        let (end, crossed) = crossing_height(&mut flow, &terrain, narrow, point(200, 300));
+        assert!(end.distance_squared(&goal).to_num::<i64>() < 900, "the narrow unit stopped at {end:?}");
+        assert!(crossed < 1_000, "the narrow unit went the long way, down to {crossed}");
+
+        let clearance = clearance_for_radius(fp_int(70));
+        let wide = flow.create_route_for(MoveClass::Land, clearance, &terrain, 0, goal, 1, fp_int(1), None, 0).unwrap();
+        assert_eq!(route_tag(wide), (0, clearance));
+        assert_eq!(flow.route_count(), 1, "the wide route is held by a wide field of its own");
+        let (end, crossed) = crossing_height(&mut flow, &terrain, wide, point(200, 300));
+        assert!(end.distance_squared(&goal).to_num::<i64>() < 900, "the wide unit stopped at {end:?}");
+        assert!(crossed > 4_400, "the wide unit squeezed through the narrow gap, crossing at {crossed}");
+    }
+
+    #[test]
+    fn a_wide_unit_beside_a_wall_steps_clear_and_goes_on() {
+        let terrain = wall_with_narrow_and_wide_gaps();
+        let mut flow = FlowField::new(&terrain);
+        let goal = point(4_800, 2_000);
+        let wide = flow.create_route_for(MoveClass::Land, 3, &terrain, 0, goal, 1, fp_int(1), None, 0).unwrap();
+        // Two cells from the wall, inside the clearance of three.
+        let (end, _) = crossing_height(&mut flow, &terrain, wide, point(2_470, 2_000));
+        assert!(end.distance_squared(&goal).to_num::<i64>() < 900, "stopped at {end:?}");
+    }
+
+    #[test]
+    fn a_structure_going_up_closes_a_wide_fields_cells_round_it_too() {
+        let mut terrain = flat(SECTOR_UNITS * 2);
+        let mut flow = FlowField::new(&terrain);
+        let wide = flow.create_route_for(MoveClass::Land, 2, &terrain, 0, point(2_000, 2_000), 1, fp_int(1), None, 0).unwrap();
+        let field = flow.holder_mut(wide).unwrap();
+        let open = field.grid(&terrain)[60 * field.cells + 60];
+        assert_ne!(open, COST_IMPASSABLE);
+        terrain.set_structure_cells(62, 60, 1, true);
+        flow.invalidate_cells(62, 60, 1);
+        let field = flow.holder_mut(wide).unwrap();
+        assert_eq!(field.grid(&terrain)[60 * field.cells + 60], COST_IMPASSABLE, "two cells from the new structure");
+        assert_ne!(field.grid(&terrain)[60 * field.cells + 59], COST_IMPASSABLE, "three cells from it");
     }
 
     #[test]
