@@ -17,6 +17,7 @@ pub mod formation;
 pub mod grounds;
 pub mod lessons;
 pub mod maps;
+pub mod ownership;
 pub mod playtest;
 pub mod playtest_scenarios;
 pub mod production;

@@ -1,0 +1,18 @@
+# The relay for online matches. Deploy with `npx wrangler deploy` from this folder after
+# `npx wrangler login`; see server/README.md.
+name = "sim-engine-multiplayer"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+[[durable_objects.bindings]]
+name = "MATCH"
+class_name = "Match"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+# SQLite-backed Durable Objects, which the free Workers plan includes.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Match", "Lobby"]
