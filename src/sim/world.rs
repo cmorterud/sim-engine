@@ -90,6 +90,86 @@ fn straight_way_is_clear(passable: &impl Fn(Vec2Fp) -> bool, from: Vec2Fp, to: V
     })
 }
 
+/// How far ahead, in ticks, a unit on the ground or the water looks for friends about to cross
+/// its way, and how wide a berth it gives them beyond touching: a share of its own radius.
+const LOOK_AHEAD_TICKS: i64 = 20;
+const LOOK_AHEAD_BERTH_DIVISOR: i64 = 2;
+
+/// Look-ahead avoidance. `desired` is where the unit `me` means to go this tick, and `to_goal` how
+/// far it still has to go. Each friend that, going on as it did last tick, will pass closer than a
+/// berth within `LOOK_AHEAD_TICKS` (and before the unit gets where it is going) bends the unit's
+/// way off to the side it will not be on, the more the sooner and the closer they would pass.
+/// The bends add up, so the result cannot depend on the order friends are looked at, and none
+/// turns on ids or on rows and columns, so that mirror images steer in mirror image. Speed is
+/// kept: the unit goes round, not slower. Friends already touching are left to separation, and
+/// enemies to the fight, which this does not change. Two friends meeting dead on both bear to
+/// their own right, as people passing in a corridor do.
+fn look_ahead(me: &super::spatial::GridEntry, grid: &SpatialGrid, max_radius: i32, desired: Vec2Fp, to_goal: Fp) -> Vec2Fp {
+    let (vx, vy) = (i64::from(desired.x.to_bits()), i64::from(desired.y.to_bits()));
+    let speed = ((vx * vx + vy * vy) as u64).isqrt() as i64;
+    if speed == 0 {
+        return desired;
+    }
+    let horizon = LOOK_AHEAD_TICKS.min(i64::from(to_goal.to_bits()) / speed);
+    if horizon <= 0 {
+        return desired;
+    }
+    // A friend as fast as this unit, coming the other way, closes at twice its speed.
+    let reach = (i64::from(me.radius) + i64::from(max_radius) + 2 * speed * horizon).min(i64::from(i32::MAX)) as i32;
+    let (mut steer_x, mut steer_y) = (0i128, 0i128);
+    grid.for_each_candidate(Some(me.team), Layer::Mobile, me.x, me.y, reach, |other| {
+        if other.index == me.index || other.is_landed != me.is_landed {
+            return;
+        }
+        let (px, py) = (i64::from(other.x) - i64::from(me.x), i64::from(other.y) - i64::from(me.y));
+        let touching = i64::from(me.radius) + i64::from(other.radius);
+        if px * px + py * py < touching * touching {
+            return;
+        }
+        // This unit's way as seen from the friend's.
+        let (rx, ry) = (vx - i64::from(other.velocity[0]), vy - i64::from(other.velocity[1]));
+        let closing = px * rx + py * ry;
+        let relative_squared = rx * rx + ry * ry;
+        // Closest in `closing / relative_squared` ticks: only ahead, and within the horizon.
+        if closing <= 0 || relative_squared == 0 || closing >= horizon * relative_squared {
+            return;
+        }
+        let (px, py, rx, ry, closing, relative_squared) = (i128::from(px), i128::from(py), i128::from(rx), i128::from(ry), i128::from(closing), i128::from(relative_squared));
+        // Where the friend will be, from this unit, when they are closest, times `relative_squared`.
+        let (cx, cy) = (px * relative_squared - rx * closing, py * relative_squared - ry * closing);
+        let length = (((cx * cx + cy * cy) as u128).isqrt()) as i128;
+        let miss = length / relative_squared;
+        let berth = i128::from(touching + i64::from(me.radius) / LOOK_AHEAD_BERTH_DIVISOR);
+        if miss >= berth {
+            return;
+        }
+        // Away from where the friend will be; dead on, to the unit's own right.
+        let (away_x, away_y, away_length) = if length > 0 {
+            (-cx, -cy, length)
+        } else {
+            let relative = ((rx * rx + ry * ry) as u128).isqrt() as i128;
+            (ry, -rx, relative.max(1))
+        };
+        let how_close = berth - miss;
+        let how_soon = i128::from(horizon) * relative_squared - closing;
+        let scale = i128::from(speed) * how_close * how_soon;
+        let per = away_length * berth * i128::from(horizon) * relative_squared;
+        steer_x += away_x * scale / per;
+        steer_y += away_y * scale / per;
+    });
+    if steer_x == 0 && steer_y == 0 {
+        return desired;
+    }
+    let speed = i128::from(speed);
+    let (steer_x, steer_y) = (steer_x.clamp(-speed, speed), steer_y.clamp(-speed, speed));
+    let (bent_x, bent_y) = (i128::from(vx) + steer_x, i128::from(vy) + steer_y);
+    let bent = ((bent_x * bent_x + bent_y * bent_y) as u128).isqrt() as i128;
+    if bent == 0 {
+        return desired;
+    }
+    Vec2Fp::new(Fp::from_bits((bent_x * speed / bent) as i32), Fp::from_bits((bent_y * speed / bent) as i32))
+}
+
 /// A ground attack's shell must come down this close to its spot, or the unit walks closer.
 const GROUND_SHOT_REACH_UNITS: i32 = 8;
 /// How long a unit passes over a target that the ground stops its shots at.
@@ -2545,6 +2625,24 @@ impl SimWorld {
                             FlowSample::Hold => desired = Vec2Fp::new(velocity.0.x, velocity.0.y),
                         }
                     }
+                }
+            }
+
+            // Look-ahead avoidance: a friend whose way will cross this unit's within the next
+            // moments is steered round before they touch, rather than pushed off after. Only on a
+            // plain move with nothing to shoot at: on an attack-move or in a fight, units bunch as
+            // they did, since a crowd spread by look-ahead took less splash and moved the balance
+            // duels (Heavy Walkers walking into Mobile Heavy Artillery scored -0.24, not -0.41).
+            if desired != Vec2Fp::ZERO && order.kind == OrderKind::Move && combat.target.is_none() {
+                let heading_for = if let Some(point) = chasing_toward {
+                    point
+                } else {
+                    order.slot.unwrap_or_else(|| flow.goal(order.route).unwrap_or(here))
+                };
+                let bent = look_ahead(grid.entry(index), grid, max_radius, desired, sqrt_wide(here.distance_squared(&heading_for)));
+                // Not into a wall: in a gap, it keeps to its way and lets separation sort it out.
+                if bent != desired && passable(here + bent.normalized().scaled(stats.radius + stats.max_speed)) {
+                    desired = bent;
                 }
             }
 
