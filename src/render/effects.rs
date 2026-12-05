@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::instances::{
-    merge_by_id, painted, InstanceBatches, Launch, ShotLook, ShotStyle, UnitLook, RAW_TO_WORLD,
+    merge_by_id, painted, InstanceBatches, Launch, Moves, ShotLook, ShotStyle, UnitLook, RAW_TO_WORLD,
 };
 use super::meshes::Shape;
 use crate::sim::components::{SimId, WreckKind};
@@ -42,6 +42,8 @@ const SMOKE_DARK: [f32; 3] = [0.24, 0.23, 0.22];
 const SMOKE_PALE: [f32; 3] = [0.45, 0.44, 0.42];
 const TRAIL_FRESH: [f32; 3] = [0.92, 0.90, 0.86];
 const TRAIL_OLD: [f32; 3] = [0.62, 0.62, 0.60];
+/// Wingtip vapour and contrails: condensed water, whiter than smoke.
+const VAPOUR: [f32; 3] = [0.97, 0.98, 1.0];
 const FOAM: [f32; 3] = [0.92, 0.96, 1.0];
 const FOAM_OLD: [f32; 3] = [0.55, 0.68, 0.78];
 /// The white of a blast's first instant, before it cools to fire.
@@ -62,6 +64,16 @@ const FLAK_BLACK: [f32; 3] = [0.10, 0.10, 0.11];
 const STEM: [f32; 3] = [0.55, 0.46, 0.38];
 /// Bits that keep a missile's exhaust, and a shell's smoke, apart from other trails by id.
 const EXHAUST_ID: u32 = 1 << 30;
+/// Kept apart from a unit's own trail by id: each wingtip's vapour, and each engine's contrail.
+const WINGTIP_IDS: [u32; 2] = [1 << 28, 1 << 27];
+const CONTRAIL_IDS: [u32; 2] = [1 << 26, 1 << 25];
+const HOVER_IDS: [u32; 2] = [1 << 24, 1 << 23];
+/// How hard an aircraft must turn to draw vapour off its wingtips: its speed times its turning,
+/// in world units a second per second.
+const VAPOUR_PULL: f64 = 220.0;
+/// How fast a heavy bomber must fly, in world units a second, to leave contrails: cruising, not
+/// taking off or landing.
+const CONTRAIL_SPEED: f64 = 60.0;
 /// The most craters and scorch marks kept at once, the oldest going first.
 const MAX_SCARS: usize = 1_200;
 /// How many of the newest scars a new one is checked against, to fold it into one it lands on.
@@ -231,6 +243,9 @@ pub struct Effects {
     track_ends: Vec<(SimId, [f64; 3])>,
     /// When a track mark was last laid in each square of ground (`TRACK_CELL`).
     track_cells: BTreeMap<(i64, i64), f64>,
+    /// Whether each submarine was under the water at the last frame, for spray as it breaks
+    /// the surface or dives.
+    submerged: BTreeMap<SimId, bool>,
     /// The latest snapshot already looked at for explosions, by its tick.
     seen_tick: Option<u32>,
     /// Where each missile and ship last left a puff.
@@ -1137,6 +1152,80 @@ impl Effects {
             let fire = Puff { shape: Shape::Fireball, at, rise: 0.0, born: time, life: 0.15, size: size * 0.5, growth: 0.3, height_share: 1.0, color: FIRE_BURNING, fade_to: FIRE_COOL, dense: false };
             lay(self, wreck.id, at, f64::from(size) * 0.35, fire);
         });
+        // Aircraft turning hard draw vapour off their wingtips, and heavy bombers leave contrails.
+        merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
+            let Some(before) = before else { return };
+            let Some(look) = looks.get(usize::from(unit.blueprint)).filter(|look| look.moves == Moves::Flies) else { return };
+            let (dx, dy) = (f64::from(unit.x - before.x) * RAW_TO_WORLD, f64::from(unit.y - before.y) * RAW_TO_WORLD);
+            let length = dx.hypot(dy);
+            if length <= 0.0 {
+                return;
+            }
+            let speed = length * crate::sim::blueprints::TICKS_PER_SECOND as f64;
+            let center = interpolate([before.x, before.y, before.z], [unit.x, unit.y, unit.z]);
+            let radius = f64::from(unit.radius) * RAW_TO_WORLD;
+            let (forward, right) = ([dx / length, dy / length], [dy / length, -dx / length]);
+            let turned = {
+                let (a, b) = (before.facing.map(f64::from), unit.facing.map(f64::from));
+                (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1])
+            };
+            if (speed * turned * crate::sim::blueprints::TICKS_PER_SECOND as f64).abs() > VAPOUR_PULL {
+                for (side, id) in [-1.0, 1.0].into_iter().zip(WINGTIP_IDS) {
+                    let tip = [center[0] + right[0] * radius * 0.9 * side, center[1] + right[1] * radius * 0.9 * side, center[2]];
+                    let vapour = Puff { shape: Shape::Smoke, at: tip, rise: 0.0, born: time, life: 0.4, size: (radius * 0.08) as f32, growth: 1.5, height_share: 1.0, color: VAPOUR, fade_to: VAPOUR, dense: false };
+                    lay(self, SimId(unit.id.0 ^ id), tip, radius * 0.05, vapour);
+                }
+            }
+            if look.shape == Shape::StrategicBomber && speed > CONTRAIL_SPEED {
+                for (side, id) in [-1.0, 1.0].into_iter().zip(CONTRAIL_IDS) {
+                    let engine = [center[0] - forward[0] * radius * 0.6 + right[0] * radius * 0.35 * side, center[1] - forward[1] * radius * 0.6 + right[1] * radius * 0.35 * side, center[2]];
+                    let contrail = Puff { shape: Shape::Smoke, at: engine, rise: 0.0, born: time, life: 4.0, size: (radius * 0.14) as f32, growth: 2.5, height_share: 1.0, color: VAPOUR, fade_to: TRAIL_OLD, dense: false };
+                    lay(self, SimId(unit.id.0 ^ id), engine, radius * 0.2, contrail);
+                }
+            }
+        });
+        // A hovercraft blows dust off the ground behind its skirt, or spray off the water.
+        merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
+            let Some(before) = before else { return };
+            if before.x == unit.x && before.y == unit.y || !looks.get(usize::from(unit.blueprint)).is_some_and(|look| look.moves == Moves::Hovers) {
+                return;
+            }
+            let center = interpolate([before.x, before.y, before.z], [unit.x, unit.y, unit.z]);
+            let radius = f64::from(unit.radius) * RAW_TO_WORLD;
+            let (dx, dy) = (f64::from(unit.x - before.x), f64::from(unit.y - before.y));
+            let length = dx.hypot(dy);
+            let on_water = water.filter(|&water| center[2] - radius <= water + 2.0);
+            let (shape, color, fade_to, height) = match on_water {
+                Some(water) => (Shape::Wake, FOAM, FOAM_OLD, water + 0.4),
+                None => (Shape::Smoke, DUST, DUST, center[2] - radius * 0.8),
+            };
+            for (side, id) in [-1.0, 1.0].into_iter().zip(HOVER_IDS) {
+                let at = [center[0] - dx / length * radius * 0.8 + dy / length * radius * 0.6 * side, center[1] - dy / length * radius * 0.8 - dx / length * radius * 0.6 * side, height];
+                let puff = Puff { shape, at, rise: 1.0, born: time, life: 0.9, size: (radius * 0.35) as f32, growth: 1.6, height_share: if on_water.is_some() { 0.2 } else { 0.7 }, color, fade_to, dense: false };
+                lay(self, SimId(unit.id.0 ^ id), at, radius * 0.5, puff);
+            }
+        });
+        // A submarine breaks the surface, or dives, in a burst of spray.
+        if let Some(water) = water {
+            let mut submerged = BTreeMap::new();
+            merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
+                if !looks.get(usize::from(unit.blueprint)).is_some_and(|look| look.moves == Moves::Dives) {
+                    return;
+                }
+                let center = interpolate(before.map_or([unit.x, unit.y, unit.z], |before| [before.x, before.y, before.z]), [unit.x, unit.y, unit.z]);
+                let radius = f64::from(unit.radius) * RAW_TO_WORLD;
+                let under = center[2] + radius * 0.3 < water;
+                if self.submerged.get(&unit.id).is_some_and(|&was| was != under) {
+                    for index in 0..8 {
+                        let angle = f64::from(index) * std::f64::consts::TAU / 8.0;
+                        let at = [center[0] + angle.cos() * radius * 0.6, center[1] + angle.sin() * radius * 0.6, water + 0.5];
+                        self.add(Puff { shape: Shape::Wake, at, rise: 4.0, born: time, life: 1.2, size: (radius * 0.45) as f32, growth: 1.8, height_share: 0.5, color: FOAM, fade_to: FOAM_OLD, dense: false });
+                    }
+                }
+                submerged.insert(unit.id, under);
+            });
+            self.submerged = submerged;
+        }
         if let Some(water) = water {
             merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
                 let Some(before) = before else { return };
@@ -1231,8 +1320,11 @@ impl Effects {
         let mut next_ends = Vec::with_capacity(ends.len());
         merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
             let Some(before) = before else { return };
-            let tracked = looks.get(usize::from(unit.blueprint)).is_some_and(|look| look.base.is_some_and(Shape::leaves_tracks) || look.shape.leaves_tracks());
-            if !tracked || unit.built_permille < 1000 {
+            let look = looks.get(usize::from(unit.blueprint));
+            let tracked = look.is_some_and(|look| look.base.is_some_and(Shape::leaves_tracks) || look.shape.leaves_tracks());
+            // Heavy walkers leave footprints instead, a pair a stride, and kick up dust.
+            let stomps = look.and_then(|look| look.base).filter(|legs| matches!(legs, Shape::HeavyWalkerLegs | Shape::CommanderLegs));
+            if !(tracked || stomps.is_some()) || unit.built_permille < 1000 {
                 return;
             }
             let at: [f64; 3] = std::array::from_fn(|axis| {
@@ -1243,7 +1335,11 @@ impl Effects {
                 return;
             }
             let width = f64::from(unit.radius) * RAW_TO_WORLD * 1.6;
-            let spacing = width * TRACK_SPACING;
+            let size = look.map_or(0.0, |look| f64::from(look.size));
+            let (spacing, length) = match stomps {
+                Some(legs) => (size * f64::from(legs.stride_share()), size * 0.16),
+                None => (width * TRACK_SPACING, width * TRACK_SPACING * 1.7),
+            };
             let last = ends.binary_search_by_key(&unit.id, |end| end.0).ok().map_or(at, |index| ends[index].1);
             let (dx, dy) = (at[0] - last[0], at[1] - last[1]);
             let distance = dx.hypot(dy);
@@ -1258,17 +1354,21 @@ impl Effects {
                     let share = step as f64 * spacing / distance;
                     let spot: [f64; 3] = std::array::from_fn(|axis| last[axis] + (at[axis] - last[axis]) * share);
                     end = spot;
-                    // Ground still freshly marked is left as it is.
-                    let cell = ((spot[0] / TRACK_CELL).floor() as i64, (spot[1] / TRACK_CELL).floor() as i64);
-                    if self.track_cells.get(&cell).is_some_and(|&born| (0.0..TRACK_LIFE - TRACK_FADE).contains(&(time - born))) {
-                        continue;
+                    if stomps.is_some() {
+                        self.add(Puff { shape: Shape::Smoke, at: [spot[0], spot[1], spot[2] - size * 0.4], rise: 2.0, born: time, life: 1.2, size: (size * 0.12) as f32, growth: 1.8, height_share: 0.6, color: DUST, fade_to: DUST, dense: false });
+                    } else {
+                        // Ground still freshly marked is left as it is.
+                        let cell = ((spot[0] / TRACK_CELL).floor() as i64, (spot[1] / TRACK_CELL).floor() as i64);
+                        if self.track_cells.get(&cell).is_some_and(|&born| (0.0..TRACK_LIFE - TRACK_FADE).contains(&(time - born))) {
+                            continue;
+                        }
+                        self.track_cells.insert(cell, time);
                     }
-                    self.track_cells.insert(cell, time);
                     if self.tracks.len() >= MAX_TRACKS {
                         self.tracks.pop_front();
                     }
                     // Each stretch reaches back over the one before, so that they join.
-                    self.tracks.push_back(Track { at: spot, width: width as f32, length: (spacing * 1.7) as f32, heading, born: time });
+                    self.tracks.push_back(Track { at: spot, width: width as f32, length: length as f32, heading, born: time });
                 }
             }
             next_ends.push((unit.id, end));

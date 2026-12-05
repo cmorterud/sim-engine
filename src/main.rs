@@ -1485,6 +1485,7 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
                 shown: &current,
                 beams: Some(links::work_beams(&previous, &current, 1.0)),
                 beam_time: f64::from(tick) * TICK_DURATION.as_secs_f64(),
+                wave_time: f64::from(tick) * TICK_DURATION.as_secs_f64(),
             };
             scene.build(&frame, &features, &mut instances);
             let picture = tick >= view.tick && (tick - view.tick).is_multiple_of(view.every.max(1));
@@ -2687,6 +2688,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                             // close: zoomed out to icons, they would be clutter.
                             beams: (camera.altitude() < ICON_ALTITUDE).then(|| beams.clone()),
                             beam_time,
+                            wave_time: wave_clock.elapsed().as_secs_f64(),
                         };
                         let drawn_units_and_shells = world_scene.build(&frame, &map_features, &mut scene_instances).units_and_shells;
                         if let Some(blueprint) = placing {

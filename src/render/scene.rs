@@ -49,6 +49,9 @@ pub struct FrameInputs<'a> {
     pub beams: Option<Vec<WorkBeam>>,
     /// The clock the beams' pulses move on, in seconds.
     pub beam_time: f64,
+    /// The clock the waves move on, in seconds, as the water is drawn with it, so that ships
+    /// ride the swell the water shows.
+    pub wave_time: f64,
 }
 
 /// What a frame drew, for the autotest's report.
@@ -80,6 +83,8 @@ impl WorldScene {
         let FrameInputs { previous, current, alpha, eye, .. } = *frame;
         let (motion, effects, looks) = (&mut self.motion, &mut self.effects, &self.looks);
         motion.time = (f64::from(previous.tick) + alpha) * TICK_DURATION.as_secs_f64();
+        motion.wave_time = frame.wave_time;
+        motion.water = map.water;
         motion.note_shots(&previous.projectiles, &current.projectiles, &current.units, looks);
         motion.note_doors(&previous.silo_doors, &current.silo_doors);
         motion.note_arms(&previous.arms, &current.arms);

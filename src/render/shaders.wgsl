@@ -206,6 +206,7 @@ const ENGINEER_FOLD: vec2<f32> = vec2<f32>(1.75, -1.85);
 const TAU: f32 = 6.2831853;
 // How far a leg swings either way, in radians, and how far a gun kicks back, as a share of the unit.
 const SWING_ANGLE: f32 = 0.45;
+const FOOT_LIFT: f32 = 0.22;
 const RECOIL_DISTANCE: f32 = 0.09;
 // A muzzle flash's color, in linear light, and how bright pulsing lights are while idle.
 const FLASH_COLOR: vec3<f32> = vec3<f32>(1.0, 0.75, 0.3);
@@ -257,6 +258,19 @@ fn pitched(moved: Animated, pivot: vec2<f32>, angle: f32) -> Animated {
     return Animated(vec3<f32>(moved.position.x, turned), vec3<f32>(moved.normal.x, normal));
 }
 
+// A leg's angle forward of straight down, and how far its foot is lifted from 0 to 1, at
+// `phase` through its stride: the first half planted, sweeping back evenly from SWING_ANGLE
+// ahead to as far behind, the second lifted and swinging forward again. render::instances
+// works out the same to lower the body as the planted leg leans.
+fn gait(phase: f32) -> vec2<f32> {
+    let through = fract(phase);
+    if (through < 0.5) {
+        return vec2<f32>(SWING_ANGLE * (1.0 - 4.0 * through), 0.0);
+    }
+    let swing = (through - 0.5) * 2.0;
+    return vec2<f32>(SWING_ANGLE * (2.0 * smoothstep(0.0, 1.0, swing) - 1.0), sin(swing * 3.1415927));
+}
+
 // Moves a vertex of a moving part, in the shape's own space, by the instance's phase (the
 // hull color's last byte) and action (the glow's last byte).
 fn animate(position: vec3<f32>, normal: vec3<f32>, flags: u32, pivot: vec3<f32>, instance: InstanceInput) -> Animated {
@@ -273,14 +287,19 @@ fn animate(position: vec3<f32>, normal: vec3<f32>, flags: u32, pivot: vec3<f32>,
         turned = vec3<f32>(turned.x * c - turned.y * s, turned.x * s + turned.y * c, turned.z);
     }
     if ((flags & SWING) != 0u) {
-        // Each leg swings about its hip, the left forward as the right goes back.
-        let side = select(-1.0, 1.0, pivot.x > 0.0);
-        let angle = sin(phase * TAU) * SWING_ANGLE * side;
+        // Each leg swings about its hip, half a stride apart from the other, by how much the
+        // walker is walking (the action, for legs). Planted, a foot sweeps back at the pace
+        // the walker goes; lifted, it swings forward again.
+        let side = select(0.0, 0.5, pivot.x > 0.0);
+        let step = gait(phase + side);
+        let angle = step.x * action;
         let c = cos(angle);
         let s = sin(angle);
         let arm = point.yz - pivot.yz;
         let swung = pivot.yz + vec2<f32>(arm.x * c - arm.y * s, arm.x * s + arm.y * c);
-        point = vec3<f32>(point.x, swung.x, swung.y);
+        // The knee bends as the foot lifts: the further down the leg, the higher it rises.
+        let lift = step.y * action * FOOT_LIFT * max(pivot.z - point.z, 0.0);
+        point = vec3<f32>(point.x, swung.x, swung.y + lift);
         turned = vec3<f32>(turned.x, turned.y * c - turned.z * s, turned.y * s + turned.z * c);
     }
     if ((flags & RECOIL) != 0u) {
