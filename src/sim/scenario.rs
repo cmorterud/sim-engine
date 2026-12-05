@@ -348,6 +348,8 @@ pub enum MapSource {
     Teams(std::sync::Arc<MapData>, usize),
     Playtest,
     Scenario(std::sync::Arc<super::playtest_scenarios::PlaytestScenario>),
+    /// A lesson of the tutorial (`super::lessons`).
+    Lesson(std::sync::Arc<super::lessons::Lesson>),
 }
 
 impl MapSource {
@@ -385,6 +387,7 @@ impl MapSource {
             Self::Map(map) | Self::Teams(map, _) => map.map_units,
             Self::Playtest => super::playtest::MAP_UNITS,
             Self::Scenario(_) => super::playtest_scenarios::MAP_UNITS,
+            Self::Lesson(_) => super::lessons::MAP_UNITS,
         }
     }
 
@@ -395,6 +398,7 @@ impl MapSource {
             Self::Teams(map, per_team) => from_map_teams(map, seed, *per_team).expect("checked by MapSource::teams"),
             Self::Playtest => super::playtest::playtest(seed),
             Self::Scenario(scenario) => scenario.build(seed, true),
+            Self::Lesson(lesson) => lesson.build(seed),
         }
     }
 }
