@@ -1,4 +1,5 @@
 //! Recording matches as replays and playing them back (src/replay.rs, src/driver.rs).
+#![allow(clippy::disallowed_types)]
 
 use sim_engine::ai::Difficulty;
 use sim_engine::ai_strategy::Strategy;
@@ -42,15 +43,18 @@ fn a_played_match_is_recorded_with_the_players_orders_and_plays_back_the_same() 
     let scenario = map.resolve(1).unwrap().scenario(seed);
     let commander = scenario.world.units[0].0;
     let source = CommandSource::PlayerVsAi { seed, difficulty: Difficulty::Normal, strategy: Strategy::balanced() };
-    let driver = SimDriver::start_recorded(scenario, source, false, DriverOptions::default(), Some(header(&map, seed)));
+    // Paused, so that the order is there for the first tick.
+    let options = DriverOptions { start_paused: true, ..DriverOptions::default() };
+    let driver = SimDriver::start_recorded(scenario, source, false, options, Some(header(&map, seed)));
     driver.send(SimCommand::Move { units: vec![commander], goal: Vec2Fp::new(fp_int(900), fp_int(900)) });
+    driver.set_paused(false);
     wait_for_tick(&driver, 450);
     let replay = driver.replay().expect("the match is recorded");
     drop(driver);
 
     assert!(replay.end.tick >= 450 && replay.checksums.len() >= 4);
     let first = &replay.ticks[0];
-    assert_eq!(first.commands[0].player, PlayerId(0), "the person's order comes first, as theirs");
+    assert_eq!((first.tick, first.commands[0].player), (0, PlayerId(0)), "the person's order comes first on the first tick, as theirs");
     assert!(replay.ticks.iter().flat_map(|tick| &tick.commands).any(|given| given.player == PlayerId(1)), "the AI's orders are recorded as player 1's");
     assert_eq!(replay.verify(), Ok(None), "every checksum matches on playing it back");
 

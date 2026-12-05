@@ -720,14 +720,7 @@ fn main() {
             ));
         }
     };
-    // The same map as settings, for a replay to make it again.
-    let map_ref = match (&options.scenario, &options.generate, options.map.as_ref().and_then(|name| name.to_str())) {
-        (Some(id), _, _) => MapRef::Scenario { id: id.clone() },
-        (None, Some(choices), _) => MapRef::Generated { choices: choices.clone() },
-        (None, None, None) => MapRef::Skirmish,
-        (None, None, Some("playtest")) => MapRef::Playtest,
-        (None, None, Some(name)) => MapRef::Bundled { name: name.to_string() },
-    };
+    let map_ref = map_ref_of(&options);
     if options.sound_check {
         sound_check();
         return;
@@ -820,6 +813,23 @@ fn main() {
             run_windowed(seed, options, map_source, map_ref, None).await;
         }
     });
+}
+
+/// The map the options choose, as settings that make it again, for a replay. A map file's
+/// text goes in whole, so that the replay plays without the file. Options that do not make a
+/// map, a bad map file among them, come out as the skirmish map; `main` has refused them already.
+fn map_ref_of(options: &Options) -> MapRef {
+    match (&options.scenario, &options.generate, options.map.as_deref()) {
+        (Some(id), _, _) => MapRef::Scenario { id: id.clone() },
+        (None, Some(choices), _) => MapRef::Generated { choices: choices.clone() },
+        (None, None, None) => MapRef::Skirmish,
+        (None, None, Some(name)) if name.to_str() == Some("playtest") => MapRef::Playtest,
+        (None, None, Some(name)) => match map_file_text(name) {
+            Some(Ok(toml)) => MapRef::Custom { toml },
+            Some(Err(_)) => MapRef::Skirmish,
+            None => MapRef::Bundled { name: name.to_string_lossy().into_owned() },
+        },
+    }
 }
 
 /// A replay file read, checked that this game plays it, and kept for the rest of the run, with
