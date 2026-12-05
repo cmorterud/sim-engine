@@ -29,6 +29,24 @@
        the landing page says nothing of a commit. -->
   <meta name="deployed-commit" content="__DEPLOYED_COMMIT__">
   <meta name="deployed-commit-date" content="__DEPLOYED_COMMIT_DATE__">
+  <!-- The game's graphics library asks WebGPU for every limit it knows, among them
+       maxInterStageShaderComponents, which the WebGPU standard has since dropped; browsers
+       refuse a device asked for a limit they do not know. So limits the adapter does not have
+       are left out of the request, before the game starts. -->
+  <script>
+    if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
+      const requestDevice = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = function (descriptor) {
+        const limits = descriptor && descriptor.requiredLimits;
+        if (limits) {
+          const known = {};
+          for (const key of Object.keys(limits)) if (key in this.limits) known[key] = limits[key];
+          descriptor = { ...descriptor, requiredLimits: known };
+        }
+        return requestDevice.call(this, descriptor);
+      };
+    }
+  </script>
   <!-- trunk builds the game for the browser and wires it in here. It loads while the player
        picks a map, and starts only when the address has options (see parse_options). -->
   <link data-trunk rel="rust" data-bin="sim-engine" data-wasm-opt="3" />
@@ -431,13 +449,13 @@
         <dt>Arrow keys</dt><dd>Pan the view</dd>
         <dt>Letter keys</dt><dd>The key in the corner of each button. Hover over a button for what it does</dd>
       </dl>
-      <p class="note">Plays best with a mouse and keyboard, in a browser with WebGL2. The browser's back button returns here. <a href="https://github.com/cmorterud/sim-engine">Source on GitHub</a>.</p>
+      <p class="note">Plays best with a mouse and keyboard, in a browser with WebGPU or WebGL2. The browser's back button returns here. <a href="https://github.com/cmorterud/sim-engine">Source on GitHub</a>.</p>
       <p class="note" id="deployed" hidden>This is the game as of commit <a id="deployed-link"><code id="deployed-commit"></code></a><span id="deployed-date"></span>.</p>
     </div>
   </div>
 
   <div id="status" hidden>
-    <p>Loading sim-engine&hellip;<br><small>Needs a browser with WebGL2.</small></p>
+    <p>Loading sim-engine&hellip;<br><small>Needs a browser with WebGPU or WebGL2.</small></p>
   </div>
 
   <script>

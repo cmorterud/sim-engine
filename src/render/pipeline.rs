@@ -157,6 +157,39 @@ pub enum Quality {
     High,
 }
 
+/// The browser's graphics: WebGPU where the browser offers an adapter for it, else WebGL2.
+/// `?gpu=webgl` asks for WebGL2 anyway, to compare the two or to get round a browser's faulty
+/// WebGPU. Asking for an adapter here, before wgpu does, is how to tell: a browser can have
+/// `navigator.gpu` and still give no adapter, as on a blocklisted graphics card, and by the time
+/// wgpu found that out the canvas would already be a WebGPU canvas, which cannot become WebGL2.
+#[cfg(target_arch = "wasm32")]
+async fn web_backend() -> wgpu::Backends {
+    use wasm_bindgen::JsCast;
+    let wanted_webgl = web_sys::window()
+        .and_then(|window| window.location().search().ok())
+        .and_then(|search| web_sys::UrlSearchParams::new_with_str(&search).ok())
+        .and_then(|params| params.get("gpu"))
+        .is_some_and(|name| name == "webgl" || name == "webgl2");
+    if wanted_webgl {
+        return wgpu::Backends::GL;
+    }
+    let adapter = async {
+        let navigator = js_sys::Reflect::get(&js_sys::global(), &"navigator".into()).ok()?;
+        let gpu = js_sys::Reflect::get(&navigator, &"gpu".into()).ok().filter(|gpu| !gpu.is_undefined() && !gpu.is_null())?;
+        let request = js_sys::Reflect::get(&gpu, &"requestAdapter".into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
+        let options = js_sys::Object::new();
+        js_sys::Reflect::set(&options, &"powerPreference".into(), &"high-performance".into()).ok()?;
+        let promise = request.call1(&gpu, &options).ok()?.dyn_into::<js_sys::Promise>().ok()?;
+        wasm_bindgen_futures::JsFuture::from(promise).await.ok().filter(|adapter| !adapter.is_null() && !adapter.is_undefined())
+    };
+    if adapter.await.is_some() {
+        wgpu::Backends::BROWSER_WEBGPU
+    } else {
+        log::warn!("WebGPU gives no adapter here: drawing with WebGL2");
+        wgpu::Backends::GL
+    }
+}
+
 impl Quality {
     /// By name, for --quality and ?quality=.
     pub fn parse(name: &str) -> Option<Self> {
@@ -231,10 +264,16 @@ pub struct FrameScene<'a> {
 }
 
 pub struct Renderer {
+    /// What draws: in the browser, WebGPU or WebGL2.
+    backend: wgpu::Backend,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    /// The format everything draws in: the surface's, or its sRGB twin (`new_async`).
+    draw_format: wgpu::TextureFormat,
+    /// Where a frame is drawn before it is copied onto a surface of another format.
+    staging: Option<FrameStaging>,
     /// Depth, with a stencil that lets each pixel be shadowed only once.
     depth_format: wgpu::TextureFormat,
     samples: u32,
@@ -332,6 +371,30 @@ pub struct Renderer {
 
 /// What the scene draws into before it lands in the window: depth, and with more than one
 /// sample per pixel, the color that is then averaged down into the window.
+/// A frame's own sRGB picture, for a surface that has no sRGB format (a WebGPU canvas): the
+/// frame is drawn here as it would be on the desktop, then copied onto the surface byte for byte.
+struct FrameStaging {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl FrameStaging {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("frame staging"),
+            size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Self { texture, view }
+    }
+}
+
 struct SceneTargets {
     depth: wgpu::TextureView,
     color: Option<wgpu::TextureView>,
@@ -402,6 +465,11 @@ impl Renderer {
         self.quality = quality;
     }
 
+    /// What draws: in the browser, WebGPU or WebGL2.
+    pub const fn backend(&self) -> wgpu::Backend {
+        self.backend
+    }
+
     pub const fn quality(&self) -> Quality {
         self.quality
     }
@@ -418,7 +486,7 @@ impl Renderer {
         }
         if self.bloom.is_none() {
             let started = Instant::now();
-            let effect = Bloom::new(&self.device, self.config.format, self.config.width, self.config.height, self.samples);
+            let effect = Bloom::new(&self.device, self.draw_format, self.config.width, self.config.height, self.samples);
             let multisample = wgpu::MultisampleState { count: self.samples, ..Default::default() };
             let pipelines = ScenePipelines::new(&self.device, &self.scene_layout, &self.shader, bloom::HDR_FORMAT, self.depth_format, multisample);
             log::info!("bloom set up in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
@@ -461,9 +529,13 @@ impl Renderer {
     pub async fn new_async(window: Arc<Window>, heights: &HeightField, fog_side: Option<usize>) -> Self {
         let size = window.inner_size();
         let icon_scale = window.scale_factor() as f32;
-        // In the browser, WebGL2, which every current browser has. This version of wgpu asks
-        // WebGPU for a limit that browsers have since dropped, so they refuse the device.
-        let backends = if cfg!(target_arch = "wasm32") { wgpu::Backends::GL } else { wgpu::Backends::PRIMARY };
+        // In the browser, WebGPU where it gives an adapter, and WebGL2, which every current
+        // browser has, where it does not. A canvas holds only one kind of context, so which is
+        // settled before the surface is made (`web_backend`).
+        #[cfg(target_arch = "wasm32")]
+        let backends = web_backend().await;
+        #[cfg(not(target_arch = "wasm32"))]
+        let backends = wgpu::Backends::PRIMARY;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
             ..Default::default()
@@ -476,6 +548,7 @@ impl Renderer {
         }).await
         .expect("a graphics adapter is available");
         log::info!("adapter: {:?}", adapter.get_info());
+        let backend = if backends == wgpu::Backends::BROWSER_WEBGPU { wgpu::Backend::BrowserWebGpu } else { adapter.get_info().backend };
         let (device, queue) = adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("device"),
@@ -489,15 +562,20 @@ impl Renderer {
         .expect("the graphics device is available");
 
         let capabilities = surface.get_capabilities(&adapter);
-        let format = capabilities
+        let surface_format = capabilities
             .formats
             .iter()
             .copied()
             .find(wgpu::TextureFormat::is_srgb)
             .unwrap_or(capabilities.formats[0]);
+        // Everything draws into an sRGB target, as on the desktop. A WebGPU canvas offers only
+        // plain formats, so a frame is drawn into an sRGB texture of its own and copied onto the
+        // canvas (`FrameStaging`): drawn into the plain format, every color came out too dark,
+        // and even into an sRGB view of the canvas, multisampled drawing resolved too dark.
+        let format = surface_format.add_srgb_suffix();
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
+            usage: if format == surface_format { wgpu::TextureUsages::RENDER_ATTACHMENT } else { wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST },
+            format: surface_format,
             width: size.width.max(1),
             height: size.height.max(1),
             present_mode: wgpu::PresentMode::AutoVsync,
@@ -840,12 +918,16 @@ impl Renderer {
         let height_ranges = HeightRanges::new(heights.samples(), heights.heights());
 
         let targets = SceneTargets::new(&device, config.width, config.height, format, depth_format, msaa_samples);
+        let staging = (format != surface_format).then(|| FrameStaging::new(&device, format, config.width, config.height));
         let instance_buffer = InstanceBuffer::new(&device, 16_384);
         Self {
+            backend,
             surface,
             device,
             queue,
+            staging,
             config,
+            draw_format: format,
             depth_format,
             samples: msaa_samples,
             targets,
@@ -970,7 +1052,10 @@ impl Renderer {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
-        self.targets = SceneTargets::new(&self.device, width, height, self.config.format, self.depth_format, self.samples);
+        self.targets = SceneTargets::new(&self.device, width, height, self.draw_format, self.depth_format, self.samples);
+        if self.staging.is_some() {
+            self.staging = Some(FrameStaging::new(&self.device, self.draw_format, width, height));
+        }
         if let Some((effect, _)) = &mut self.bloom {
             effect.resize(&self.device, width, height);
         }
@@ -1286,13 +1371,20 @@ impl Renderer {
                 return;
             }
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let staging = self.staging.take();
+        let view = staging.as_ref().map_or(&surface_view, |staging| &staging.view);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
-        self.encode(&mut encoder, &view);
+        self.encode(&mut encoder, view);
         if let Some(timer) = &mut self.gpu_timer {
             timer.resolve(&mut encoder);
         }
-        let extra = ui.map_or_else(Vec::new, |ui| self.encode_ui(&mut encoder, &view, ui));
+        let extra = ui.map_or_else(Vec::new, |ui| self.encode_ui(&mut encoder, view, ui));
+        if let Some(staging) = &staging {
+            // The same bytes: formats that differ only in being sRGB copy one to the other.
+            encoder.copy_texture_to_texture(staging.texture.as_image_copy(), frame.texture.as_image_copy(), wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 });
+        }
+        self.staging = staging;
         self.queue.submit(extra.into_iter().chain([encoder.finish()]));
         if let Some(timer) = &mut self.gpu_timer {
             timer.after_submit(&self.device);
@@ -1327,7 +1419,7 @@ impl Renderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: self.config.format,
+            format: self.draw_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
@@ -1369,7 +1461,7 @@ impl Renderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: self.config.format,
+            format: self.draw_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -1396,7 +1488,7 @@ impl Renderer {
         let slice = readback.slice(..);
         slice.map_async(wgpu::MapMode::Read, |result| result.expect("capture buffer maps"));
         self.device.poll(wgpu::Maintain::Wait);
-        let is_rgba = matches!(self.config.format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb);
+        let is_rgba = matches!(self.draw_format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb);
         let mut pixels = Vec::with_capacity((width * height * 4) as usize);
         {
             let mapped = slice.get_mapped_range();

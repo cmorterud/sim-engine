@@ -579,6 +579,22 @@ fn map_file_text(name: &std::path::Path) -> Option<Result<String, String>> {
     })
 }
 
+/// The frame rate, the last tick's time and what draws, as `window.simEngineStats` on the page,
+/// for measuring the browser build from outside (a test script, or the console).
+#[cfg(target_arch = "wasm32")]
+fn publish_frame_stats(fps: f64, tick_ms: f64, tick: u32, backend: wgpu::Backend) {
+    let stats = js_sys::Object::new();
+    let backend = match backend {
+        wgpu::Backend::BrowserWebGpu => "webgpu",
+        wgpu::Backend::Gl => "webgl2",
+        _ => "other",
+    };
+    for (key, value) in [("fps", fps.into()), ("tickMs", tick_ms.into()), ("tick", f64::from(tick).into()), ("backend", backend.into())] {
+        let _ = js_sys::Reflect::set(&stats, &key.into(), &value);
+    }
+    let _ = js_sys::Reflect::set(&js_sys::global(), &"simEngineStats".into(), &stats);
+}
+
 /// Why a match cannot start, from options that ask for one that cannot be: a map or scenario
 /// that does not exist, or a map that cannot be generated. In a terminal it is printed, and the
 /// program exits failing. In the browser, where the page has already put up its loading line
@@ -3321,10 +3337,13 @@ async fn run_windowed(mut seed: u64, options: Options, mut map_source: MapSource
                             let blue = session.current.units.iter().filter(|unit| unit.team == Team::Blue).count();
                             let red = session.current.units.len() - blue;
                             window.set_title(&format!(
-                                "sim-engine | {fps:.0} FPS | tick {tick_ms:.1} ms | Blue {blue} vs Red {red} visible | {} shells | {} selected",
+                                "sim-engine | {fps:.0} FPS | tick {tick_ms:.1} ms | Blue {blue} vs Red {red} visible | {} shells | {} selected | {:?}",
                                 session.current.projectiles.len(),
                                 selection.selected().len(),
+                                renderer.backend(),
                             ));
+                            #[cfg(target_arch = "wasm32")]
+                            publish_frame_stats(fps, tick_ms, session.current.tick, renderer.backend());
                             title_timer = Instant::now();
                             title_frames = 0;
                         }
