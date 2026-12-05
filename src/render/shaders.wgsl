@@ -239,6 +239,8 @@ const WEAR_NONE: u32 = 0u;
 const WEAR_GROUND: u32 = 1u;
 const WEAR_SEA: u32 = 2u;
 const WEAR_SEAMS: u32 = 3u;
+// The bit of an instance's marks that says it is a vehicle's or ship's (instances::MARKS_MOBILE).
+const MARKS_MOBILE: u32 = 256u;
 // Track links along a vehicle's length (ride::LINKS), how dark the gaps between them are, and
 // how far apart on screen, in links a pixel, the pattern has faded to its mean.
 const TREAD_LINKS: f32 = 14.0;
@@ -268,6 +270,9 @@ struct InstanceInput {
     @location(6) color: vec4<f32>,
     @location(7) hull: vec4<f32>,
     @location(8) glow: vec4<f32>,
+    // A hull number from 10 to 99 in the low byte, with MARKS_MOBILE set for a vehicle or ship
+    // (instances::marks); 0 for nothing painted.
+    @location(11) marks: u32,
 };
 
 struct UnitOutput {
@@ -286,10 +291,9 @@ struct UnitOutput {
     // A track's or wheel's place along its links, which crawl as it drives, and 1 if it is
     // one, 0 otherwise.
     @location(7) tread: vec2<f32>,
-    // Where the point is on the shape, in armor plates from its middle (`PLATE_SHARE`): across
-    // the plane its face lies in (its top's, or for a side, along it and up), then along the
-    // side it faces, then how far up its box it is, from 0 at the foot to 1 at the top. For the
-    // panel seams and grime, which stay put on the shape as it moves.
+    // Where the point is on the shape, in armor plates from its middle (`PLATE_SHARE`), along
+    // its own right, forward and up, then how far up its box it is, from 0 at the foot to 1 at
+    // the top. For the panel seams, grime and markings, which stay put on the shape as it moves.
     @location(8) body: vec4<f32>,
 };
 
@@ -486,15 +490,18 @@ fn vs_unit(
     out.albedo = mix(linear, to_linear(instance.color.rgb), morph);
     out.normal = (model * vec4<f32>(moved.normal, 0.0)).xyz;
     out.relative = relative;
-    out.material = kind | (((material >> WEAR_SHIFT) & 3u) << 8u);
+    // The material, how it weathers, and for a vehicle's or ship's hull its number and the row
+    // of plates on its top that the number is painted in: a ship's foredeck, a vehicle's rear deck.
+    let wear = (material >> WEAR_SHIFT) & 3u;
+    out.material = kind | (wear << 8u);
     out.morph = morph;
     let size = vec3<f32>(length(instance.m0.xyz), length(instance.m1.xyz), length(instance.m2.xyz));
     let plate = clamp(max(size.x, size.y) * PLATE_SHARE, PLATE_LEAST, PLATE_MOST);
-    let plates = moved.position * size / plate;
-    let facing = abs(moved.normal);
-    let along = select(plates.y, plates.x, facing.y > facing.x);
-    let plane = select(vec2<f32>(along, plates.z), plates.xy, facing.z > max(facing.x, facing.y));
-    out.body = vec4<f32>(plane, along, moved.position.z + 0.5);
+    out.body = vec4<f32>(moved.position * size / plate, moved.position.z + 0.5);
+    if ((instance.marks & MARKS_MOBILE) != 0u && kind == HULL && (wear == WEAR_GROUND || wear == WEAR_SEA)) {
+        let row = select(-1, i32(floor(size.y * 0.47 / (plate * PLATE.y))), wear == WEAR_SEA);
+        out.material = out.material | (u32(clamp(row + 16, 0, 31)) << 10u) | ((instance.marks & 0x7fu) << 15u);
+    }
     out.openness = f32(material >> OPENNESS_SHIFT) / 255.0;
     // Each side's tracks crawl by how far that side has driven, packed into the model's third
     // column's last component: the left's in 255ths in the whole part, the right's in the fraction.
@@ -545,24 +552,73 @@ const RUST_MOST: f32 = 0.4;
 const CHIP_NEAR: f32 = 220.0;
 const CHIP_METAL: vec3<f32> = vec3<f32>(0.11, 0.11, 0.115);
 
+// Hull numbers: dark stencilled paint, a digit's half width and half height and its strokes'
+// half width, in plates, the gap between the two digits' middles, and how far off they are drawn.
+const NUMBER_PAINT: vec3<f32> = vec3<f32>(0.035, 0.038, 0.042);
+const DIGIT_HALF: vec2<f32> = vec2<f32>(0.075, 0.14);
+const DIGIT_STROKE: f32 = 0.018;
+const DIGIT_GAP: f32 = 0.22;
+const MARK_FAR: f32 = 600.0;
+const SHIP_NUMBER_SCALE: f32 = 2.5;
+// Which of a seven-segment digit's strokes are lit, for 0 to 9: top, upper right, lower right,
+// bottom, lower left, upper left, middle, from the lowest bit.
+const DIGIT_STROKES: array<u32, 10> = array<u32, 10>(0x3fu, 0x06u, 0x5bu, 0x4fu, 0x66u, 0x6du, 0x7du, 0x07u, 0x7fu, 0x6fu);
+
+// How far `point` is from a stroke from `start` to `end`.
+fn stroke_distance(point: vec2<f32>, start: vec2<f32>, end: vec2<f32>) -> f32 {
+    let along = end - start;
+    let share = clamp(dot(point - start, along) / dot(along, along), 0.0, 1.0);
+    return length(point - start - along * share);
+}
+
+// How much of a point at `point` in plates from the middle of the plate it is painted in is
+// covered by the two-digit hull `number`, reading forward, with edges softened by `blur`.
+fn hull_number(point: vec2<f32>, number: u32, blur: f32) -> f32 {
+    let box = vec2<f32>(DIGIT_GAP * 0.5 + DIGIT_HALF.x + DIGIT_STROKE, DIGIT_HALF.y + DIGIT_STROKE);
+    if (any(abs(point) > box + vec2<f32>(blur))) {
+        return 0.0;
+    }
+    let tens = point.x < 0.0;
+    let digit = select(number % 10u, (number / 10u) % 10u, tens);
+    var strokes = DIGIT_STROKES;
+    let lit = strokes[digit];
+    let at = point - vec2<f32>(select(DIGIT_GAP * 0.5, -DIGIT_GAP * 0.5, tens), 0.0);
+    let w = DIGIT_HALF.x;
+    let h = DIGIT_HALF.y;
+    var nearest = 1.0;
+    if ((lit & 1u) != 0u) { nearest = min(nearest, stroke_distance(at, vec2<f32>(-w, h), vec2<f32>(w, h))); }
+    if ((lit & 2u) != 0u) { nearest = min(nearest, stroke_distance(at, vec2<f32>(w, h), vec2<f32>(w, 0.0))); }
+    if ((lit & 4u) != 0u) { nearest = min(nearest, stroke_distance(at, vec2<f32>(w, 0.0), vec2<f32>(w, -h))); }
+    if ((lit & 8u) != 0u) { nearest = min(nearest, stroke_distance(at, vec2<f32>(-w, -h), vec2<f32>(w, -h))); }
+    if ((lit & 16u) != 0u) { nearest = min(nearest, stroke_distance(at, vec2<f32>(-w, 0.0), vec2<f32>(-w, -h))); }
+    if ((lit & 32u) != 0u) { nearest = min(nearest, stroke_distance(at, vec2<f32>(-w, h), vec2<f32>(-w, 0.0))); }
+    if ((lit & 64u) != 0u) { nearest = min(nearest, stroke_distance(at, vec2<f32>(-w, 0.0), vec2<f32>(w, 0.0))); }
+    return 1.0 - smoothstep(DIGIT_STROKE, DIGIT_STROKE + blur, nearest);
+}
+
 // Subtle wear on a painted part (meshes::Shape::wear): seams between armor plates with a bolt
 // at each corner, dust and mud up the lower hull of land units, a dark band and rust streaks
 // at ships' waterlines, and paint chipped from exposed faces close up. All of it is laid out
 // on the shape itself, so it moves with the unit and needs no texture.
-fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec2<f32>, distance: f32, up: f32) -> vec3<f32> {
-    let wear = input.material >> 8u;
+fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec3<f32>, distance: f32, up: f32) -> vec3<f32> {
+    let wear = (input.material >> 8u) & 3u;
     if (wear == WEAR_NONE || !(kind == TRIM || kind == HULL || kind == PANEL)) {
         return albedo;
     }
     var color = albedo;
-    let plane = input.body.xy;
-    let along = input.body.z;
+    let plates = input.body.xyz;
     let rise = input.body.w;
     // How much the face is a side rather than a top, for what runs down sides only.
     let side = 1.0 - smoothstep(0.5, 0.8, abs(up));
+    // Plates lie across a top, and along and up a side, whichever way the side faces: along a
+    // side facing right or left only the forward part changes, and along one facing forward or
+    // back only the rightward part.
+    let top = abs(up) > 0.7;
+    let along = plates.x + plates.y;
+    let plane = select(vec2<f32>(along, plates.z), plates.xy, top);
     if (distance < WEAR_FAR) {
-        let rate = max(plate_rate.x, plate_rate.y);
-        let cell = fract(plane / PLATE);
+        let rate = select(max(plate_rate.x + plate_rate.y, plate_rate.z), max(plate_rate.x, plate_rate.y), top);
+        let cell = fract(plane / PLATE + 0.5);
         let in_from = min(cell, vec2<f32>(1.0) - cell) * PLATE;
         let blur = max(rate, 0.0005);
         // A seam narrower than a pixel is drawn a pixel wide and as much fainter, so that the
@@ -574,6 +630,16 @@ fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec2<f
             let seam = 1.0 - smoothstep(width, width + blur, min(in_from.x, in_from.y));
             let bolt = (1.0 - smoothstep(BOLT_RADIUS, BOLT_RADIUS + blur, length(in_from - vec2<f32>(BOLT_INSET)))) * (1.0 - smoothstep(BOLT_RADIUS, BOLT_RADIUS * 3.0, blur));
             color = color * mix(1.0, SEAM_SHADE, seam * shown) * mix(1.0, BOLT_SHADE, bolt);
+        }
+        let number = (input.material >> 15u) & 0x7fu;
+        // A ship's number, on plates far larger than a vehicle's, is painted larger for its size.
+        let scale = select(1.0, SHIP_NUMBER_SCALE, wear == WEAR_SEA);
+        let stroke_rate = rate / scale;
+        if (number > 0u && distance < MARK_FAR && up > 0.8 && stroke_rate < DIGIT_STROKE * 4.0) {
+            let row = f32(i32((input.material >> 10u) & 31u) - 16);
+            let painted = hull_number(vec2<f32>(plane.x, plane.y - row * PLATE.y) / scale, number, max(stroke_rate, 0.0005));
+            // Gone once its strokes are too thin to read, rather than a smudge.
+            color = mix(color, NUMBER_PAINT, painted * (1.0 - smoothstep(DIGIT_STROKE * 1.5, DIGIT_STROKE * 4.0, stroke_rate)));
         }
         if (distance < CHIP_NEAR && high_quality() && wear != WEAR_SEAMS) {
             // Only on the open faces that knocks reach, not in crowded corners.
@@ -605,7 +671,7 @@ fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec2<f
 fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     // Worked out before any branch, as screen-space rates of change must be.
     let tread_width = fwidth(input.tread.x);
-    let plate_rate = fwidth(input.body.xy);
+    let plate_rate = fwidth(input.body.xyz);
     let kind = input.material & MATERIAL_MASK;
     if (kind == GLOW || input.morph >= 1.0) {
         // With bloom on, glowing parts shine past white and glow, until they turn into dots.

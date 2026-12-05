@@ -1331,7 +1331,7 @@ impl ScenePipelines {
 
         let mesh_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 9 => Uint32, 10 => Float32x3];
         let instance_attributes = wgpu::vertex_attr_array![
-            2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4
+            2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4, 11 => Uint32
         ];
         let unit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("units"),
@@ -1895,6 +1895,7 @@ mod tests {
             color: [1.0, 1.0, 1.0, icon],
             hull: [0; 4],
             glow: [0; 4],
+            marks: 0,
         };
         let begins = 18.0 / LOD_CUBE_RATIO;
         assert!(!is_small(&part(begins * 0.99, 2.5)), "still wholly its model");
