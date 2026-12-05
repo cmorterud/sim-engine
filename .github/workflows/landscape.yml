@@ -1,8 +1,10 @@
 name: Landscape pictures
 
-# Pictures of the land and sea on three maps (`--landscape`), from the pull request and from
-# main, laid side by side, for reviewing changes to how the terrain and water look. Software
-# rendered, so they are for looking at, never compared pixel by pixel as a test.
+# Pictures of the land and sea on three maps (`--landscape`), and of the polish views
+# (`--polish`, data/polish_views.toml: fights, bases, a fleet and scenery from fixed cameras on
+# fixed ticks), from the pull request and from main, laid side by side, for reviewing changes to
+# how the game looks. Software rendered, so they are for looking at, never compared pixel by
+# pixel as a test.
 on:
   pull_request:
     branches: [main]
@@ -12,6 +14,9 @@ on:
       - ".github/workflows/landscape.yml"
       - "scripts/landscape_pairs.py"
       - "scripts/landscape_maps.sh"
+      - "scripts/polish_pairs.py"
+      - "scripts/polish_views.sh"
+      - "data/polish_views.toml"
   workflow_dispatch:
 
 permissions:
@@ -69,6 +74,7 @@ jobs:
         run: |
           cargo build --locked --release
           scripts/landscape_maps.sh ./target/release/sim-engine pictures/after $MAPS
+          scripts/polish_views.sh ./target/release/sim-engine polish/after
 
       # Main's build of the same program, if it has `--landscape` yet.
       - name: Pictures from main
@@ -82,6 +88,12 @@ jobs:
           fi
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --locked --release
           "$GITHUB_WORKSPACE/scripts/landscape_maps.sh" "$GITHUB_WORKSPACE/target/release/sim-engine" "$GITHUB_WORKSPACE/pictures/before" $MAPS
+          # The polish views come from this branch's list, so main's build must have `--polish`.
+          if grep -q -- '--polish' src/main.rs; then
+            "$GITHUB_WORKSPACE/scripts/polish_views.sh" "$GITHUB_WORKSPACE/target/release/sim-engine" "$GITHUB_WORKSPACE/polish/before"
+          else
+            echo "main has no --polish yet; only this branch's polish views are kept."
+          fi
 
       - name: Side by side
         if: github.event_name == 'pull_request'
@@ -90,6 +102,10 @@ jobs:
             python3 scripts/landscape_pairs.py pictures/before pictures/after pictures/pairs | tee pairs.txt
             { echo "## Landscape, main on the left"; echo; echo '```'; cat pairs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -d polish/before ]; then
+            python3 scripts/polish_pairs.py polish/before polish/after polish/pairs | tee polish.txt
+            { echo "## Polish views, main on the left (strips: main above)"; echo; echo '```'; cat polish.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
@@ -97,4 +113,6 @@ jobs:
           path: |
             pictures/pairs
             pictures/after
+            polish/pairs
+            polish/after
           if-no-files-found: error
