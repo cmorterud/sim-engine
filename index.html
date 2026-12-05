@@ -29,6 +29,24 @@
        the landing page says nothing of a commit. -->
   <meta name="deployed-commit" content="__DEPLOYED_COMMIT__">
   <meta name="deployed-commit-date" content="__DEPLOYED_COMMIT_DATE__">
+  <!-- The game's graphics library asks WebGPU for every limit it knows, among them
+       maxInterStageShaderComponents, which the WebGPU standard has since dropped; browsers
+       refuse a device asked for a limit they do not know. So limits the adapter does not have
+       are left out of the request, before the game starts. -->
+  <script>
+    if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
+      const requestDevice = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = function (descriptor) {
+        const limits = descriptor && descriptor.requiredLimits;
+        if (limits) {
+          const known = {};
+          for (const key of Object.keys(limits)) if (key in this.limits) known[key] = limits[key];
+          descriptor = { ...descriptor, requiredLimits: known };
+        }
+        return requestDevice.call(this, descriptor);
+      };
+    }
+  </script>
   <!-- trunk builds the game for the browser and wires it in here. It loads while the player
        reads the landing page or sets up a match, and starts only when the address has options (see parse_options). -->
   <link data-trunk rel="rust" data-bin="sim-engine" data-wasm-opt="3" />
@@ -374,7 +392,7 @@
       <section class="block" aria-labelledby="controls-heading">
         <div class="wrap">
           <h2 id="controls-heading">Controls</h2>
-          <p class="section-lede">Plays best with a mouse and keyboard, in a browser with WebGL2. The browser's back button returns here.</p>
+          <p class="section-lede">Plays best with a mouse and keyboard, in a browser with WebGPU or WebGL2. The browser's back button returns here.</p>
           <dl class="keys">
             <dt>Space</dt><dd>Select your commander, then pick a structure from the bottom bar and left-click to place it</dd>
             <dt>Left-click, drag</dt><dd>Select units</dd>
@@ -764,7 +782,7 @@
   </div>
 
   <div id="status" hidden>
-    <p>Loading sim-engine&hellip;<br><small>Needs a browser with WebGL2.</small></p>
+    <p>Loading sim-engine&hellip;<br><small>Needs a browser with WebGPU or WebGL2.</small></p>
   </div>
 
   <script>
