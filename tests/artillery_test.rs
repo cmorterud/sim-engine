@@ -332,7 +332,8 @@ fn artillery_facing_a_tank(key: &str, setup: bool) -> (SimWorld, SimId, SimId) {
     let range = world.blueprints.get(world.blueprints.id(key)).weapon.expect("artillery has a gun").range.to_num::<i32>();
     let tank = passing_tank(&mut world, point(1_000, 1_000 + range * 3 / 4), point(1_000, 1_000 + range * 3 / 4));
     if !setup {
-        world.ecs.remove_one::<sim_engine::sim::components::Setup>(world.unit_entity(unit).unwrap()).unwrap();
+        let entity = world.unit_entity(unit).unwrap();
+        world.ecs.remove_one::<sim_engine::sim::components::Setup>(entity).unwrap();
     }
     (world, unit, tank)
 }
