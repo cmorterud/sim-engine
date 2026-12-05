@@ -19,6 +19,7 @@ use web_time::Instant;
 
 use crate::ai::{ai_commands, AiBrain, Difficulty};
 use crate::ai_strategy::Strategy;
+use crate::campaign::Director;
 use crate::replay::{Replay, ReplayHeader, Timeline};
 use crate::sim::commands::{PlayerCommand, SimCommand};
 use crate::sim::components::PlayerId;
@@ -89,6 +90,10 @@ pub enum CommandSource {
     AiVsAi { seed: u64, ticks: u32 },
     /// A saved match, played back to where its recording ends.
     Replay(&'static Replay),
+    /// The player commands Blue through `SimDriver::send`, against the script of the campaign
+    /// level at this position in `sim::campaign::all()` (`campaign::Director`). Its world must be
+    /// that level's.
+    Campaign(usize),
 }
 
 /// Extra settings for `SimDriver::start_with`.
@@ -275,6 +280,7 @@ fn run(
 ) -> DriverResult {
     let Scenario { mut world, opening_commands } = scenario;
     let mut brains = brains_for(&world, source);
+    let mut director = director_for(&world, source);
     let mut timeline = match source {
         CommandSource::Replay(replay) => Some(Timeline::new(replay, &world, TIMELINE_COPIES)),
         _ => None,
@@ -283,14 +289,14 @@ fn run(
         if world.match_result.is_some() {
             break;
         }
-        let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains);
+        let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
         record(&mut recording.lock().expect("only this thread writes it"), &world, &given);
         if let Some(timeline) = &mut timeline {
             timeline.note(&world);
         }
     }
     let mut viewer = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
-    let _ = snapshots.send(Arc::new(world.snapshot_for(viewer)));
+    let _ = snapshots.send(snapshot_of(&world, viewer, director.as_ref()));
     let mut next_tick = Instant::now();
     // The tick a seek is playing to, and when it last showed where it had got to.
     let mut seek_to: Option<u32> = None;
@@ -309,7 +315,7 @@ fn run(
                 let arrived = timeline.advance_towards(&mut world, target, SEEK_CHUNK);
                 if arrived || seek_shown.elapsed() >= SEEK_VIEW_INTERVAL {
                     viewer = wanted;
-                    if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
+                    if snapshots.send(snapshot_of(&world, viewer, director.as_ref())).is_err() {
                         break;
                     }
                     seek_shown = Instant::now();
@@ -329,7 +335,7 @@ fn run(
             // the watcher asks for another side's view of it.
             if wanted != viewer {
                 viewer = wanted;
-                if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
+                if snapshots.send(snapshot_of(&world, viewer, director.as_ref())).is_err() {
                     break;
                 }
             }
@@ -344,14 +350,14 @@ fn run(
         let started = Instant::now();
         // A finished match stays on screen until the player leaves it.
         if world.match_result.is_none() {
-            let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains);
+            let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
             record(&mut recording.lock().expect("only this thread writes it"), &world, &given);
             if let Some(timeline) = &mut timeline {
                 timeline.note(&world);
             }
         }
         tick_micros.store(started.elapsed().as_micros() as u32, Ordering::Relaxed);
-        if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
+        if snapshots.send(snapshot_of(&world, viewer, director.as_ref())).is_err() {
             break;
         }
         if paced {
@@ -371,7 +377,7 @@ fn run(
 /// Advances one tick from the command source, with the player's commands since the last tick,
 /// and returns the commands applied, each with its player. Everything that reaches the
 /// simulation goes through here.
-fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], commands: Vec<SimCommand>, brains: &mut [AiBrain]) -> Vec<PlayerCommand> {
+fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], commands: Vec<SimCommand>, brains: &mut [AiBrain], director: &mut Option<Director>) -> Vec<PlayerCommand> {
     // The one human player is player 0.
     let human = |commands: Vec<SimCommand>| commands.into_iter().map(|command| PlayerCommand { player: PlayerId(0), command });
     let given: Vec<PlayerCommand> = match source {
@@ -393,10 +399,39 @@ fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], com
         // The same commands, in the same order, as `ai::advance_ai_vs_ai`.
         CommandSource::AiVsAi { .. } => ai_commands(world, brains),
         CommandSource::Replay(replay) => replay.commands_at(world.current_tick).to_vec(),
+        // The level's script plays the enemy, its first player.
+        CommandSource::Campaign(_) => {
+            let mut pending: Vec<PlayerCommand> = human(commands).collect();
+            if let Some(director) = director.as_mut() {
+                let enemy = world.first_player(crate::sim::components::Team::Red);
+                pending.extend(director.think(world).into_iter().map(|command| PlayerCommand { player: enemy, command }));
+            }
+            pending
+        }
     };
     let bare: Vec<SimCommand> = given.iter().map(|given| given.command.clone()).collect();
     world.advance_tick(&bare);
+    if let Some(director) = director.as_mut() {
+        director.update(world);
+    }
     given
+}
+
+/// The campaign level's script, for a campaign source. A replay of a level plays back the
+/// script's commands from its recording, and shows no objectives: a seek back in time would
+/// leave them where they had got to.
+fn director_for(world: &SimWorld, source: CommandSource) -> Option<Director> {
+    match source {
+        CommandSource::Campaign(level) => Some(Director::new(level, world)),
+        _ => None,
+    }
+}
+
+/// What the viewer sees of the world, with how the campaign level stands, if it is one.
+fn snapshot_of(world: &SimWorld, viewer: Option<Team>, director: Option<&Director>) -> Arc<SimSnapshot> {
+    let mut snapshot = world.snapshot_for(viewer);
+    snapshot.campaign = director.map(Director::status);
+    Arc::new(snapshot)
 }
 
 /// Adds a tick's commands to the recording, if there is one. Call after the tick.
@@ -412,7 +447,7 @@ fn brains_for(world: &SimWorld, source: CommandSource) -> Vec<AiBrain> {
     let (seed, difficulty, strategy) = match source {
         CommandSource::PlayerVsAi { seed, difficulty, strategy } => (seed, difficulty, strategy),
         CommandSource::AiVsAi { seed, .. } => (seed, Difficulty::Normal, Strategy::balanced()),
-        CommandSource::Player | CommandSource::Script { .. } | CommandSource::Replay(_) => return Vec::new(),
+        CommandSource::Player | CommandSource::Script { .. } | CommandSource::Replay(_) | CommandSource::Campaign(_) => return Vec::new(),
     };
     (0..world.players.len()).map(|player| AiBrain::for_player(world, crate::sim::components::PlayerId(player as u8), seed, difficulty, strategy)).collect()
 }
@@ -422,7 +457,7 @@ fn source_done(world: &SimWorld, source: CommandSource) -> bool {
     match source {
         CommandSource::Script { ticks, .. } | CommandSource::AiVsAi { ticks, .. } => world.current_tick >= ticks || world.match_result.is_some(),
         CommandSource::Replay(replay) => world.current_tick >= replay.end.tick || world.match_result.is_some(),
-        CommandSource::Player | CommandSource::PlayerVsAi { .. } => false,
+        CommandSource::Player | CommandSource::PlayerVsAi { .. } | CommandSource::Campaign(_) => false,
     }
 }
 
@@ -439,6 +474,7 @@ struct Inline {
     source: CommandSource,
     opening: Vec<SimCommand>,
     brains: Vec<AiBrain>,
+    director: Option<Director>,
     viewer: Option<Team>,
     speed: u32,
     linger: bool,
@@ -472,6 +508,7 @@ impl SimDriver {
     pub fn start_recorded(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions, record_header: Option<ReplayHeader>) -> Self {
         let Scenario { mut world, opening_commands } = scenario;
         let mut brains = brains_for(&world, source);
+        let mut director = director_for(&world, source);
         let mut recording = record_header.map(Replay::new);
         let mut timeline = match source {
             CommandSource::Replay(replay) => Some(Timeline::new(replay, &world, TIMELINE_COPIES)),
@@ -481,19 +518,20 @@ impl SimDriver {
             if world.match_result.is_some() {
                 break;
             }
-            let given = step(&mut world, source, &opening_commands, Vec::new(), &mut brains);
+            let given = step(&mut world, source, &opening_commands, Vec::new(), &mut brains, &mut director);
             record(&mut recording, &world, &given);
             if let Some(timeline) = &mut timeline {
                 timeline.note(&world);
             }
         }
-        let first = Arc::new(world.snapshot_for(options.viewer));
+        let first = snapshot_of(&world, options.viewer, director.as_ref());
         Self {
             state: std::cell::RefCell::new(Inline {
                 world,
                 source,
                 opening: opening_commands,
                 brains,
+                director,
                 viewer: options.viewer,
                 speed: 1,
                 linger: options.linger,
@@ -542,7 +580,7 @@ impl SimDriver {
         let mut state = self.state.borrow_mut();
         if state.viewer != viewer {
             state.viewer = viewer;
-            let snapshot = Arc::new(state.world.snapshot_for(viewer));
+            let snapshot = snapshot_of(&state.world, viewer, state.director.as_ref());
             state.snapshots.push_back(snapshot);
         }
     }
@@ -607,7 +645,7 @@ impl Inline {
                 while !arrived && started.elapsed() < FRAME_TICK_BUDGET {
                     arrived = timeline.advance_towards(&mut self.world, target, 5);
                 }
-                self.snapshots.push_back(Arc::new(self.world.snapshot_for(self.viewer)));
+                self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));
                 if arrived {
                     self.seek_to = None;
                     self.finished = false;
@@ -641,14 +679,14 @@ impl Inline {
         // A finished match stays on screen until the player leaves it.
         if self.world.match_result.is_none() {
             let commands = std::mem::take(&mut self.pending);
-            let given = step(&mut self.world, self.source, &self.opening, commands, &mut self.brains);
+            let given = step(&mut self.world, self.source, &self.opening, commands, &mut self.brains, &mut self.director);
             record(&mut self.recording, &self.world, &given);
             if let Some(timeline) = &mut self.timeline {
                 timeline.note(&self.world);
             }
         }
         self.tick_micros = started.elapsed().as_micros() as u32;
-        self.snapshots.push_back(Arc::new(self.world.snapshot_for(self.viewer)));
+        self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));
         let interval = tick_interval(self.speed);
         self.next_tick = if self.next_tick + interval > now { self.next_tick + interval } else { now + interval };
         true
