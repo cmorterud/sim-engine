@@ -96,3 +96,21 @@ tick = 60
 frames = 6
 every = 1
 look_at = [2790, 2555, 170]
+
+[[view]]
+name = "coast_close"
+map = "scattered_isles"
+tick = 10
+look_at = [7330, 1420, 260]
+
+[[view]]
+name = "cliffs"
+map = "saddleback"
+tick = 10
+look_at = [4440, 2520, 420]
+
+[[view]]
+name = "cliffs_close"
+map = "saddleback"
+tick = 10
+look_at = [4440, 2500, 200]

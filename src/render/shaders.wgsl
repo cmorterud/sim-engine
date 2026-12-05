@@ -1265,7 +1265,8 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     let footprint = length(fwidth(input.world));
     let contour = abs(fract(height / 8.0) - 0.5);
     let contour_width = max(fwidth(height / 8.0), 0.0001);
-    let strata_coord = height / 9.0 + value_noise(input.world / 45.0) * 1.8;
+    // Layers of uneven thickness: thin beds and thick ones, rather than evenly ruled lines.
+    let strata_coord = height / 9.0 + value_noise(vec2<f32>(height / 31.0, 7.5)) * 2.4 + value_noise(input.world / 45.0) * 1.8;
     let strata_width = fwidth(strata_coord);
 
     let smooth_normal = normalize(surface.xyz);
@@ -1307,6 +1308,21 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     let barren = climate.dirt.w * smoothstep(0.3, 0.6, patches) * (1.0 - damp * 0.6);
     let bare = max(smoothstep(0.66, 0.82, patches) * (0.3 + 0.1 * (1.0 - damp)), barren);
     base = mix(base, mix(climate.dirt.rgb, climate.dirt_damp.rgb, damp), bare);
+    // A patchwork across the map, a few hundred units a patch, so that it does not read as one
+    // carpet: open meadow, paler and yellower; darker clumpy scrub, more of it where it is damp;
+    // and gravel on dry, gentle ground. All from the climate's own colors.
+    let ragged = value_noise(input.world / 23.0 + vec2<f32>(17.0, 29.0)) - 0.5;
+    let field = value_noise(input.world / 480.0 + vec2<f32>(31.7, 9.2)) * 0.7 + value_noise(input.world / 130.0 + vec2<f32>(3.1, 47.5)) * 0.3 + ragged * 0.08;
+    let meadow = (1.0 - smoothstep(0.26, 0.4, field)) * (1.0 - bare);
+    base = mix(base, mix(climate.grass_high.rgb, climate.grass_dry.rgb, 0.4) * 1.04, meadow * 0.4);
+    // Clumps a few units across, evened out far off where they would only shimmer.
+    let clumps = mix(0.5, value_noise(input.world / 7.0 + vec2<f32>(11.0, 5.0)), near);
+    let scrub = smoothstep(0.6, 0.74, field + damp * 0.12) * (1.0 - bare);
+    let scrub_color = mix(climate.grass_lush.rgb, climate.grass_low.rgb, 0.4) * (0.72 + 0.26 * clumps);
+    base = mix(base, scrub_color, scrub * mix(0.35, 0.6, smoothstep(0.4, 0.7, clumps)));
+    let stony = value_noise(input.world / 150.0 + vec2<f32>(71.0, 13.0)) + ragged * 0.18;
+    let gravel = smoothstep(0.8, 0.9, stony) * (1.0 - damp) * (1.0 - smoothstep(0.08, 0.2, 1.0 - smooth_normal.z));
+    base = mix(base, mix(climate.pebble.rgb, climate.dirt.rgb, 0.5) * (0.9 + 0.2 * clumps), gravel * smoothstep(0.3, 0.7, clumps) * 0.45);
     let ground_detail = mix(detail.r * 1.3, detail.g * 1.4, min(bare * 2.5, 1.0));
     base = base * (1.0 + ground_detail * 0.8);
     let speckle = value_noise(input.world / 1.7);
@@ -1322,17 +1338,35 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     }
     let stones = smoothstep(0.88, 0.95, value_noise(input.world / 1.5 + vec2<f32>(17.3, 5.1)));
     base = mix(base, climate.pebble.rgb, stones * near * 0.55);
-    // Rock where it is steep, in layers of lighter and darker stone with dark cracks between.
+    // Rock where it is steep, in layers of lighter and darker stone with dark cracks between,
+    // patterned as seen from the side: along the face and up it, so that it does not smear
+    // down a cliff as a pattern laid from above would.
     let steep = smoothstep(0.18, 0.42, 1.0 - smooth_normal.z);
+    // Each crack sits where one layer meets the next, so that no sliver of bright stone is
+    // left between them to read as a contour line. Layers and cracks fade to their mean once they are too fine on screen to draw cleanly,
+    // so that a far cliff is not combed with shimmering lines.
     let band = fract(strata_coord);
-    let layers = mix(0.86, 1.1, smoothstep(0.2, 0.6, band));
-    let crack = 1.0 - smoothstep(0.0, max(0.04, strata_width * 1.5), abs(band - 0.9));
-    let rock_detail = 1.0 + detail.b * 1.1;
+    let fine = 1.0 - smoothstep(0.12, 0.35, strata_width);
+    let layers = mix(0.98, mix(0.86, 1.1, smoothstep(0.2, 0.6, band)), fine);
+    let crack = (1.0 - smoothstep(0.0, max(0.04, strata_width * 1.5), min(band, 1.0 - band))) * fine;
+    let facing = smooth_normal.xy / max(length(smooth_normal.xy), 0.001);
+    let along_face = dot(input.world, vec2<f32>(-facing.y, facing.x));
+    let blocks = value_noise(vec2<f32>(along_face / 5.0, height / 2.5)) * 0.6 + value_noise(vec2<f32>(along_face / 1.6, height / 0.9)) * 0.4;
+    let joint = abs(fract(along_face / 9.0 + value_noise(vec2<f32>(height / 6.0, along_face / 40.0)) * 0.8) - 0.5);
+    let joints = smoothstep(0.43, 0.49, joint) * fine;
+    let rock_detail = (0.84 + 0.32 * blocks) * (1.0 - 0.22 * joints * steep);
     let rock_tint = mix(climate.rock.rgb, climate.rock_warm.rgb, smoothstep(0.35, 0.65, patches));
-    base = mix(base, rock_tint * layers * (1.0 - 0.22 * crack) * (0.9 + 0.2 * patches) * rock_detail, steep);
-    // Sand along the shore, a little above the water, rippled by the wind.
+    base = mix(base, rock_tint * layers * (1.0 - 0.16 * crack) * (0.9 + 0.2 * patches) * rock_detail, steep);
+    // Scree in the hollows at the foot of slopes: broken stone, paler, in a pebbly spread.
+    let foot = smoothstep(0.04, 0.16, surface.w) * smoothstep(0.04, 0.14, 1.0 - smooth_normal.z) * (1.0 - steep);
+    let rubble = value_noise(input.world / 2.2 + vec2<f32>(5.0, 29.0));
+    base = mix(base, mix(climate.pebble.rgb, rock_tint, 0.4) * (0.8 + 0.4 * rubble), foot * smoothstep(0.3, 0.6, rubble + foot * 0.3) * 0.75);
+    // Sand along the shore, a little above the water, rippled by the wind: a beach a few
+    // strides wide along the water's edge (the shore field), its inland edge wandering.
     let sand_detail = 1.0 + detail.a * 0.45;
-    base = mix(base, climate.sand.rgb * sand_detail, (1.0 - smoothstep(1.0, 5.0, above_water)) * (1.0 - steep));
+    let beach = -shore_distance(input.world) + (value_noise(input.world / 23.0) - 0.5) * 10.0;
+    let sandy = (1.0 - smoothstep(7.0, 15.0, beach)) * (1.0 - smoothstep(4.0, 9.0, above_water));
+    base = mix(base, climate.sand.rgb * sand_detail, sandy * (1.0 - steep));
 
     // Hollows and the feet of slopes are darker, crests a little lighter, so that the shape of
     // the land reads from far away.
