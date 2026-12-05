@@ -1110,6 +1110,19 @@ fn fs_smoke(input: SmokeOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(lit, input.opacity * smoothstep(0.05, 0.6, facing));
 }
 
+// Light from fire, shots and sparks (meshes.rs, `Shape::Flare`), added onto what is behind it:
+// brightest where the ball faces the eye, fading to nothing at its rim, so that it reads as a
+// soft glow rather than a ball, and glows run together where they overlap. How bright it is,
+// from 0 to 1, comes in the hull color's last byte; with bloom on it shines past white.
+const FLARE_GAIN: f32 = 1.6;
+@fragment
+fn fs_flare(input: SmokeOutput) -> @location(0) vec4<f32> {
+    let facing = abs(dot(normalize(input.normal), normalize(-input.relative)));
+    let glow = facing * facing * facing;
+    let gain = select(1.0, globals.post.y, globals.post.x > 0.5);
+    return vec4<f32>(input.albedo * (input.opacity * glow * FLARE_GAIN * gain), 0.0);
+}
+
 // ---- Shield domes ----
 
 // How many hexagons fit across a dome, and the share of its strength each part shows: almost

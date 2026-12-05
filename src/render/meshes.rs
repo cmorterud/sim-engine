@@ -335,10 +335,14 @@ pub enum Shape {
     /// A gull gliding over the coast (`render::life`): a white body, and long wings bent at the
     /// elbow, their tips in the trim color.
     Gull,
+    /// Light from fire, a shot or a spark (`render::effects`): a ball drawn added onto what is
+    /// behind it, brightest where it faces the eye and fading to nothing at its rim, so that
+    /// overlapping glows run together. Stretched along a shot's flight, a glowing streak.
+    Flare,
 }
 
 impl Shape {
-    pub const ALL: [Self; 153] = [
+    pub const ALL: [Self; 154] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -492,6 +496,7 @@ impl Shape {
         Self::Pebble,
         Self::Reed,
         Self::Gull,
+        Self::Flare,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -530,6 +535,7 @@ impl Shape {
                 | Self::Pebble
                 | Self::Reed
                 | Self::Gull
+                | Self::Flare
                 | Self::Apron
                 | Self::Beam
                 | Self::Cable
@@ -571,7 +577,8 @@ impl Shape {
             | Self::Flower
             | Self::Pebble
             | Self::Reed
-            | Self::Gull => wear::NONE,
+            | Self::Gull
+            | Self::Flare => wear::NONE,
             Self::Aircraft
             | Self::Bomber
             | Self::Gunship
@@ -2493,10 +2500,10 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.block([-0.06, 0.0, 0.32], [0.06, 0.012, 0.36]);
         }
         // A tracer: a glowing slug along x, the way it flies, brightest at its nose.
+        // A round's white-hot streak along x: drawn stretched out along its flight.
         Shape::Shell => {
             mesh.paint(Material::Glow);
-            mesh.beam([-0.5, 0.0, 0.0], [0.3, 0.0, 0.0], 0.32, 0.32);
-            mesh.beam([0.3, 0.0, 0.0], [0.5, 0.0, 0.0], 0.5, 0.5);
+            mesh.ball([0.0; 3], 0.5, 8, 4);
         }
         // A round: a dark metal body along x, stepping in to its nose, with its base aglow.
         Shape::Round => {
@@ -2926,6 +2933,10 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         Shape::Fireball => {
             mesh.paint(Material::Fire);
             mesh.ball([0.0; 3], 0.5, 14, 9);
+        }
+        Shape::Flare => {
+            mesh.paint(Material::Glow);
+            mesh.ball([0.0; 3], 0.5, 10, 6);
         }
         Shape::Smoke => {
             mesh.ball([-0.15, -0.12, -0.1], 0.3, 7, 5);
@@ -4542,6 +4553,7 @@ const fn occlusion_ground(shape: Shape) -> Option<bool> {
         | Shape::Fireball
         | Shape::MuzzleFlash
         | Shape::Smoke
+        | Shape::Flare
         | Shape::Wake
         | Shape::Scar
         | Shape::Dome

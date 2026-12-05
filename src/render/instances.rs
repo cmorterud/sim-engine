@@ -30,6 +30,17 @@ pub(super) const RAW_TO_WORLD: f64 = 1.0 / 4096.0;
 const TRACER_WIDTH: f32 = 1.2;
 const TRACER_MAX_WIDTH: f32 = 2.2;
 const TRACER_LENGTH_SHARE: f32 = 4.0;
+/// A gun's round in flight (`build_projectile_instances`): its streak is drawn this share of
+/// how far it flies in a tick, as the eye smears it, and its white-hot core and the glow about
+/// it this share of its width.
+const STREAK_SMEAR: f32 = 0.45;
+const STREAK_CORE: f32 = 0.45;
+const STREAK_HALO: f32 = 3.2;
+/// A missile's motor flame: white-hot at the nozzle, orange behind.
+/// The glow about a round with no blast as it flies.
+const TRACER_GLOW: [f32; 3] = [0.85, 0.6, 0.28];
+const EXHAUST_HOT: [f32; 3] = [1.0, 0.9, 0.7];
+const EXHAUST: [f32; 3] = [1.0, 0.5, 0.15];
 /// A shell far off shows as a dot this many pixels across, as a glint.
 const TRACER_ICON_PX: f32 = 1.5;
 
@@ -2289,6 +2300,11 @@ fn tracer_instance(center: [f64; 3], direction: [f32; 3], length: f32, width: f3
     tracer
 }
 
+/// A glowing streak (`Shape::Flare`), `length` along `direction` and `width` across.
+pub(super) fn streak_instance(center: [f64; 3], direction: [f32; 3], length: f32, width: f32, color: [f32; 3], eye: [f64; 3]) -> UnitInstanceRaw {
+    tracer_instance(center, direction, length, width, color, NO_ICON, eye)
+}
+
 /// A missile, `length` along `direction` and `width` across, pointing the way it flies, up and
 /// down too: its mesh lies along y. Turned only across the ground, a missile climbing from its
 /// launcher, or diving onto its target, flew level, side on to its own trail, and a strategic
@@ -2351,39 +2367,82 @@ pub fn build_projectile_instances(
             let length = dx.hypot(dy);
             if length > 0.0 { [(dx / length) as f32, (dy / length) as f32] } else { NORTH }
         };
+        // How far it flies in a tick, in world units: a fast shot's streak is drawn as long as
+        // the eye smears it, a share of that.
+        let step = {
+            let delta: [f64; 3] = std::array::from_fn(|axis| f64::from(now[axis] - from[axis]) * RAW_TO_WORLD);
+            (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt() as f32
+        };
+        // Light about a shot, added over what is behind it (`Shape::Flare`): a soft streak along
+        // its flight, or a glow at a round's base or a missile's exhaust.
+        let mut glow = |at: [f64; 3], direction: [f32; 3], length: f32, width: f32, color: [f32; 3], strength: f32| {
+            let mut flare = tracer_instance(at, direction, length, width, color, NO_ICON, eye);
+            flare.hull[3] = (strength * 255.0).round().clamp(0.0, 255.0) as u8;
+            out.push(Shape::Flare, flare);
+        };
+        let behind = |at: [f64; 3], direction: [f32; 3], distance: f32| -> [f64; 3] { std::array::from_fn(|axis| at[axis] - f64::from(direction[axis] * distance)) };
+        let mut solid: Vec<(Shape, UnitInstanceRaw)> = Vec::with_capacity(1);
         match projectile.kind {
             ProjectileKind::Shell => {
                 let shot = shot(projectile);
                 let direction = flight(from, now);
                 let round = |length: f32, width: f32| tracer_instance(center, direction, length, width, ROUND_GLOW, TRACER_ICON_PX, eye);
+                // A gun's round is a white-hot streak in a glow of its color, smeared along its
+                // flight as the eye smears it, the faster the longer.
+                let mut streak = |width: f32, color: [f32; 3], solid: &mut Vec<(Shape, UnitInstanceRaw)>| {
+                    let length = (width * TRACER_LENGTH_SHARE).max(step * STREAK_SMEAR);
+                    solid.push((Shape::Shell, tracer_instance(center, direction, length, width * STREAK_CORE, TRACER, TRACER_ICON_PX, eye)));
+                    glow(center, direction, length * 1.3, width * STREAK_HALO, color, 0.6);
+                };
                 match shot.look {
-                    ShotLook::Tracer => {
-                        let width = TRACER_WIDTH * 0.75;
-                        out.push(Shape::Shell, tracer_instance(center, direction, width * TRACER_LENGTH_SHARE * 1.2, width, TRACER, TRACER_ICON_PX, eye));
-                    }
+                    ShotLook::Tracer => streak(TRACER_WIDTH * 0.75, TRACER_GLOW, &mut solid),
                     ShotLook::Cannon => {
                         let splash = (f64::from(projectile.splash) * RAW_TO_WORLD) as f32;
-                        let width = (TRACER_WIDTH + splash * 0.03).min(TRACER_MAX_WIDTH);
-                        out.push(Shape::Shell, tracer_instance(center, direction, width * TRACER_LENGTH_SHARE, width, SHELL, TRACER_ICON_PX, eye));
+                        streak((TRACER_WIDTH + splash * 0.03).min(TRACER_MAX_WIDTH), SHELL, &mut solid);
                     }
                     // A dark round with a glowing base, the bigger the gun the bigger the round.
-                    ShotLook::Artillery | ShotLook::HeavyGun => out.push(Shape::Round, round(ROUND_LENGTH * shot.scale, ROUND_WIDTH * shot.scale)),
-                    ShotLook::Bomb => out.push(Shape::Round, round(ROUND_LENGTH * 0.9 * shot.scale, ROUND_WIDTH * 1.6 * shot.scale)),
-                    ShotLook::Flak => out.push(Shape::Round, round(ROUND_LENGTH * 0.5, ROUND_WIDTH * 0.6)),
+                    ShotLook::Artillery | ShotLook::HeavyGun => {
+                        let (length, width) = (ROUND_LENGTH * shot.scale, ROUND_WIDTH * shot.scale);
+                        solid.push((Shape::Round, round(length, width)));
+                        glow(behind(center, direction, length * 0.55), direction, width * 2.6, width * 2.2, ROUND_GLOW, 0.7);
+                    }
+                    ShotLook::Bomb => solid.push((Shape::Round, round(ROUND_LENGTH * 0.9 * shot.scale, ROUND_WIDTH * 1.6 * shot.scale))),
+                    ShotLook::Flak => {
+                        solid.push((Shape::Round, round(ROUND_LENGTH * 0.5, ROUND_WIDTH * 0.6)));
+                        glow(center, direction, ROUND_WIDTH * 2.0, ROUND_WIDTH * 1.5, ROUND_GLOW, 0.5);
+                    }
                     // Under water a torpedo shows only by the bubbles over it (effects.rs).
                     ShotLook::Torpedo => {
                         if water.is_none_or(|water| center[2] >= water) {
-                            out.push(Shape::Round, round(ROUND_LENGTH * 0.8, ROUND_WIDTH * 0.7));
+                            solid.push((Shape::Round, round(ROUND_LENGTH * 0.8, ROUND_WIDTH * 0.7)));
                         }
                     }
                 }
             }
-            ProjectileKind::Discharge => out.push(Shape::Shell, tracer_instance(center, flight(from, now), DISCHARGE_SIZE * 3.0, DISCHARGE_SIZE, DISCHARGE_SHELL, UNIT_ICON_PX, eye)),
-            ProjectileKind::TacticalMissile => out.push(Shape::Missile, missile_instance(center, missile_way(from, now, heading), 9.0, 3.0, MISSILE, UNIT_ICON_PX, eye)),
-            ProjectileKind::StrategicMissile => out.push(Shape::Missile, missile_instance(center, missile_way(from, now, heading), 20.0, 7.0, NUKE, UNIT_ICON_PX * 1.6, eye)),
-            ProjectileKind::Interceptor => out.push(Shape::Missile, missile_instance(center, missile_way(from, now, heading), 14.0, 5.0, INTERCEPTOR, UNIT_ICON_PX * 1.4, eye)),
+            ProjectileKind::Discharge => {
+                let direction = flight(from, now);
+                solid.push((Shape::Shell, tracer_instance(center, direction, DISCHARGE_SIZE * 3.0, DISCHARGE_SIZE, DISCHARGE_SHELL, UNIT_ICON_PX, eye)));
+                glow(center, direction, DISCHARGE_SIZE * 6.0, DISCHARGE_SIZE * 3.5, DISCHARGE_SHELL, 0.9);
+            }
+            ProjectileKind::TacticalMissile | ProjectileKind::StrategicMissile | ProjectileKind::Interceptor => {
+                let (length, width, color, icon) = match projectile.kind {
+                    ProjectileKind::TacticalMissile => (9.0, 3.0, MISSILE, UNIT_ICON_PX),
+                    ProjectileKind::StrategicMissile => (20.0, 7.0, NUKE, UNIT_ICON_PX * 1.6),
+                    _ => (14.0, 5.0, INTERCEPTOR, UNIT_ICON_PX * 1.4),
+                };
+                let way = missile_way(from, now, heading);
+                solid.push((Shape::Missile, missile_instance(center, way, length, width, color, icon, eye)));
+                // Its motor's flame: a white-hot glow at its tail, flickering, and a longer,
+                // fainter one trailing behind it.
+                let flicker = 0.85 + 0.15 * ((projectile.id.0.wrapping_mul(2_654_435_761) ^ (now[0] as u32)) % 100) as f32 / 100.0;
+                glow(behind(center, way, length * 0.6), way, width * 1.6 * flicker, width * 1.3 * flicker, EXHAUST_HOT, 1.0);
+                glow(behind(center, way, length * 1.1), way, length * 1.2, width * 1.6, EXHAUST, 0.55);
+            }
             // A beam is over within its tick: the effects draw it, from its muzzle to its mark.
             ProjectileKind::Beam => {}
+        }
+        for (shape, part) in solid {
+            out.push(shape, part);
         }
     };
     merge_by_id(previous, current, |projectile| projectile.id, &mut draw);

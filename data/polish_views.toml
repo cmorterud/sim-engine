@@ -166,3 +166,11 @@ name = "whole_map"
 map = "saddleback"
 tick = 10
 look_at = [5120, 5120, 12500]
+
+[[view]]
+name = "blasts_close"
+scenario = "t3_combined_arms"
+tick = 286
+frames = 6
+every = 1
+look_at = [1720, 2560, 120]
