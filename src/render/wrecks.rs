@@ -6,7 +6,8 @@
 //! shows where it lies, since the water hides the floor, and which a right-click on it reclaims.
 
 use super::effects::Effects;
-use super::instances::{merge_by_id, painted, scenery_instance, wreck_instance, wreck_model_instances, InstanceBatches, Tilt, UnitLook, RAW_TO_WORLD};
+use super::flora::{scenery_instance, Flora};
+use super::instances::{merge_by_id, painted, wreck_instance, wreck_model_instances, InstanceBatches, Tilt, UnitLook, RAW_TO_WORLD};
 use super::meshes::Shape;
 use crate::sim::world::{WreckMotion, WreckView};
 
@@ -67,17 +68,17 @@ pub fn tilt(wreck: &WreckView, middle: [f64; 3], radius: f64, facing: [f32; 2], 
     Some(Tilt::about(middle, forward, roll).then(&Tilt::about(middle, right, -pitch)))
 }
 
-/// Draws every wreck in `current`: scenery as trees and rocks, and debris as the shell of what it
+/// Draws every wreck in `current`: scenery as trees and rocks of `flora`'s kinds, and debris as the shell of what it
 /// was, where `effects` saw it made, or a heap of debris, with a slick over it if it is under the
 /// water. `alpha` is how far the frame is from `previous` to `current`.
 #[allow(clippy::too_many_arguments)]
-pub fn build_wreck_instances(previous: &[WreckView], current: &[WreckView], alpha: f64, eye: [f64; 3], effects: &Effects, looks: &[UnitLook], water: Option<f64>, time: f64, out: &mut InstanceBatches) {
+pub fn build_wreck_instances(previous: &[WreckView], current: &[WreckView], alpha: f64, eye: [f64; 3], effects: &Effects, looks: &[UnitLook], water: Option<f64>, flora: Flora, time: f64, out: &mut InstanceBatches) {
     merge_by_id(previous, current, |wreck| wreck.id, |before, wreck| {
         let now = [wreck.x, wreck.y, wreck.z].map(|value| f64::from(value) * RAW_TO_WORLD);
         let then = before.map_or(now, |before| [before.x, before.y, before.z].map(|value| f64::from(value) * RAW_TO_WORLD));
         let radius = f64::from(wreck.radius) * RAW_TO_WORLD;
         if wreck.kind.is_scenery() {
-            let (shape, instance) = scenery_instance(wreck.kind, now, radius, eye);
+            let (shape, instance) = scenery_instance(wreck.kind, flora, wreck.id.0, now, radius, eye);
             out.push(shape, instance);
             return;
         }
@@ -162,7 +163,7 @@ mod tests {
         let effects = Effects::new();
         let draw = |wreck: WreckView| {
             let mut out = InstanceBatches::default();
-            build_wreck_instances(&[wreck], &[wreck], 0.5, [0.0, 0.0, 500.0], &effects, &[], Some(100.0), 0.0, &mut out);
+            build_wreck_instances(&[wreck], &[wreck], 0.5, [0.0, 0.0, 500.0], &effects, &[], Some(100.0), Flora::Temperate, 0.0, &mut out);
             out
         };
         let sunk = draw(view(WreckMotion::Still, 55.0));

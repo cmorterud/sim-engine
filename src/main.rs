@@ -21,6 +21,7 @@ use sim_engine::math::fp::{Fp, Vec2Fp};
 use sim_engine::player_colors::{AllyColors, PlayerColors};
 use sim_engine::render::camera::{Camera, HeightField};
 use sim_engine::render::climate::Climate;
+use sim_engine::render::flora::Flora;
 use sim_engine::icons::ICON_ALTITUDE;
 use sim_engine::render::instances::{self, InstanceBatches};
 use sim_engine::render::links;
@@ -855,6 +856,14 @@ fn climate_of(source: &MapSource) -> Climate {
     }
 }
 
+/// What grows on a map, and what its rocks are like (render/flora.rs), by its name.
+fn flora_of(source: &MapSource) -> Flora {
+    match source {
+        MapSource::Map(map) | MapSource::Teams(map, _) => Flora::for_map(&map.name),
+        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) => Flora::default(),
+    }
+}
+
 fn read_map(scenario: &Scenario) -> MapInfo {
     let world = &scenario.world;
     let cell = f64::from(TERRAIN_CELL_UNITS);
@@ -910,8 +919,9 @@ fn read_map(scenario: &Scenario) -> MapInfo {
 
 impl MapInfo {
     /// What on the map the world scene draws every frame.
-    fn features(&self) -> MapFeatures {
+    fn features(&self, flora: Flora) -> MapFeatures {
         MapFeatures {
+            flora,
             wall_cells: self.wall_cells.clone(),
             deposits: self.deposits.clone(),
             vents: self.vents.clone(),
@@ -1465,7 +1475,7 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
         if let Err(error) = std::fs::create_dir_all(&out) {
             return cannot_start(&format!("cannot make {}: {error}", out.display()));
         }
-        let features = map.features();
+        let features = map.features(flora_of(&source));
         let mut scene = WorldScene::new(instances::unit_looks(&map.blueprints), &map.heights);
         let mut previous = world.snapshot();
         let mut instances = InstanceBatches::default();
@@ -1691,7 +1701,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     let mut autotest_selected = false;
     // The stress test's units have no blueprints, and stay plain cubes.
     let mut world_scene = WorldScene::new(instances::unit_looks(&map.blueprints), &map.heights);
-    let map_features = map.features();
+    let map_features = map.features(flora_of(&map_source));
 
     #[cfg(not(target_arch = "wasm32"))]
     event_loop.set_control_flow(ControlFlow::Poll);
