@@ -444,6 +444,132 @@ pub fn spread_aircraft(commands: Vec<SimCommand>, units: &[UnitView], blueprints
     out
 }
 
+/// How long a move's button must be held before its preview shows and a drag turns it.
+pub const MOVE_PREVIEW_HOLD_SECONDS: f64 = 0.25;
+/// How far the pointer must move, in pixels, for a held move to take the way dragged as its
+/// facing. Less is a click held still, and the move goes as it would.
+pub const MOVE_FACING_DRAG_PIXELS: f64 = 12.0;
+
+/// Whether a command is a move to a place, which a drag can give a facing (`SimCommand::Faced`).
+pub fn takes_facing(command: &SimCommand) -> bool {
+    matches!(command, SimCommand::Move { .. } | SimCommand::AttackMove { .. } | SimCommand::QueueMove { .. } | SimCommand::FormationMove { .. })
+}
+
+/// The way from where a held move was pressed to where the pointer is now, on the ground, once
+/// the pointer has moved far enough on the screen for it to count as a drag: the way the group
+/// should face there. Nothing for a click held still.
+pub fn drag_facing(goal: [f64; 2], pointer_ground: Option<[f64; 2]>, pressed_at: [f64; 2], cursor: [f64; 2]) -> Option<[f64; 2]> {
+    if (cursor[0] - pressed_at[0]).hypot(cursor[1] - pressed_at[1]) < MOVE_FACING_DRAG_PIXELS {
+        return None;
+    }
+    let ground = pointer_ground?;
+    let (dx, dy) = (ground[0] - goal[0], ground[1] - goal[1]);
+    let length = dx.hypot(dy);
+    (length > 1e-6).then(|| [dx / length, dy / length])
+}
+
+/// The facing as the sim takes it, scaled up so that rounding leaves its direction alone.
+fn facing_fp(facing: [f64; 2]) -> Vec2Fp {
+    Vec2Fp::new(Fp::from_num(facing[0] * 64.0), Fp::from_num(facing[1] * 64.0))
+}
+
+/// A move command's units, goal, whether it attacks on the way, and whether it is a formation move.
+fn move_parts(command: &SimCommand) -> Option<(&[SimId], Vec2Fp, bool, bool)> {
+    match command {
+        SimCommand::Move { units, goal } => Some((units, *goal, false, false)),
+        SimCommand::AttackMove { units, goal } => Some((units, *goal, true, false)),
+        SimCommand::QueueMove { units, goal, attack } => Some((units, *goal, *attack, false)),
+        SimCommand::FormationMove { units, goal, attack, .. } => Some((units, *goal, *attack, true)),
+        _ => None,
+    }
+}
+
+/// The units of a move that walk, sail or fly there, as the sim's group planning takes them.
+fn movers_of(ids: &[SimId], units: &[UnitView], blueprints: &BlueprintDb) -> Vec<crate::sim::formation::Mover> {
+    ids.iter()
+        .filter_map(|id| {
+            let unit = &units[units.binary_search_by_key(id, |unit| unit.id).ok()?];
+            (unit.blueprint != u16::MAX && !unit.is_structure).then_some(())?;
+            Some(crate::sim::formation::Mover {
+                id: unit.id,
+                position: Vec2Fp::new(Fp::from_bits(unit.x), Fp::from_bits(unit.y)),
+                radius: Fp::from_bits(unit.radius),
+                move_class: blueprints.get(BlueprintId(unit.blueprint)).move_class(),
+                is_structure: false,
+            })
+        })
+        .collect()
+}
+
+/// The way a group faces at its goal unless dragged: the way it goes, from the middle of it.
+fn travel_facing(movers: &[crate::sim::formation::Mover], goal: Vec2Fp) -> [f64; 2] {
+    let to_world = |point: Vec2Fp| [point.x.to_num::<f64>(), point.y.to_num::<f64>()];
+    let count = movers.len().max(1) as f64;
+    let middle = movers.iter().fold([0.0, 0.0], |sum, mover| {
+        let at = to_world(mover.position);
+        [sum[0] + at[0] / count, sum[1] + at[1] / count]
+    });
+    let goal = to_world(goal);
+    let (dx, dy) = (goal[0] - middle[0], goal[1] - middle[1]);
+    let length = dx.hypot(dy);
+    if length > 1e-6 { [dx / length, dy / length] } else { [0.0, 1.0] }
+}
+
+/// The moves among `commands` given the facing dragged: their formations face that way at the
+/// goal, and their units turn to face it once there. Anything else stays as it is.
+pub fn faced_commands(commands: Vec<SimCommand>, facing: [f64; 2]) -> Vec<SimCommand> {
+    commands
+        .into_iter()
+        .map(|command| if takes_facing(&command) { SimCommand::Faced { facing: facing_fp(facing), order: Box::new(command) } } else { command })
+        .collect()
+}
+
+/// A move held long enough to show its preview, let go: each move goes facing the way dragged,
+/// or, if not dragged, the way its group goes, as one grid, just as the preview showed it.
+pub fn held_commands(commands: Vec<SimCommand>, facing: Option<[f64; 2]>, units: &[UnitView], blueprints: &BlueprintDb) -> Vec<SimCommand> {
+    commands
+        .into_iter()
+        .map(|command| match move_parts(&command) {
+            Some((ids, goal, _, _)) => {
+                let facing = facing.unwrap_or_else(|| travel_facing(&movers_of(ids, units, blueprints), goal));
+                SimCommand::Faced { facing: facing_fp(facing), order: Box::new(command) }
+            }
+            None => command,
+        })
+        .collect()
+}
+
+/// One unit's spot in a held move's preview, in world units: where it will stand, how wide it
+/// is, and the way it will face there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreviewSpot {
+    pub id: SimId,
+    pub point: [f64; 2],
+    pub radius: f64,
+    pub facing: [f64; 2],
+}
+
+/// Where each unit of the moves among `commands` will end up once given as `held_commands`
+/// gives them, as the sim's own group-move planning places them (`formation::arrival_spots`):
+/// facing `facing` if one was dragged, or else the way each group goes. Units stand where they
+/// are now, so a queued move is shown as if it started from here.
+pub fn move_preview(commands: &[SimCommand], facing: Option<[f64; 2]>, units: &[UnitView], blueprints: &BlueprintDb, water: bool) -> Vec<PreviewSpot> {
+    let mut spots = Vec::new();
+    for command in commands {
+        let Some((ids, goal, attack, formation)) = move_parts(command) else { continue };
+        let movers = movers_of(ids, units, blueprints);
+        if movers.is_empty() {
+            continue;
+        }
+        let facing = facing.unwrap_or_else(|| travel_facing(&movers, goal));
+        for (id, spot) in crate::sim::formation::arrival_spots(&movers, goal, attack, formation, Some(facing_fp(facing).normalized()), water) {
+            let radius = movers.iter().find(|mover| mover.id == id).map_or(0.0, |mover| mover.radius.to_num::<f64>());
+            spots.push(PreviewSpot { id, point: [spot.x.to_num::<f64>(), spot.y.to_num::<f64>()], radius, facing });
+        }
+    }
+    spots
+}
+
 /// The same moves, made formation moves: the group travels at the pace of its slowest unit and
 /// keeps its shape on the way. Anything that is not a move stays as it is.
 pub fn formation_commands(commands: Vec<SimCommand>) -> Vec<SimCommand> {
