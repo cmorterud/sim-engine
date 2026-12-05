@@ -527,6 +527,11 @@ fn specs() -> &'static [Spec] {
     SPECS.get_or_init(|| standard().experimental)
 }
 
+/// The entry data/experimentals.toml has for a unit, if it is an experimental.
+pub fn spec(key: &str) -> Option<&'static Spec> {
+    specs().iter().find(|spec| spec.id == key)
+}
+
 /// Whether a unit is one data/experimentals.toml derives.
 pub fn is_experimental(key: &str) -> bool {
     specs().iter().any(|spec| spec.id == key)

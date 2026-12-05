@@ -894,8 +894,11 @@ mod tests {
             let weapons = unit.weapon.iter().count() + unit.extra_weapons.len();
             assert_eq!(card.matches("<h5>Weapon").count(), weapons, "{} shows all its weapons", unit.key);
             assert!(card.contains(&format!("data-tier=\"{}\"", unit.tier)), "{} is under its tech level", unit.key);
-            assert!(portraits.index(&unit.key).is_some(), "{} has a portrait", unit.key);
-            assert!(!card.contains("portrait none"), "{} shows its portrait", unit.key);
+            // An experimental's placeholder has no portrait until its model is made.
+            if !crate::experimentals::is_experimental(&unit.key) {
+                assert!(portraits.index(&unit.key).is_some(), "{} has a portrait", unit.key);
+                assert!(!card.contains("portrait none"), "{} shows its portrait", unit.key);
+            }
             let ground = Ground::of(unit);
             assert!(card.contains(&format!("class=\"backdrop {}\"", ground_class(ground))), "{} sits on its {ground:?} backdrop", unit.key);
             assert!(card.contains(&format!("<td>{}</td>", ground.name())) || unit.is_structure(), "{} says where it can go", unit.key);

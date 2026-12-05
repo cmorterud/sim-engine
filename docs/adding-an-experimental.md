@@ -60,4 +60,4 @@ Its strength is solved, not chosen: it is as strong as it needs to be to beat an
 - Air experimentals wait for a T4 anti-air rule.
 - Weapons are guns, lasers and artillery; missiles, blasts and shields come later.
 - The simulation holds numbers up to 524,287, so a very tough experimental tops out around 12,000 materiel.
-- It draws as a placeholder block until it has a model of its own.
+- Until it has a model of its own, it is drawn as a placeholder (a walker's body on heavy legs on land, a battleship's hull at sea, glowing red) at its own size, with its kind's map icon under four red tech bars, and no portrait on its button.
