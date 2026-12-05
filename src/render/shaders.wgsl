@@ -1110,6 +1110,19 @@ fn fs_smoke(input: SmokeOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(lit, input.opacity * smoothstep(0.05, 0.6, facing));
 }
 
+// Light from fire, shots and sparks (meshes.rs, `Shape::Flare`), added onto what is behind it:
+// brightest where the ball faces the eye, fading to nothing at its rim, so that it reads as a
+// soft glow rather than a ball, and glows run together where they overlap. How bright it is,
+// from 0 to 1, comes in the hull color's last byte; with bloom on it shines past white.
+const FLARE_GAIN: f32 = 1.6;
+@fragment
+fn fs_flare(input: SmokeOutput) -> @location(0) vec4<f32> {
+    let facing = abs(dot(normalize(input.normal), normalize(-input.relative)));
+    let glow = facing * facing * facing;
+    let gain = select(1.0, globals.post.y, globals.post.x > 0.5);
+    return vec4<f32>(input.albedo * (input.opacity * glow * FLARE_GAIN * gain), 0.0);
+}
+
 // ---- Shield domes ----
 
 // How many hexagons fit across a dome, and the share of its strength each part shows: almost
@@ -1150,6 +1163,15 @@ struct DomeOutput {
     // its strength is left, from 0 to 1.
     @location(5) @interpolate(flat) seed: u32,
     @location(6) @interpolate(flat) health: f32,
+    // Its glints at this moment (`dome_glint`): where each is on the sphere, and how bright.
+    // They depend only on the dome and the time, so they are worked out once a vertex rather
+    // than once a pixel, which on a screen full of domes saved most of their cost.
+    @location(7) @interpolate(flat) glint0: vec4<f32>,
+    @location(8) @interpolate(flat) glint1: vec4<f32>,
+    @location(9) @interpolate(flat) glint2: vec4<f32>,
+    @location(10) @interpolate(flat) glint3: vec4<f32>,
+    @location(11) @interpolate(flat) glint4: vec4<f32>,
+    @location(12) @interpolate(flat) glint5: vec4<f32>,
 };
 
 // A well-mixed number from another (the PCG hash).
@@ -1164,25 +1186,29 @@ fn hash01(a: u32, b: u32, c: u32) -> f32 {
     return f32(hash_u32(a ^ hash_u32(b ^ hash_u32(c))) >> 8u) / 16777216.0;
 }
 
-// How bright a dome's glints are where its surface faces `normal`, at `time` seconds: each fades
-// in and out over its cycle, centered on a spot picked anew each cycle from the dome's seed.
-fn dome_glints(normal: vec3<f32>, seed: u32, health: f32, time: f32, count: u32) -> f32 {
-    var total = 0.0;
-    let hurry = mix(DOME_GLINT_WORN, 1.0, health);
-    for (var glint = 0u; glint < count; glint = glint + 1u) {
-        let period = mix(DOME_GLINT_SHORTEST, DOME_GLINT_LONGEST, hash01(seed, glint, 0x51u)) / hurry;
-        let along = time / period + hash01(seed, glint, 0x52u);
-        let cycle = u32(i32(floor(along)) & 0x7fffffff);
-        let phase = fract(along);
-        // Anywhere on the dome above its lowest tenth.
-        let up = mix(0.1, 0.95, hash01(seed, glint * 97u + 1u, cycle));
-        let around = TAU * hash01(seed, glint * 97u + 2u, cycle);
-        let side = sqrt(1.0 - up * up);
-        let spot = vec3<f32>(side * cos(around), side * sin(around), up);
-        let swell = sin(phase * 3.1415927);
-        total = total + swell * swell * exp((dot(normal, spot) - 1.0) * DOME_GLINT_TIGHTNESS);
+// One of a dome's glints at `time` seconds: the spot on the sphere it is centered on, picked
+// anew each cycle from the dome's seed, and how bright it is, fading in and out over its cycle.
+// Glints past `count` are dark.
+fn dome_glint(seed: u32, health: f32, time: f32, glint: u32, count: u32) -> vec4<f32> {
+    if (glint >= count) {
+        return vec4<f32>(0.0, 0.0, 1.0, 0.0);
     }
-    return total;
+    let hurry = mix(DOME_GLINT_WORN, 1.0, health);
+    let period = mix(DOME_GLINT_SHORTEST, DOME_GLINT_LONGEST, hash01(seed, glint, 0x51u)) / hurry;
+    let along = time / period + hash01(seed, glint, 0x52u);
+    let cycle = u32(i32(floor(along)) & 0x7fffffff);
+    let phase = fract(along);
+    // Anywhere on the dome above its lowest tenth.
+    let up = mix(0.1, 0.95, hash01(seed, glint * 97u + 1u, cycle));
+    let around = TAU * hash01(seed, glint * 97u + 2u, cycle);
+    let side = sqrt(1.0 - up * up);
+    let swell = sin(phase * 3.1415927);
+    return vec4<f32>(side * cos(around), side * sin(around), up, swell * swell);
+}
+
+// How bright the glints are where the dome's surface faces `normal`.
+fn glint_at(normal: vec3<f32>, glint: vec4<f32>) -> f32 {
+    return glint.w * exp((dot(normal, glint.xyz) - 1.0) * DOME_GLINT_TIGHTNESS);
 }
 
 // Domes never shrink to dots, and their color's last component is how opaque they are.
@@ -1208,6 +1234,14 @@ fn vs_dome(
     let bytes = vec3<u32>(round(instance.hull.rgb * 255.0));
     out.seed = bytes.x | (bytes.y << 8u) | (bytes.z << 16u);
     out.health = instance.hull.a;
+    let count = select(DOME_GLINTS_LOW, DOME_GLINTS_HIGH, globals.water.w > 0.5);
+    let time = globals.water.x;
+    out.glint0 = dome_glint(out.seed, out.health, time, 0u, count);
+    out.glint1 = dome_glint(out.seed, out.health, time, 1u, count);
+    out.glint2 = dome_glint(out.seed, out.health, time, 2u, count);
+    out.glint3 = dome_glint(out.seed, out.health, time, 3u, count);
+    out.glint4 = dome_glint(out.seed, out.health, time, 4u, count);
+    out.glint5 = dome_glint(out.seed, out.health, time, 5u, count);
     return out;
 }
 
@@ -1239,7 +1273,9 @@ fn fs_dome(input: DomeOutput) -> @location(0) vec4<f32> {
     // The shimmer: glints, and on high quality a slow drift of brightness across the lines.
     let time = globals.water.x;
     let high = globals.water.w > 0.5;
-    let glint = min(dome_glints(normal, input.seed, input.health, time, select(DOME_GLINTS_LOW, DOME_GLINTS_HIGH, high)), 1.5);
+    let glints = glint_at(normal, input.glint0) + glint_at(normal, input.glint1) + glint_at(normal, input.glint2)
+        + glint_at(normal, input.glint3) + glint_at(normal, input.glint4) + glint_at(normal, input.glint5);
+    let glint = min(glints, 1.5);
     var drift = 0.0;
     if (high) {
         let drifting = 0.5 * sin(dot(normal, vec3<f32>(4.1, 2.3, 1.7)) + time * 0.45) + 0.5 * sin(dot(normal, vec3<f32>(-1.9, 3.7, 2.9)) - time * 0.31);

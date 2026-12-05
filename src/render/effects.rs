@@ -42,6 +42,30 @@ const SMOKE_DARK: [f32; 3] = [0.24, 0.23, 0.22];
 const SMOKE_PALE: [f32; 3] = [0.45, 0.44, 0.42];
 /// The thick black smoke of something burning.
 const SMOKE_BLACK: [f32; 3] = [0.1, 0.095, 0.09];
+/// Explosions (`Effects::fireball`): the flash of light as one goes off, as wide as this many
+/// times its fireball and lasting this long; the glow about its fire, this many times as wide;
+/// and the embers it throws, how many for each unit of its size and at most, how fast, how fast
+/// they fall, and the most kept at once.
+const BLAST_FLASH: f32 = 1.6;
+const BLAST_FLASH_LIFE: f64 = 0.14;
+const FIRE_GLOW: f32 = 1.5;
+const EMBERS_PER_SIZE: f32 = 0.9;
+const EMBERS_MOST: u64 = 28;
+const EMBER_SPEED: f64 = 3.2;
+const EMBER_FALL: f64 = 30.0;
+const MAX_EMBERS: usize = 1_500;
+/// A blast's light on the ground under it: as wide as this many times the blast, for this long.
+const GROUND_FLASH: f32 = 2.0;
+const GROUND_FLASH_LIFE: f64 = 0.35;
+/// How bright, as light added over the scene, a blast's flash, the glow about its fire, and
+/// its light on the ground are: not so bright that they wash out the fire itself.
+const FLASH_LIGHT: [f32; 3] = [0.75, 0.68, 0.5];
+const FIRE_LIGHT: [f32; 3] = [0.6, 0.38, 0.12];
+const FIRE_LIGHT_COOL: [f32; 3] = [0.3, 0.08, 0.01];
+const GROUND_LIGHT: [f32; 3] = [0.5, 0.32, 0.12];
+/// Ember colors, white-hot as thrown and dull red as they die.
+const EMBER_HOT: [f32; 3] = [1.0, 0.85, 0.5];
+const EMBER_COOL: [f32; 3] = [0.9, 0.25, 0.05];
 /// Sparks off armor where a gun's shell strikes a unit (`Effects::sparks`): how many, their
 /// color, and how near a unit's middle, as a share of its radius, a shell must strike.
 const SPARKS: u64 = 6;
@@ -287,6 +311,27 @@ pub struct Effects {
     debris: VecDeque<Debris>,
     /// When stacks and cooling towers last sent up smoke or steam (`vent_smoke`).
     vents_at: Option<f64>,
+    /// Glowing bits of burning stuff thrown out of explosions, arcing down as they cool.
+    embers: VecDeque<Ember>,
+}
+
+/// A glowing bit thrown out of an explosion: flung from `at` at `velocity`, falling, and
+/// cooling from white-hot to dull red over its life, drawn as a streak along its flight.
+#[derive(Clone, Copy, Debug)]
+struct Ember {
+    at: [f64; 3],
+    velocity: [f64; 3],
+    born: f64,
+    life: f64,
+    size: f32,
+}
+
+impl Ember {
+    /// Where it is and which way it is flying, at `age` seconds.
+    fn at_age(&self, age: f64) -> ([f64; 3], [f64; 3]) {
+        let at = [self.at[0] + self.velocity[0] * age, self.at[1] + self.velocity[1] * age, self.at[2] + self.velocity[2] * age - 0.5 * EMBER_FALL * age * age];
+        (at, [self.velocity[0], self.velocity[1], self.velocity[2] - EMBER_FALL * age])
+    }
 }
 
 /// A piece thrown out of a unit as it blows up: flung from `at` at `velocity`, tumbling about
@@ -682,6 +727,11 @@ impl Effects {
     /// was a flat yellow disc. A small one is a single ball.
     fn fireball(&mut self, at: [f64; 3], size: f32, time: f64, seed: u64) -> f64 {
         let life = 0.25 + f64::from(size).sqrt() * 0.08;
+        // A flash of light as it goes off, wider than the fire and gone in a moment, a glow
+        // about the fire while it burns, and burning bits thrown out, arcing down as they cool.
+        self.add(Puff { shape: Shape::Flare, at, rise: 0.0, born: time, life: BLAST_FLASH_LIFE, size: size * BLAST_FLASH, growth: 0.3, height_share: 1.0, color: FLASH_LIGHT, fade_to: FIRE_LIGHT, dense: false });
+        self.add(Puff { shape: Shape::Flare, at, rise: f64::from(size) * 0.1, born: time, life: life * 1.3, size: size * FIRE_GLOW, growth: 0.25, height_share: 0.9, color: FIRE_LIGHT, fade_to: FIRE_LIGHT_COOL, dense: false });
+        self.throw_embers(at, size, time, seed);
         if size < LOBED_FIREBALL {
             self.add(Puff { shape: Shape::Fireball, at, rise: 0.0, born: time, life, size: size / FIREBALL_PEAK, growth: FIREBALL_GROWTH, height_share: 1.0, color: FIRE_HOT, fade_to: FIRE_COOL, dense: false });
             return life;
@@ -707,6 +757,37 @@ impl Effects {
             });
         }
         life
+    }
+
+    /// Burning bits flung out of an explosion `size` across, more and faster the bigger it is.
+    fn throw_embers(&mut self, at: [f64; 3], size: f32, time: f64, seed: u64) {
+        if size < 2.0 {
+            return;
+        }
+        let count = ((size * EMBERS_PER_SIZE) as u64).clamp(3, EMBERS_MOST);
+        let speed = EMBER_SPEED * f64::from(size).sqrt() * 4.0;
+        for index in 0..count {
+            let seed = seed ^ (index + 1).wrapping_mul(0x2f6b_1d35);
+            let around = noise(seed ^ 0x61) * std::f64::consts::TAU;
+            let up = 0.25 + 0.75 * noise(seed ^ 0x62);
+            let fast = speed * (0.5 + 0.7 * noise(seed ^ 0x63));
+            let level = (1.0 - up * up).sqrt();
+            if self.embers.len() >= MAX_EMBERS {
+                self.embers.pop_front();
+            }
+            self.embers.push_back(Ember {
+                at,
+                velocity: [around.cos() * level * fast, around.sin() * level * fast, up * fast],
+                born: time,
+                life: 0.45 + 0.6 * noise(seed ^ 0x64),
+                size: (0.5 + 0.06 * size).min(2.2) * (0.7 + 0.6 * noise(seed ^ 0x65) as f32),
+            });
+        }
+    }
+
+    /// The light of a blast `size` across falling on the ground at `spot`, gone in a moment.
+    fn ground_flash(&mut self, spot: [f64; 3], size: f32, time: f64) {
+        self.add(Puff { shape: Shape::Flare, at: [spot[0], spot[1], spot[2] + 0.4], rise: 0.0, born: time, life: GROUND_FLASH_LIFE, size: size * GROUND_FLASH, growth: 0.4, height_share: 0.04, color: GROUND_LIGHT, fade_to: FIRE_LIGHT_COOL, dense: false });
     }
 
     /// A column thrown up where a shell lands: earth on the ground, spray on the water.
@@ -858,7 +939,10 @@ impl Effects {
 
     /// Smoke after a fireball that burns for `life`: `clouds` of it, rising and drifting off.
     fn smoke(&mut self, at: [f64; 3], size: f32, life: f64, clouds: u64, time: f64, seed: u64) {
+        // A big blast sends up more of it, and the first of it black, out of the heart of the fire.
+        let clouds = if size >= 6.0 { clouds + 1 } else { clouds };
         for index in 0..clouds {
+            let (color, fade_to) = if index == 0 && size >= 6.0 { (SMOKE_BLACK, SMOKE_DARK) } else { (SMOKE_DARK, SMOKE_PALE) };
             let angle = noise(seed ^ (index * 7 + 1)) * std::f64::consts::TAU;
             let reach = f64::from(size) * 0.35 * noise(seed ^ (index * 7 + 2));
             let spot = [at[0] + angle.cos() * reach, at[1] + angle.sin() * reach, at[2] + f64::from(size) * 0.2];
@@ -872,8 +956,8 @@ impl Effects {
                 size: size * 0.7,
                 growth: 1.2,
                 height_share: 1.0,
-                color: SMOKE_DARK,
-                fade_to: SMOKE_PALE,
+                color,
+                fade_to,
                 dense: false,
             });
         }
@@ -1010,6 +1094,9 @@ impl Effects {
             // Shells that land leave a crater, and a strategic missile scorches a wide circle. Flak
             // bursts in the air, and a torpedo in the water.
             let marking = projectile.kind != ProjectileKind::Shell || !matches!(style.look, ShotLook::Flak | ShotLook::Torpedo);
+            if let Some(spot) = marks(at, SCAR_REACH).filter(|_| projectile.kind != ProjectileKind::Shell || style.look != ShotLook::Torpedo) {
+                self.ground_flash(spot, size, time);
+            }
             if let Some(spot) = marks(at, SCAR_REACH).filter(|_| marking) {
                 let strategic = projectile.kind == ProjectileKind::StrategicMissile;
                 let radius = if strategic { size * 0.6 } else { (least * 1.4).max(blast * 0.55) };
@@ -1058,6 +1145,7 @@ impl Effects {
             let seed = (u64::from(current.tick) << 20) ^ index as u64 ^ 0x5eed;
             self.explode(at, size, time, seed);
             if let Some(spot) = marks(at, SCAR_REACH) {
+                self.ground_flash(spot, size, time);
                 self.scar(spot, size * 0.55, false, time, seed);
             }
         }
@@ -1091,8 +1179,9 @@ impl Effects {
             self.explode(at, size, time, u64::from(unit.id.0) << 1);
             let floor = ground(at[0], at[1]).max(water.unwrap_or(f64::MIN));
             self.scatter_debris(&unit, at, radius, floor, time);
-            // Units that die on the ground scorch it.
+            // Units that die on the ground light it up and scorch it.
             if let Some(spot) = marks(at, radius * 2.0 + SCAR_REACH) {
+                self.ground_flash(spot, size, time);
                 self.scar(spot, (radius * 1.6) as f32, false, time, u64::from(unit.id.0) << 1);
             }
         }
@@ -1666,6 +1755,22 @@ impl Effects {
             super::instances::Tilt::about(center, piece.axis, turned).apply(&mut part, eye);
             out.push(Shape::Cube, part);
         }
+        self.embers.retain(|ember| time - ember.born < ember.life);
+        for ember in &self.embers {
+            let age = time - ember.born;
+            if age < 0.0 {
+                continue;
+            }
+            let (at, velocity) = ember.at_age(age);
+            let speed = velocity.iter().map(|axis| axis * axis).sum::<f64>().sqrt();
+            let direction = velocity.map(|axis| (axis / speed.max(1e-6)) as f32);
+            let t = (age / ember.life) as f32;
+            let color: [f32; 3] = std::array::from_fn(|channel| EMBER_HOT[channel] + (EMBER_COOL[channel] - EMBER_HOT[channel]) * t);
+            let length = ember.size + (speed * 0.035) as f32;
+            let mut flare = super::instances::streak_instance(at, direction, length, ember.size, color, eye);
+            flare.hull[3] = ((1.0 - t * t) * 255.0).round() as u8;
+            out.push(Shape::Flare, flare);
+        }
         for flash in &self.flashes {
             let age = (time - flash.born) / flash.life;
             if !(0.0..1.0).contains(&age) {
@@ -1763,6 +1868,11 @@ impl Effects {
             let mut instance = painted(at, [size * stretch[0], size * stretch[1], size * puff.height_share * stretch[2]], [angle.cos(), angle.sin()], color, color, color, 0.0, eye);
             // Smoke is see-through, and thins as it ages. The shader reads how opaque it is from
             // the hull color's last byte.
+            // Light is brightest as it starts, and dies away.
+            if puff.shape == Shape::Flare {
+                let age = ((time - puff.born) / puff.life) as f32;
+                instance.hull[3] = ((1.0 - age * age) * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
             if puff.shape == Shape::Smoke {
                 let age = ((time - puff.born) / puff.life) as f32;
                 let opacity = if puff.dense { DENSE_SMOKE_OPACITY * (1.0 - age.powi(4)) } else { SMOKE_OPACITY * (1.0 - age.powf(1.5)) };
@@ -1980,6 +2090,21 @@ mod tests {
         assert!(sparks(Some(Team::Red)) > 0, "sparks off an enemy's armor");
         assert_eq!(sparks(None), 0, "none off bare ground");
         assert_eq!(sparks(Some(Team::Blue)), 0, "nor by a friendly unit");
+    }
+
+    /// An explosion flashes, glows while its fire burns, and throws embers that arc up and fall
+    /// as they cool, all gone soon after.
+    #[test]
+    fn an_explosion_flashes_glows_and_throws_embers() {
+        let mut effects = Effects::new();
+        effects.explode([0.0, 0.0, 10.0], 12.0, 0.0, 7);
+        assert!(count(&mut effects, 0.05, Shape::Flare) > 2, "a flash, a glow and embers");
+        let ember = *effects.embers.front().expect("embers thrown");
+        let (up, _) = ember.at_age(0.05);
+        let (_, falling) = ember.at_age(5.0);
+        assert!(up[2] > 10.0 && falling[2] < 0.0, "flung up, then falling");
+        assert_eq!(count(&mut effects, 6.0, Shape::Flare), 0, "and all gone");
+        assert!(effects.embers.is_empty());
     }
 
     #[test]

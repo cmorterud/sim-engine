@@ -992,7 +992,7 @@ impl Renderer {
             // boxes in place of hundreds of triangles that would each cover less than a pixel.
             // (Scars, smoke, and domes are drawn their own ways, and never as dots.)
             // Farther than a few dozen pixels across, the shape's fine parts are left out.
-            let drawn_own_way = matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke);
+            let drawn_own_way = matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke | Shape::Flare);
             let has_far = self.far_indices[shape as usize] != self.shape_indices[shape as usize] && !drawn_own_way;
             let has_mid = self.mid_indices[shape as usize] != self.shape_indices[shape as usize] && !drawn_own_way;
             let far = |part: &UnitInstanceRaw| has_far && is_small(part);
@@ -1102,7 +1102,7 @@ impl Renderer {
         }
         pass.set_pipeline(&pipelines.unit);
         for ((indices, instances), shape) in self.shape_indices.iter().zip(&self.shape_instances).zip(Shape::ALL) {
-            if !instances.is_empty() && !matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke) && !skip.has(Skip::NEAR) && skip.draws(shape) {
+            if !instances.is_empty() && !matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke | Shape::Flare) && !skip.has(Skip::NEAR) && skip.draws(shape) {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
         }
@@ -1135,6 +1135,12 @@ impl Renderer {
         if !smoke.is_empty() && !skip.has(Skip::SMOKE) {
             pass.set_pipeline(&pipelines.smoke);
             pass.draw_indexed(self.shape_indices[Shape::Smoke as usize].clone(), 0, smoke.clone());
+        }
+        // Light from fire, shots and sparks, added over everything, smoke too.
+        let flares = &self.shape_instances[Shape::Flare as usize];
+        if !flares.is_empty() && !skip.has(Skip::SMOKE) {
+            pass.set_pipeline(&pipelines.flare);
+            pass.draw_indexed(self.shape_indices[Shape::Flare as usize].clone(), 0, flares.clone());
         }
         let domes = &self.shape_instances[Shape::Dome as usize];
         if !domes.is_empty() && !skip.has(Skip::DOMES) {
@@ -1308,6 +1314,7 @@ struct ScenePipelines {
     dome: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     smoke: wgpu::RenderPipeline,
+    flare: wgpu::RenderPipeline,
     /// The sky, and the dark round the map, wherever nothing else was drawn.
     sky: wgpu::RenderPipeline,
 }
@@ -1622,6 +1629,46 @@ impl ScenePipelines {
             multisample,
             multiview: None,
         });
+        // Light from fire, shots and sparks: added onto what is behind it, never hiding it.
+        let added = [Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(wgpu::BlendState {
+                color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+                alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            }),
+            write_mask: wgpu::ColorWrites::COLOR,
+        })];
+        let flare_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("flare"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: "vs_smoke",
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MeshVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &mesh_attributes,
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<UnitInstanceRaw>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &instance_attributes,
+                    },
+                ],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: "fs_flare",
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &added,
+            }),
+            primitive: wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), ..Default::default() },
+            depth_stencil: depth(false, wgpu::CompareFunction::Greater),
+            multisample,
+            multiview: None,
+        });
 
         // Only where the depth is still as cleared, at the far plane: nothing else drawn there.
         let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1656,6 +1703,7 @@ impl ScenePipelines {
             dome: dome_pipeline,
             water: water_pipeline,
             smoke: smoke_pipeline,
+            flare: flare_pipeline,
             sky: sky_pipeline,
         }
     }
