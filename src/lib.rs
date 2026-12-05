@@ -16,6 +16,7 @@ pub mod player_colors;
 pub mod price_list;
 pub mod math;
 pub mod render;
+pub mod net;
 pub mod replay;
 pub mod scenario_page;
 pub mod set_pieces;
