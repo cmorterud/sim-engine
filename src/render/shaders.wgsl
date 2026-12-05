@@ -531,11 +531,12 @@ const FIRE_RIM: vec3<f32> = vec3<f32>(0.55, 0.16, 0.05);
 fn fire(input: UnitOutput) -> vec3<f32> {
     let normal = normalize(input.normal);
     let facing = abs(dot(normal, normalize(-input.relative)));
-    let at = vec3<f32>(world_from_relative(input.relative.xy), input.relative.z);
     let t = globals.water.x;
-    // Ripples a few units across, drifting upward, from three directions, so they never line up.
-    let churn = sin(dot(at, vec3<f32>(0.71, 0.33, 0.9)) * 0.9 - t * 7.0) + sin(dot(at, vec3<f32>(-0.4, 0.85, 0.6)) * 1.3 - t * 9.0) + sin(dot(at, vec3<f32>(0.2, -0.6, 1.1)) * 0.6 - t * 5.0);
-    let heat = clamp(facing * facing * (1.0 + 0.07 * churn), 0.0, 1.0);
+    // A few broad billows over the ball, drifting, from three directions so that they never
+    // line up. Laid out by the surface's direction rather than its place, so that a big
+    // fireball has as many as a small one instead of fine stripes.
+    let churn = sin(dot(normal, vec3<f32>(0.71, 0.33, 0.9)) * 5.0 - t * 3.0) + sin(dot(normal, vec3<f32>(-0.4, 0.85, 0.6)) * 7.0 - t * 4.0) + sin(dot(normal, vec3<f32>(0.2, -0.6, 1.1)) * 4.0 - t * 2.5);
+    let heat = clamp(facing * facing * (1.0 + 0.12 * churn), 0.0, 1.0);
     let core = input.albedo * FIRE_CORE + vec3<f32>(0.25, 0.18, 0.08) * heat;
     var color = mix(input.albedo * FIRE_RIM, input.albedo, smoothstep(0.0, 0.55, heat));
     color = mix(color, core, smoothstep(0.55, 1.0, heat));

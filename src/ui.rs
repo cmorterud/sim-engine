@@ -82,6 +82,8 @@ pub enum ArmedOrder {
     Unload,
     /// L, shared with Discharge, for missile launchers, structures as well as the submarine.
     Launch,
+    /// Not on a letter: Ctrl+F, beside attack-move's F.
+    Spread,
 }
 
 impl ArmedOrder {
@@ -100,6 +102,7 @@ impl ArmedOrder {
             Self::Capture => 'C',
             Self::Unload => 'U',
             Self::Launch => hotkeys::LAUNCH,
+            Self::Spread => 'F',
         }
     }
 
@@ -116,6 +119,7 @@ impl ArmedOrder {
             Self::Capture => "Capture",
             Self::Unload => "Unload",
             Self::Launch => "Launch",
+            Self::Spread => "Spread attack",
         }
     }
 
@@ -132,6 +136,7 @@ impl ArmedOrder {
             Self::Capture => "Take over an enemy unit or structure, in half its build time at your builders' build power, for its energy cost. Stopping starts it over. Commanders cannot be captured.",
             Self::Unload => "Fly there and set down everything on board around the spot. To load, select land units and right-click the transport.",
             Self::Launch => "Fire stowed missiles at an enemy or a spot on the ground, from the selected launchers that reach it. A strategic missile goes once for each order; a tactical launcher keeps firing at its target until it is gone or given another order. Right-clicking an enemy launches too.",
+            Self::Spread => "Fan out on the way in, each unit on its own line across a wide arc, and attack-move over the target across a front rather than all at one spot. Aircraft come in as a loose cloud from many sides.",
         }
     }
 
@@ -149,6 +154,7 @@ impl ArmedOrder {
             Self::Capture => "Capture: left-click an enemy unit or structure. Right-click or Esc to cancel.",
             Self::Unload => "Unload: left-click where to set the cargo down. Right-click or Esc to cancel.",
             Self::Launch => "Launch: left-click an enemy or a spot on the ground. Right-click or Esc to cancel.",
+            Self::Spread => "Spread attack: left-click the target. Shift-click to queue it. Right-click or Esc to cancel.",
         }
     }
 }
@@ -692,6 +698,7 @@ const fn order_glyph(order: ArmedOrder) -> Glyph {
         ArmedOrder::Capture => Glyph::Capture,
         ArmedOrder::Unload => Glyph::Unload,
         ArmedOrder::Launch => Glyph::Launch,
+        ArmedOrder::Spread => Glyph::Spread,
     }
 }
 
@@ -714,6 +721,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
         let key = if order == ArmedOrder::Discharge && launch { String::new() } else { order.letter().to_string() };
         arm(ui, order, &key);
     }
+    arm(ui, ArmedOrder::Spread, "^F");
     if capture {
         arm(ui, ArmedOrder::Capture, "^C");
     }

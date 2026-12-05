@@ -2159,6 +2159,23 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                             None => feedback.show_rejected(None, "Click the ground to unload"),
                                         }
                                     }
+                                    // With Shift, it queues and stays armed for another.
+                                    ArmedOrder::Spread => {
+                                        let units = mobile_units(selection.selected(), &session.current.units, &map.blueprints);
+                                        let ground = camera.screen_to_ground(selection.cursor(), &map.heights);
+                                        match ground {
+                                            _ if units.is_empty() => feedback.show_rejected(None, "No units selected that can move"),
+                                            Some(point) => {
+                                                if !shift_held {
+                                                    armed = None;
+                                                }
+                                                let order = SimCommand::SpreadAttack { units, goal: Vec2Fp::new(Fp::from_num(point[0]), Fp::from_num(point[1])), queued: shift_held };
+                                                feedback.show_orders(std::slice::from_ref(&order), ground_point(ground, &map.heights), &map.blueprints, "");
+                                                session.send(order);
+                                            }
+                                            None => feedback.show_rejected(None, "Click the ground to attack"),
+                                        }
+                                    }
                                     ArmedOrder::Teleport => {
                                         let units = ui::teleporters(&session.current, selection.selected(), &map.blueprints);
                                         let ground = camera.screen_to_ground(selection.cursor(), &map.heights);
@@ -2388,6 +2405,17 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                     placing = None;
                                     line_start = None;
                                     patrol_points.clear();
+                                }
+                            }
+                            // Ctrl+F arms a spread attack, beside attack-move's F.
+                            PhysicalKey::Code(KeyCode::KeyF) if pressed && !event.repeat && command_held && is_match => {
+                                if ui::has_mobile_units(&session.current, selection.selected()) {
+                                    armed = Some(ArmedOrder::Spread);
+                                    placing = None;
+                                    line_start = None;
+                                    patrol_points.clear();
+                                } else {
+                                    feedback.show_rejected(None, "No units selected that can move");
                                 }
                             }
                             PhysicalKey::Code(KeyCode::KeyT) if pressed && !event.repeat && command_held && is_match => {
