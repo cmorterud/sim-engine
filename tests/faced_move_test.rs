@@ -49,7 +49,7 @@ fn given_spots(world: &SimWorld, units: &[SimId]) -> Vec<(SimId, Vec2Fp)> {
 }
 
 fn previewed(world: &SimWorld, units: &[SimId], goal: Vec2Fp, attack: bool, facing: Option<Vec2Fp>) -> Vec<(SimId, Vec2Fp)> {
-    let mut spots: Vec<(SimId, Vec2Fp)> = arrival_spots(&movers(world, units), goal, attack, facing, world.terrain.has_water()).into_iter().filter(|&(_, spot)| spot != goal).collect();
+    let mut spots: Vec<(SimId, Vec2Fp)> = arrival_spots(&movers(world, units), goal, attack, false, facing, world.terrain.has_water()).into_iter().filter(|&(_, spot)| spot != goal).collect();
     spots.sort_unstable_by_key(|spot| spot.0);
     spots
 }
@@ -216,4 +216,19 @@ fn a_faced_group_of_several_kinds_stands_in_one_grid() {
     assert_eq!(given.len(), units.len());
     assert_eq!(preview, given);
     assert!(spacing(&given) >= gap * gap, "no two spots overlap: {given:?}");
+}
+
+/// Aircraft alone on a formation attack-move keep a grid to the goal, and the preview shows it.
+#[test]
+fn the_preview_shows_aircraft_formation_attack_moves() {
+    let mut world = world();
+    let units: Vec<SimId> = (0..4).map(|index| world.spawn_mobile(world.blueprints.id("t1_interceptor"), Team::Blue, point(2_000 + index * 60, 2_000))).collect();
+    let goal = point(6_000, 7_000);
+    let north = Vec2Fp::new(Fp::ZERO, Fp::ONE);
+    let mut preview: Vec<(SimId, Vec2Fp)> = arrival_spots(&movers(&world, &units), goal, true, true, Some(north), false);
+    preview.sort_unstable_by_key(|spot| spot.0);
+    world.advance_tick(&[SimCommand::Faced { facing: north, order: Box::new(SimCommand::FormationMove { units: units.clone(), goal, attack: true, queued: false }) }]);
+    let given = given_spots(&world, &units);
+    assert_eq!(given.len(), units.len());
+    assert_eq!(preview, given);
 }

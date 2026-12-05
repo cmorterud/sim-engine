@@ -473,12 +473,13 @@ fn facing_fp(facing: [f64; 2]) -> Vec2Fp {
     Vec2Fp::new(Fp::from_num(facing[0] * 64.0), Fp::from_num(facing[1] * 64.0))
 }
 
-/// A move command's units, goal, and whether it attacks on the way.
-fn move_parts(command: &SimCommand) -> Option<(&[SimId], Vec2Fp, bool)> {
+/// A move command's units, goal, whether it attacks on the way, and whether it is a formation move.
+fn move_parts(command: &SimCommand) -> Option<(&[SimId], Vec2Fp, bool, bool)> {
     match command {
-        SimCommand::Move { units, goal } => Some((units, *goal, false)),
-        SimCommand::AttackMove { units, goal } => Some((units, *goal, true)),
-        SimCommand::QueueMove { units, goal, attack } | SimCommand::FormationMove { units, goal, attack, .. } => Some((units, *goal, *attack)),
+        SimCommand::Move { units, goal } => Some((units, *goal, false, false)),
+        SimCommand::AttackMove { units, goal } => Some((units, *goal, true, false)),
+        SimCommand::QueueMove { units, goal, attack } => Some((units, *goal, *attack, false)),
+        SimCommand::FormationMove { units, goal, attack, .. } => Some((units, *goal, *attack, true)),
         _ => None,
     }
 }
@@ -529,7 +530,7 @@ pub fn held_commands(commands: Vec<SimCommand>, facing: Option<[f64; 2]>, units:
     commands
         .into_iter()
         .map(|command| match move_parts(&command) {
-            Some((ids, goal, _)) => {
+            Some((ids, goal, _, _)) => {
                 let facing = facing.unwrap_or_else(|| travel_facing(&movers_of(ids, units, blueprints), goal));
                 SimCommand::Faced { facing: facing_fp(facing), order: Box::new(command) }
             }
@@ -555,13 +556,13 @@ pub struct PreviewSpot {
 pub fn move_preview(commands: &[SimCommand], facing: Option<[f64; 2]>, units: &[UnitView], blueprints: &BlueprintDb, water: bool) -> Vec<PreviewSpot> {
     let mut spots = Vec::new();
     for command in commands {
-        let Some((ids, goal, attack)) = move_parts(command) else { continue };
+        let Some((ids, goal, attack, formation)) = move_parts(command) else { continue };
         let movers = movers_of(ids, units, blueprints);
         if movers.is_empty() {
             continue;
         }
         let facing = facing.unwrap_or_else(|| travel_facing(&movers, goal));
-        for (id, spot) in crate::sim::formation::arrival_spots(&movers, goal, attack, Some(facing_fp(facing).normalized()), water) {
+        for (id, spot) in crate::sim::formation::arrival_spots(&movers, goal, attack, formation, Some(facing_fp(facing).normalized()), water) {
             let radius = movers.iter().find(|mover| mover.id == id).map_or(0.0, |mover| mover.radius.to_num::<f64>());
             spots.push(PreviewSpot { id, point: [spot.x.to_num::<f64>(), spot.y.to_num::<f64>()], radius, facing });
         }

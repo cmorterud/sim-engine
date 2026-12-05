@@ -29,6 +29,11 @@ struct Globals {
     // color; as many as post.z says (blast_light).
     lights: array<vec4<f32>, 8>,
     light_colors: array<vec4<f32>, 8>,
+    // From camera-relative positions to the sun's shadow map (sun.rs): x and y across it from
+    // -1 to 1, z its depth from 0 to 1. sun_map.x is 1 while the map is drawn, then its texel
+    // size in world units, and where its edge begins to fade, as a share of its half width.
+    sun_view_proj: mat4x4<f32>,
+    sun_map: vec4<f32>,
 };
 
 // The light explosions throw on a surface at a camera-relative point facing `normal`: bright
@@ -76,6 +81,10 @@ fn blast_light(relative: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
 // sampler.
 @group(0) @binding(13) var noise_texture: texture_2d<f32>;
 const NOISE_SIDE: f32 = 256.0;
+// The depth of what is nearest the sun across the map round the camera (sun.rs), for units to
+// shadow each other and themselves. In its own group, as it is drawn while group 0 is bound.
+@group(1) @binding(0) var sun_depth: texture_depth_2d;
+@group(1) @binding(1) var sun_sampler: sampler_comparison;
 
 // The map's climate (climate.rs): the colors of its ground, water and sky, in linear light.
 struct Climate {
@@ -760,7 +769,11 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     }
     let normal = normalize(input.normal);
     let to_eye = normalize(-input.relative);
-    let sun = max(dot(normal, LIGHT), 0.0) * input.land.x;
+    // Faces turned from the sun need not look up whether anything shadows them.
+    var sun = max(dot(normal, LIGHT), 0.0) * input.land.x;
+    if (sun > 0.0) {
+        sun = sun * sun_reaches(input.relative, normal);
+    }
     let ambient = mix(climate.ground_bounce.rgb, climate.sky.rgb, normal.z * 0.5 + 0.5) * input.land.y;
     // Crowded corners lose most of the sky's light and some of the sun's, which sets parts
     // apart where they meet, as a stylized contact shadow.
@@ -814,6 +827,59 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
 // fully from the second.
 const UNIT_ALOFT_LOW: f32 = 8.0;
 const UNIT_ALOFT_HIGH: f32 = 40.0;
+
+// ---- The sun's shadow map ----
+
+// A unit's shape as the sun sees it, for the shadow map: where it is, and nothing else.
+// Dots, flashes and glowing parts cast nothing.
+@vertex
+fn vs_sun_depth(
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(9) material: u32,
+    @location(10) pivot: vec3<f32>,
+    instance: InstanceInput,
+) -> @builtin(position) vec4<f32> {
+    let model = mat4x4<f32>(instance.m0, instance.m1, instance.m2, instance.m3);
+    let center = instance.m3.xyz;
+    let morph = dot_morph(instance, center, globals.view_proj * vec4<f32>(center, 1.0));
+    let kind = material & MATERIAL_MASK;
+    if (morph >= 1.0 || (material & FLASH) != 0u || kind == GLOW || kind == FIRE) {
+        return vec4<f32>(0.0, 0.0, -1.0, 1.0);
+    }
+    var point = (model * vec4<f32>(animate(position, normal, material, pivot, instance).position, 1.0)).xyz;
+    if ((material & SWAY) != 0u) {
+        point = point + sway(position.z - pivot.z, center, length(instance.m2.xyz));
+    }
+    return globals.sun_view_proj * vec4<f32>(point, 1.0);
+}
+
+// How much sunlight reaches a camera-relative point on a unit facing `normal`, from 0 in the
+// shadow of a unit (or another part of itself) to 1: four filtered taps of the shadow map,
+// from a point pushed a little out along the normal so that faces do not shadow themselves.
+// Beyond the map, and while it is not drawn, all of it.
+fn sun_reaches(relative: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let texel = globals.sun_map.y;
+    let lifted = relative + normal * texel * SUN_NORMAL_OFFSET;
+    let mapped = globals.sun_view_proj * vec4<f32>(lifted, 1.0);
+    let across = mapped.xy;
+    let coordinates = vec2<f32>(across.x * 0.5 + 0.5, 0.5 - across.y * 0.5);
+    let offset = vec2<f32>(0.5 / f32(textureDimensions(sun_depth).x));
+    let depth = mapped.z - SUN_DEPTH_BIAS;
+    var lit = textureSampleCompareLevel(sun_depth, sun_sampler, coordinates + vec2<f32>(-offset.x, -offset.y), depth);
+    lit = lit + textureSampleCompareLevel(sun_depth, sun_sampler, coordinates + vec2<f32>(offset.x, -offset.y), depth);
+    lit = lit + textureSampleCompareLevel(sun_depth, sun_sampler, coordinates + vec2<f32>(-offset.x, offset.y), depth);
+    lit = lit + textureSampleCompareLevel(sun_depth, sun_sampler, coordinates + vec2<f32>(offset.x, offset.y), depth);
+    let edge = max(abs(across.x), abs(across.y));
+    let fade = smoothstep(globals.sun_map.z, 1.0, edge);
+    let shown = select(0.0, 1.0, globals.sun_map.x > 0.5 && edge < 1.0 && mapped.z < 1.0);
+    return mix(1.0, mix(lit * 0.25, 1.0, fade), shown);
+}
+
+// How far, in the shadow map's texels, a point is pushed out along its normal before it is
+// looked up, and how much nearer the sun it counts as, in the map's depth.
+const SUN_NORMAL_OFFSET: f32 = 1.5;
+const SUN_DEPTH_BIAS: f32 = 0.0005;
 
 // ---- Shadows ----
 

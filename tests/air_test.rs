@@ -1574,3 +1574,104 @@ fn a_spread_attack_widens_a_column_of_tanks_into_a_front_that_reaches_the_target
     let near = ids.iter().filter(|&&id| distance(&world, id, goal) < 500).count();
     assert_eq!(near, ids.len(), "and every tank gets there");
 }
+
+/// Four interceptors and four bombers resting in a block, the interceptors the faster.
+fn mixed_flight(world: &mut SimWorld) -> Vec<SimId> {
+    let mut units = Vec::new();
+    for index in 0..8 {
+        let key = if index % 2 == 0 { "t1_interceptor" } else { "t1_bomber" };
+        units.push(spawn(world, key, Team::Blue, point(800 + (index / 4) * 60, 1_800 + (index % 4) * 60)));
+    }
+    units
+}
+
+/// The widest any plane is from the flight's middle while it is on its way, after it has
+/// lifted off and formed up, and the tick everyone has landed.
+fn fly(world: &mut SimWorld, units: &[SimId], command: SimCommand) -> (i64, u32) {
+    world.advance_tick(&[command]);
+    let mut widest = 0;
+    for tick in 0..1_500 {
+        world.advance_tick(&[]);
+        let points: Vec<Vec2Fp> = units.iter().map(|&unit| world.unit_position(unit).unwrap().xy()).collect();
+        let count = points.len() as i64;
+        let middle = (points.iter().map(|p| i64::from(p.x.to_num::<i32>())).sum::<i64>() / count, points.iter().map(|p| i64::from(p.y.to_num::<i32>())).sum::<i64>() / count);
+        let airborne = units.iter().all(|&unit| flight(world, unit).airborne());
+        if tick > 60 && airborne && units.iter().all(|&unit| flight(world, unit).spot.is_none()) {
+            let far = points.iter().map(|p| ((i64::from(p.x.to_num::<i32>()) - middle.0).pow(2) + (i64::from(p.y.to_num::<i32>()) - middle.1).pow(2)).isqrt()).max().unwrap();
+            widest = widest.max(far);
+        }
+        if units.iter().all(|&unit| world.unit_order(unit).unwrap().kind == OrderKind::Idle && !flight(world, unit).airborne()) {
+            return (widest, tick);
+        }
+    }
+    panic!("the flight never landed");
+}
+
+#[test]
+fn a_formation_move_keeps_a_flight_together_at_the_slowest_pace_and_lands_it_in_its_grid() {
+    let goal = point(4_000, 2_600);
+    let mut plain = world();
+    let units = mixed_flight(&mut plain);
+    let (plain_spread, plain_ticks) = fly(&mut plain, &units, SimCommand::Move { units: units.clone(), goal });
+
+    let mut world = world();
+    let units = mixed_flight(&mut world);
+    let (formation_spread, formation_ticks) = fly(&mut world, &units, SimCommand::FormationMove { units: units.clone(), goal, attack: false, queued: false });
+    eprintln!("plain {plain_spread} in {plain_ticks}, formation {formation_spread} in {formation_ticks}");
+
+    // Interceptors at 26 a tick leave bombers at 20 behind on a plain move.
+    assert!(plain_spread > 300, "a plain move spread only {plain_spread}");
+    assert!(formation_spread < 150, "the flight spread out to {formation_spread}");
+    assert!(formation_ticks < plain_ticks * 3 / 2, "{formation_ticks} ticks against {plain_ticks}");
+    assert!(world.formations.is_empty(), "a finished formation is forgotten");
+    assert_eq!(world.flow_field.route_count(), 0);
+    // It lands where a plain move would have, each plane on its own spot of the grid.
+    let mut landed: Vec<Vec2Fp> = units.iter().map(|&unit| world.unit_position(unit).unwrap().xy()).collect();
+    let mut expected: Vec<Vec2Fp> = units.iter().map(|&unit| plain.unit_position(unit).unwrap().xy()).collect();
+    landed.sort_unstable_by_key(|p| (p.x, p.y));
+    expected.sort_unstable_by_key(|p| (p.x, p.y));
+    assert_eq!(landed, expected);
+}
+
+#[test]
+fn a_formation_move_of_aircraft_and_tanks_gives_each_its_own_formation() {
+    let mut world = world();
+    let mut units = mixed_flight(&mut world);
+    for index in 0..4 {
+        units.push(spawn(&mut world, "t1_light_walker", Team::Blue, point(700, 1_800 + index * 60)));
+    }
+    world.advance_tick(&[SimCommand::FormationMove { units: units.clone(), goal: point(2_500, 2_000), attack: false, queued: false }]);
+    assert_eq!(world.formations.len(), 2);
+    assert_eq!(world.formations.values().filter(|travel| travel.aloft).count(), 1);
+    assert_eq!(world.formations.values().find(|travel| travel.aloft).unwrap().members.len(), 8);
+}
+
+#[test]
+fn mirror_image_flights_in_formation_stay_mirror_images() {
+    let mut world = world();
+    let max = 5_120;
+    let mirror = |p: Vec2Fp| Vec2Fp::new(fp_int(max) - p.x, fp_int(max) - p.y);
+    let mut pairs = Vec::new();
+    for index in 0..8 {
+        let key = if index % 2 == 0 { "t1_interceptor" } else { "t2_gunship" };
+        let at = point(900 + (index / 4) * 70, 1_700 + (index % 4) * 55);
+        let blue = spawn(&mut world, key, Team::Blue, at);
+        let red = spawn(&mut world, key, Team::Red, mirror(at));
+        pairs.push((blue, red));
+    }
+    let goal = point(2_300, 2_100);
+    let (blues, reds): (Vec<SimId>, Vec<SimId>) = pairs.iter().copied().unzip();
+    world.advance_tick(&[
+        SimCommand::FormationMove { units: blues, goal, attack: false, queued: false },
+        SimCommand::FormationMove { units: reds, goal: mirror(goal), attack: false, queued: false },
+    ]);
+    assert_eq!(world.formations.values().filter(|travel| travel.aloft).count(), 2);
+    for tick in 0..400 {
+        world.advance_tick(&[]);
+        for &(blue, red) in &pairs {
+            let (b, r) = (world.unit_position(blue).unwrap(), world.unit_position(red).unwrap());
+            assert_eq!(mirror(b.xy()), r.xy(), "{blue:?} and {red:?} part on tick {tick}");
+            assert_eq!(b.z, r.z, "heights part on tick {tick}");
+        }
+    }
+}
