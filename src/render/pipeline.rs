@@ -1134,20 +1134,13 @@ impl Renderer {
         fs::write(path, encode_bmp(&pixels, width, height, width * 4, true))
     }
 
-    /// The size of the picture drawn, in pixels.
-    pub const fn picture_size(&self) -> [u32; 2] {
-        [self.config.width, self.config.height]
-    }
-
     /// Draws a scene offscreen `frames` times and returns how long the terrain, units, and water
-    /// took on the graphics card, in milliseconds on average, if the adapter can time them (not
-    /// every one can: Apple's cannot, inside a pass), and how long each frame took from start to
-    /// finish, waited for, which every adapter can. For comparing fixed views before and after
-    /// a change (`--landscape-frames`).
-    pub fn time_scene(&mut self, scene: &FrameScene<'_>, frames: u32) -> (Option<[f64; 3]>, f64) {
-        let timer = GpuTimer::new(&self.device, &self.queue);
-        let timed = timer.is_some();
-        let running = std::mem::replace(&mut self.gpu_timer, timer);
+    /// took on the graphics card, in milliseconds on average, if the adapter can time them, and
+    /// how long each frame took from start to finish, waited for. For comparing fixed views
+    /// before and after a change (`--landscape-frames`).
+    pub fn time_scene(&mut self, scene: &FrameScene<'_>, frames: u32) -> Option<([f64; 3], f64)> {
+        let timer = GpuTimer::new(&self.device, &self.queue)?;
+        let running = self.gpu_timer.replace(timer);
         self.prepare(scene);
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("timing"),
@@ -1165,7 +1158,7 @@ impl Renderer {
         let started = Instant::now();
         let mut drawn = 0_u32;
         for _ in 0..frames * 4 + 4 {
-            if self.gpu_timer.as_ref().is_some_and(|timer| timer.frames() >= frames) || !timed && drawn >= frames {
+            if self.gpu_timer.as_ref().is_some_and(|timer| timer.frames() >= frames) {
                 break;
             }
             let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("timing") });
@@ -1181,8 +1174,8 @@ impl Renderer {
             drawn += 1;
         }
         let wall_ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(drawn.max(1));
-        let timer = std::mem::replace(&mut self.gpu_timer, running);
-        (timer.and_then(|timer| timer.averages_ms()), wall_ms)
+        let timer = std::mem::replace(&mut self.gpu_timer, running)?;
+        timer.averages_ms().map(|averages| (averages, wall_ms))
     }
 
     /// Draws a scene offscreen and returns its width, height, and pixels, four bytes each in
