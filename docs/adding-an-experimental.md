@@ -29,7 +29,7 @@ What you choose, and what each choice does:
 | `domain`, `movement` | Who its line is (the Heavy Walker on land, the Battleship at sea), and where it can go. |
 | `role` | How its strength splits between health and damage: `heavy` is tougher for its damage than `line`, `artillery` outranges by the artillery multiple. |
 | `cost` | Its materiel. Energy and build time follow from it. |
-| `speed_over_line` | Its speed. Its reach grows with it: a faster unit closes faster, so it reaches further. |
+| `speed_over_line` | Its speed. On land its reach grows with it: a faster unit closes faster, so it reaches further. At sea its reach does not depend on speed: its guns reach the Battleship's carried one tier on (about 3,400 for a line role, 14% past the Battleship's 2,990), and its anti-air the Battleship's anti-air the same way. |
 | `weapons` | What its damage is for and how it is split. Shares add to 1. |
 | `answer` | The unit you intend to beat it. The model checks that it does. |
 

@@ -14,7 +14,7 @@
 //! | --- | --- |
 //! | strength | solved: beats an equal cost of its domain's T3 line keeping `winner_survivors[0]` |
 //! | health, damage | the strength split by its time to kill, `[model]` at T4 times its role |
-//! | reach | `[model]` closing share at T4 x its speed x its time to kill; artillery and anti-air as multiples of the T4 line's reach |
+//! | reach | `[model]` closing share at T4 x its speed x its time to kill; artillery and anti-air as multiples of the T4 line's reach; at sea, the Battleship's guns and anti-air carried one tier on (closing share and time to kill, T3 to T4) times its role |
 //! | speed | the entry's multiple of its domain's T3 line unit |
 //! | radius | the ground the equal cost of its T3 line stands on: the line's radius x sqrt(cost / its cost) |
 //! | turning | its tier's line circle (`[constants] hull_turning`), its tightest arc in its own radii (`hull_arc_anchor`) |
@@ -30,7 +30,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use crate::balance::{self, cost_at, mirrored_on, model_time_to_kill, nearest_strength, Anchor, Field, Side, Tactics, TARGETS};
-use crate::sim::blueprints::{BlueprintDb, BlueprintId};
+use crate::sim::blueprints::{BlueprintDb, BlueprintId, Targets};
 use crate::sim::grounds::Ground;
 
 /// The experimentals written down, compiled into the program.
@@ -184,6 +184,14 @@ impl WeaponShape {
     }
 }
 
+/// What carries the Battleship's reach from T3 to T4: the closing share's step and the time to
+/// kill's step at sea.
+fn sea_reach_carry() -> f64 {
+    let targets = targets();
+    let shares = targets["model"]["closing_share_land"].as_array().expect("by tier");
+    number(&shares[3]) / number(&shares[2]) * model_time_to_kill(4, "navy") / model_time_to_kill(3, "navy")
+}
+
 fn shape(db: &BlueprintDb, spec: &Spec) -> Result<Shape, String> {
     let targets = targets();
     let model = &targets["model"];
@@ -219,8 +227,22 @@ fn shape(db: &BlueprintDb, spec: &Spec) -> Result<Shape, String> {
         closing *= number(&model["closing_share_navy_over_land"]);
     }
     let per_second = crate::sim::blueprints::TICKS_PER_SECOND as f64;
-    let line_reach = closing * line_speed * per_second * line_time_to_kill;
-    let own_reach = closing * speed * per_second * time_to_kill;
+    let mut line_reach = closing * line_speed * per_second * line_time_to_kill;
+    let mut own_reach = closing * speed * per_second * time_to_kill;
+    let mut anti_air_reach = number(&model["mobile_anti_air_over_line"]) * line_reach;
+    // At sea the Battleship's reach is not its speed's: it outranges the T2 Artillery
+    // Installation ([domains.cells] battleship_over_t2_artillery_reach). An experimental carries
+    // that reach one tier on, by the closing share and the time to kill from T3 to T4, times its
+    // role, whatever its speed (the design owner's pick, 2026-12-05); its anti-air carries the
+    // Battleship's the same way.
+    if domain == "navy" {
+        let carry = sea_reach_carry();
+        let guns = line.weapon.as_ref().ok_or("the T3 navy line unit has guns")?;
+        let air = line.extra_weapons.iter().find(|weapon| weapon.targets == Targets::Air).ok_or("the T3 navy line unit has anti-air")?;
+        line_reach = guns.range.to_num::<f64>() * carry;
+        own_reach = line_reach * role.time_to_kill;
+        anti_air_reach = air.range.to_num::<f64>() * carry;
+    }
 
     // Size: the ground its cost of T3 line units stands on.
     let line_radius = line.radius.to_num::<f64>();
@@ -260,9 +282,10 @@ fn shape(db: &BlueprintDb, spec: &Spec) -> Result<Shape, String> {
         let reload_ticks = (reload_seconds * per_second).round().max(1.0) as u32;
         let (kind, range, projectile_speed, min_range) = match (air, weapon.kind.as_str()) {
             (true, "gun") => {
-                // Mobile anti-air reaches its multiple of its tier's line.
+                // Mobile anti-air reaches its multiple of its tier's line; at sea, the Battleship's
+                // carried one tier on.
                 gun_only = false;
-                let range = number(&model["mobile_anti_air_over_line"]) * line_reach;
+                let range = anti_air_reach;
                 ("shell", range, Some(balance::target_number("shells", "anti_air_speed")), 0.0)
             }
             (false, "gun") => {
@@ -512,7 +535,7 @@ pub fn stat_source(key: &str, family: crate::stat_sources::Family) -> Option<Opt
     Some(match family {
         Family::Health | Family::Damage => rule("the strength that beats an equal cost of its domain's T3 line keeping [counters] winner_survivors, split by [model] time_to_kill_tier at T4 and its role"),
         Family::Body => rule("the ground an equal cost of its T3 line unit stands on, [price_list] line"),
-        Family::Range => rule("[model] closing_share_land at T4 x its speed x its time to kill; artillery [model] artillery_over_line and anti-air [model] mobile_anti_air_over_line of the T4 line's reach"),
+        Family::Range => rule("[model] closing_share_land at T4 x its speed x its time to kill; artillery [model] artillery_over_line and anti-air [model] mobile_anti_air_over_line of the T4 line's reach; at sea, the Battleship's guns and anti-air carried from T3 to T4 by [model] closing_share_land and time_to_kill_tier, times its role"),
         Family::Speed => rule("the designer's multiple of its T3 line unit's speed, [price_list] line"),
         Family::Turning => rule("its tier's line unit's circle ([constants] hull_turning), its tightest arc in its own radii ([constants] hull_arc_anchor)"),
         Family::Timing => rule("the T3 line's reload, turrets enough that no shot passes the T1 line unit's health, shells by balance::shell_speed and balance::artillery_shell_speed, turrets by balance::turret_swivel"),
@@ -535,4 +558,32 @@ pub fn spec(key: &str) -> Option<&'static Spec> {
 /// Whether a unit is one data/experimentals.toml derives.
 pub fn is_experimental(key: &str) -> bool {
     specs().iter().any(|spec| spec.id == key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At sea, an experimental's guns reach the Battleship's carried one tier on, whatever its
+    /// speed, and so does its anti-air (the design owner's pick, 2026-12-05).
+    #[test]
+    fn a_sea_experimental_reaches_the_battleships_carried_a_tier() {
+        let db = BlueprintDb::parse(crate::sim::blueprints::STANDARD_DATA).expect("the unit data parses");
+        let battleship = db.get(db.id("t3_battleship"));
+        let carry = sea_reach_carry();
+        let guns = (battleship.weapon.as_ref().expect("guns").range.to_num::<f64>() * carry).round();
+        let air = battleship.extra_weapons.iter().find(|weapon| weapon.targets == Targets::Air).expect("anti-air");
+        let air = (air.range.to_num::<f64>() * carry).round();
+        for speed_over_line in [0.5, 1.0] {
+            let entry = format!(
+                "id = \"sea_probe\"\nname = \"Sea Probe\"\ndomain = \"navy\"\nrole = \"line\"\ncost = 9000\nspeed_over_line = {speed_over_line}\nanswer = \"t2_torpedo_bomber\"\nweapons = [{{ job = \"surface\", kind = \"gun\", share = 0.85 }}, {{ job = \"air\", kind = \"gun\", share = 0.15 }}]"
+            );
+            let spec: Spec = toml::from_str(&entry).expect("the probe parses");
+            let shape = shape(&db, &spec).expect("the probe shapes");
+            assert_eq!(shape.weapons[0].range, guns, "guns at speed {speed_over_line}");
+            assert_eq!(shape.weapons[1].range, air, "anti-air at speed {speed_over_line}");
+        }
+        // About 14% past the Battleship's: 2,990 to about 3,400.
+        assert!((3350.0..3450.0).contains(&guns), "guns {guns}");
+    }
 }
