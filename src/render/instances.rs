@@ -7,7 +7,7 @@ use super::meshes::Shape;
 use super::pipeline::LOD_DOT_RATIO;
 use crate::sim::blueprints::{BlueprintDb, Targets, WeaponDef, WeaponKind};
 use crate::sim::components::{MoveClass, SimId, Team, WreckKind};
-use super::ride::{self, Footing, Ride};
+use super::ride::{self, Aloft, Flight, Footing, Ride};
 use crate::player_colors::Palette;
 use crate::sim::world::{ProjectileKind, ProjectileView, ShieldView, UnitView, WorkLinkView};
 
@@ -296,6 +296,8 @@ pub struct Motion {
     strides: BTreeMap<SimId, Stride>,
     /// How each vehicle's hull is riding its tracks or wheels.
     rides: BTreeMap<SimId, Ride>,
+    /// How each aircraft is flying.
+    flights: BTreeMap<SimId, Flight>,
     shots: BTreeMap<SimId, Shot>,
     /// Each laser turret's latest beam, by its unit and its weapon: a turret flashes as it
     /// fires, and its unit's other turrets do not.
@@ -359,6 +361,7 @@ impl Motion {
         self.headings.retain(|id, _| keep(id));
         self.strides.retain(|id, _| keep(id));
         self.rides.retain(|id, _| keep(id));
+        self.flights.retain(|id, _| keep(id));
         self.shots.retain(|id, _| keep(id));
         self.beam_shots.retain(|(id, _), _| keep(id));
         self.guns.retain(|(id, _), _| keep(id));
@@ -740,6 +743,17 @@ impl Motion {
         let tilt = Tilt::about(pivot, [y, -x, 0.0], seat.pitch).then(&Tilt::about(pivot, [x, y, 0.0], -seat.roll));
         (tilt, seat.treads)
     }
+
+    /// How an aircraft flies this frame, at `center` facing `heading`: the turn that banks it
+    /// into its turns and pitches it to climb and dive, about its middle.
+    fn flight(&mut self, unit: &UnitView, look: &UnitLook, center: [f64; 3], heading: [f32; 2]) -> Tilt {
+        let height = self.ground.as_ref().map(|ground| center[2] - f64::from(unit.radius) * RAW_TO_WORLD - ground.height_at(center[0], center[1]));
+        let aloft = Aloft { at: center, heading, height, hangs: look.moves == Moves::Hangs };
+        let time = self.time;
+        let attitude = self.flights.entry(unit.id).or_insert_with(|| Flight::new(&aloft, time)).update(&aloft, time);
+        let [x, y] = heading;
+        Tilt::about(center, [y, -x, 0.0], attitude.pitch).then(&Tilt::about(center, [x, y, 0.0], attitude.bank))
+    }
 }
 
 /// Each id in either of two ticks' lists of shares in thousandths, with its share at each, from
@@ -854,6 +868,8 @@ pub enum Moves {
     Sails,
     Dives,
     Flies,
+    /// Hangs in the air over what it fights, as a gunship does.
+    Hangs,
 }
 
 /// The most turrets drawn on their own on one unit: the battleship's three, and its four
@@ -1346,8 +1362,12 @@ pub fn unit_looks(blueprints: &BlueprintDb) -> Vec<UnitLook> {
             }
             let moves = if unit.is_structure() {
                 Moves::Stands
-            } else if unit.flight.is_some() {
-                Moves::Flies
+            } else if let Some(flight) = &unit.flight {
+                if flight.hovers {
+                    Moves::Hangs
+                } else {
+                    Moves::Flies
+                }
             } else {
                 match unit.movement {
                     _ if look.base.is_some_and(Shape::walks) => Moves::Walks,
@@ -1936,7 +1956,12 @@ pub fn build_unit_instances(
                     .unwrap_or(size);
                 // A vehicle's hull lies along the ground under it and rocks on its tracks or
                 // wheels, and everything on it with it.
-                let riding = look.filter(|look| look.moves == Moves::Drives).map(|look| motion.ride(unit, look, center, body, drawn));
+                // An aircraft banks into its turns and pitches to climb and dive.
+                let riding = look.and_then(|look| match look.moves {
+                    Moves::Drives => Some(motion.ride(unit, look, center, body, drawn)),
+                    Moves::Flies | Moves::Hangs => Some((motion.flight(unit, look, center, body), [0.0; 2])),
+                    _ => None,
+                });
                 let tilted = |mut part: UnitInstanceRaw| {
                     if let Some((tilt, _)) = &riding {
                         tilt.apply(&mut part, eye);
@@ -1995,7 +2020,7 @@ pub fn build_unit_instances(
                             stride,
                         ));
                         // Its tracks crawl as it drives.
-                        if let Some((_, treads)) = riding {
+                        if let (Some((_, treads)), Some(Moves::Drives)) = (riding, look.map(|look| look.moves)) {
                             part.model_matrix[2][3] = ride::pack_treads(treads);
                         }
                         out.push(base, part);

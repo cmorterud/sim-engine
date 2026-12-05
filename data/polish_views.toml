@@ -80,3 +80,11 @@ name = "rocks"
 map = "highland"
 tick = 10
 look_at = [3028, 6568, 220]
+
+[[view]]
+name = "air"
+scenario = "air_fighter_bombers_against_interceptors"
+tick = 84
+frames = 6
+every = 2
+look_at = [1975, 2240, 450]

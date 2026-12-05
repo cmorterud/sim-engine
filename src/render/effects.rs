@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::instances::{
-    merge_by_id, painted, InstanceBatches, Launch, ShotLook, ShotStyle, UnitLook, RAW_TO_WORLD,
+    merge_by_id, painted, InstanceBatches, Launch, Moves, ShotLook, ShotStyle, UnitLook, RAW_TO_WORLD,
 };
 use super::meshes::Shape;
 use crate::sim::components::{SimId, WreckKind};
@@ -42,6 +42,8 @@ const SMOKE_DARK: [f32; 3] = [0.24, 0.23, 0.22];
 const SMOKE_PALE: [f32; 3] = [0.45, 0.44, 0.42];
 const TRAIL_FRESH: [f32; 3] = [0.92, 0.90, 0.86];
 const TRAIL_OLD: [f32; 3] = [0.62, 0.62, 0.60];
+/// Wingtip vapour and contrails: condensed water, whiter than smoke.
+const VAPOUR: [f32; 3] = [0.97, 0.98, 1.0];
 const FOAM: [f32; 3] = [0.92, 0.96, 1.0];
 const FOAM_OLD: [f32; 3] = [0.55, 0.68, 0.78];
 /// The white of a blast's first instant, before it cools to fire.
@@ -62,6 +64,15 @@ const FLAK_BLACK: [f32; 3] = [0.10, 0.10, 0.11];
 const STEM: [f32; 3] = [0.55, 0.46, 0.38];
 /// Bits that keep a missile's exhaust, and a shell's smoke, apart from other trails by id.
 const EXHAUST_ID: u32 = 1 << 30;
+/// Kept apart from a unit's own trail by id: each wingtip's vapour, and each engine's contrail.
+const WINGTIP_IDS: [u32; 2] = [1 << 28, 1 << 27];
+const CONTRAIL_IDS: [u32; 2] = [1 << 26, 1 << 25];
+/// How hard an aircraft must turn to draw vapour off its wingtips: its speed times its turning,
+/// in world units a second per second.
+const VAPOUR_PULL: f64 = 220.0;
+/// How fast a heavy bomber must fly, in world units a second, to leave contrails: cruising, not
+/// taking off or landing.
+const CONTRAIL_SPEED: f64 = 60.0;
 /// The most craters and scorch marks kept at once, the oldest going first.
 const MAX_SCARS: usize = 1_200;
 /// How many of the newest scars a new one is checked against, to fold it into one it lands on.
@@ -1136,6 +1147,38 @@ impl Effects {
             // Flames at the wreck itself, short-lived, so that what is burning still shows.
             let fire = Puff { shape: Shape::Fireball, at, rise: 0.0, born: time, life: 0.15, size: size * 0.5, growth: 0.3, height_share: 1.0, color: FIRE_BURNING, fade_to: FIRE_COOL, dense: false };
             lay(self, wreck.id, at, f64::from(size) * 0.35, fire);
+        });
+        // Aircraft turning hard draw vapour off their wingtips, and heavy bombers leave contrails.
+        merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {
+            let Some(before) = before else { return };
+            let Some(look) = looks.get(usize::from(unit.blueprint)).filter(|look| look.moves == Moves::Flies) else { return };
+            let (dx, dy) = (f64::from(unit.x - before.x) * RAW_TO_WORLD, f64::from(unit.y - before.y) * RAW_TO_WORLD);
+            let length = dx.hypot(dy);
+            if length <= 0.0 {
+                return;
+            }
+            let speed = length * crate::sim::blueprints::TICKS_PER_SECOND as f64;
+            let center = interpolate([before.x, before.y, before.z], [unit.x, unit.y, unit.z]);
+            let radius = f64::from(unit.radius) * RAW_TO_WORLD;
+            let (forward, right) = ([dx / length, dy / length], [dy / length, -dx / length]);
+            let turned = {
+                let (a, b) = (before.facing.map(f64::from), unit.facing.map(f64::from));
+                (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1])
+            };
+            if (speed * turned * crate::sim::blueprints::TICKS_PER_SECOND as f64).abs() > VAPOUR_PULL {
+                for (side, id) in [-1.0, 1.0].into_iter().zip(WINGTIP_IDS) {
+                    let tip = [center[0] + right[0] * radius * 0.9 * side, center[1] + right[1] * radius * 0.9 * side, center[2]];
+                    let vapour = Puff { shape: Shape::Smoke, at: tip, rise: 0.0, born: time, life: 0.4, size: (radius * 0.08) as f32, growth: 1.5, height_share: 1.0, color: VAPOUR, fade_to: VAPOUR, dense: false };
+                    lay(self, SimId(unit.id.0 ^ id), tip, radius * 0.05, vapour);
+                }
+            }
+            if look.shape == Shape::StrategicBomber && speed > CONTRAIL_SPEED {
+                for (side, id) in [-1.0, 1.0].into_iter().zip(CONTRAIL_IDS) {
+                    let engine = [center[0] - forward[0] * radius * 0.6 + right[0] * radius * 0.35 * side, center[1] - forward[1] * radius * 0.6 + right[1] * radius * 0.35 * side, center[2]];
+                    let contrail = Puff { shape: Shape::Smoke, at: engine, rise: 0.0, born: time, life: 4.0, size: (radius * 0.14) as f32, growth: 2.5, height_share: 1.0, color: VAPOUR, fade_to: TRAIL_OLD, dense: false };
+                    lay(self, SimId(unit.id.0 ^ id), engine, radius * 0.2, contrail);
+                }
+            }
         });
         if let Some(water) = water {
             merge_by_id(&previous.units, &current.units, |unit| unit.id, |before, unit| {

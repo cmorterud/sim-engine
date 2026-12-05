@@ -182,6 +182,110 @@ fn slope(footing: &Footing) -> (f32, f32) {
     (((ahead - behind) / length).atan() as f32, ((right - left) / (length * TRACK_SPREAD * 2.0)).atan() as f32)
 }
 
+/// How far an aircraft banks for each world unit a second per second it is pulled sideways
+/// into a turn, as the tangent of the angle: a fighter turning hard rolls to about 40 degrees.
+const BANK_PULL: f64 = 1.0 / 450.0;
+/// The steepest an aircraft banks or pitches, in radians.
+const MOST_BANK: f64 = 0.9;
+const MOST_PITCH: f64 = 0.35;
+/// How far a gunship tips its nose down at full speed, and back for each world unit a second
+/// per second it slows, in radians, as it flares to stop.
+const GUNSHIP_TIP: f64 = 0.22;
+const GUNSHIP_FLARE: f64 = 0.004;
+/// How quickly an aircraft rolls and pitches to where it is going, a second, and how gently.
+const FLIGHT_HZ: f32 = 1.4;
+const FLIGHT_DAMPING: f32 = 0.85;
+/// Below this height above the ground, in world units, an aircraft is landing or landed and
+/// levels out, fully at the ground.
+const LEVEL_BELOW: f64 = 12.0;
+
+/// How one aircraft is flying, kept from frame to frame.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Flight {
+    at: [f64; 3],
+    heading: [f32; 2],
+    time: f64,
+    /// Smoothed speed along the ground and climb, in world units a second, and turning, in
+    /// radians a second, anticlockwise from above.
+    speed: f64,
+    climb: f64,
+    turning: f64,
+    /// The highest speed seen, for a gunship's tip.
+    fastest: f64,
+    bank: Spring,
+    pitch: Spring,
+}
+
+/// What an aircraft is doing this frame.
+#[derive(Copy, Clone, Debug)]
+pub struct Aloft {
+    pub at: [f64; 3],
+    pub heading: [f32; 2],
+    /// How high it is above the ground under it, or none off the map.
+    pub height: Option<f64>,
+    /// Whether it hangs in the air to fight, as a gunship does, rather than flying through.
+    pub hangs: bool,
+}
+
+/// How an aircraft is drawn this frame: rolled by `bank` (right wing down), nose up by
+/// `pitch`, in radians.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct Attitude {
+    pub bank: f32,
+    pub pitch: f32,
+}
+
+impl Flight {
+    pub fn new(aloft: &Aloft, time: f64) -> Self {
+        Self { at: aloft.at, heading: aloft.heading, time, speed: 0.0, climb: 0.0, turning: 0.0, fastest: 1.0, bank: Spring::default(), pitch: Spring::default() }
+    }
+
+    pub fn update(&mut self, aloft: &Aloft, time: f64) -> Attitude {
+        let seconds = (time - self.time).clamp(0.0, LONGEST_STEP);
+        self.time = time;
+        let moved: [f64; 3] = std::array::from_fn(|axis| aloft.at[axis] - self.at[axis]);
+        let jumped = moved[0].hypot(moved[1]) > 2_000.0 * LONGEST_STEP;
+        let [x, y] = aloft.heading.map(f64::from);
+        let [before_x, before_y] = self.heading.map(f64::from);
+        let turned = (before_x * y - before_y * x).atan2(before_x * x + before_y * y);
+        self.at = aloft.at;
+        self.heading = aloft.heading;
+        if seconds <= 0.0 || jumped {
+            return Attitude { bank: self.bank.angle, pitch: self.pitch.angle };
+        }
+        let share = (seconds / SMOOTHING_SECONDS).min(1.0);
+        let speed = self.speed + ((moved[0] * x + moved[1] * y) / seconds - self.speed) * share;
+        let accel = (speed - self.speed) / seconds;
+        self.speed = speed;
+        self.fastest = self.fastest.max(speed.abs());
+        self.climb += (moved[2] / seconds - self.climb) * share;
+        self.turning += (turned / seconds - self.turning) * share;
+        // Level on the ground and as it lands.
+        let aloft_share = aloft.height.map_or(1.0, |height| (height / LEVEL_BELOW).clamp(0.0, 1.0));
+        // Into a turn: one to the left drops the left wing, which is a negative bank.
+        let bank = -(self.speed.abs() * self.turning * BANK_PULL).atan().clamp(-MOST_BANK, MOST_BANK);
+        let pitch = if aloft.hangs {
+            // Nose down to fly forward, and back to slow down.
+            -GUNSHIP_TIP * (self.speed / self.fastest).clamp(-1.0, 1.0) - (accel * GUNSHIP_FLARE).clamp(-GUNSHIP_TIP, GUNSHIP_TIP)
+        } else {
+            self.climb.atan2(self.speed.abs().max(1.0)).clamp(-MOST_PITCH, MOST_PITCH)
+        };
+        let step = |spring: &mut Spring, target: f64| {
+            let omega = FLIGHT_HZ * std::f32::consts::TAU;
+            let mut left = seconds as f32;
+            while left > 0.0 {
+                let step = left.min(SPRING_STEP);
+                spring.rate += (omega * omega * (target as f32 - spring.angle) - 2.0 * FLIGHT_DAMPING * omega * spring.rate) * step;
+                spring.angle += spring.rate * step;
+                left -= step;
+            }
+        };
+        step(&mut self.bank, bank * aloft_share);
+        step(&mut self.pitch, pitch * aloft_share);
+        Attitude { bank: self.bank.angle, pitch: self.pitch.angle }
+    }
+}
+
 /// Packs a hull's two tracks' crawl into one number for the shader, which carries it in the
 /// model's third column's last component: the left's in 256ths in the whole part, the right's
 /// in the fraction.
@@ -281,5 +385,50 @@ mod tests {
         let packed = pack_treads([0.25, 0.75]);
         assert!((packed.floor() / 255.0 - 0.25).abs() < 0.005);
         assert!((packed.fract() - 0.75).abs() < 0.001);
+    }
+    fn flying(at: [f64; 3], heading: [f32; 2], hangs: bool) -> Aloft {
+        Aloft { at, heading, height: Some(300.0), hangs }
+    }
+
+    #[test]
+    fn an_aircraft_banks_into_a_turn_and_levels_after() {
+        let mut flight = Flight::new(&flying([0.0; 3], [1.0, 0.0], false), 0.0);
+        let (mut at, mut angle) = ([0.0_f64, 0.0], 0.0_f64);
+        let mut attitude = Attitude::default();
+        for frame in 1..120 {
+            // 300 a second, turning left at 1.2 radians a second.
+            angle += 1.2 / 60.0;
+            at[0] += angle.cos() * 5.0;
+            at[1] += angle.sin() * 5.0;
+            attitude = flight.update(&flying([at[0], at[1], 300.0], [angle.cos() as f32, angle.sin() as f32], false), f64::from(frame) / 60.0);
+        }
+        assert!(attitude.bank < -0.5 && attitude.bank > -1.0, "bank {}", attitude.bank);
+        for frame in 120..300 {
+            at[0] += angle.cos() * 5.0;
+            at[1] += angle.sin() * 5.0;
+            attitude = flight.update(&flying([at[0], at[1], 300.0], [angle.cos() as f32, angle.sin() as f32], false), f64::from(frame) / 60.0);
+        }
+        assert!(attitude.bank.abs() < 0.02, "still banked {}", attitude.bank);
+    }
+
+    #[test]
+    fn an_aircraft_noses_up_to_climb_and_a_gunship_tips_forward_to_fly() {
+        let mut plane = Flight::new(&flying([0.0; 3], [1.0, 0.0], false), 0.0);
+        let mut gunship = Flight::new(&flying([0.0; 3], [1.0, 0.0], true), 0.0);
+        let (mut climbing, mut tipped) = (Attitude::default(), Attitude::default());
+        for frame in 1..200 {
+            let t = f64::from(frame);
+            climbing = plane.update(&flying([t * 4.0, 0.0, 300.0 + t * 2.0], [1.0, 0.0], false), t / 60.0);
+            tipped = gunship.update(&flying([t * 1.5, 0.0, 300.0], [1.0, 0.0], true), t / 60.0);
+        }
+        assert!((climbing.pitch - 0.35).abs() < 0.03, "climb {}", climbing.pitch);
+        assert!(tipped.pitch < -0.15, "gunship {}", tipped.pitch);
+        // On the ground, level.
+        let parked = Aloft { height: Some(0.0), ..flying([796.0, 0.0, 698.0], [1.0, 0.0], false) };
+        let mut attitude = Attitude::default();
+        for frame in 200..500 {
+            attitude = plane.update(&parked, f64::from(frame) / 60.0);
+        }
+        assert!(attitude.pitch.abs() < 0.01 && attitude.bank.abs() < 0.01);
     }
 }
