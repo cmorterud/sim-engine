@@ -13,6 +13,7 @@ pub mod exotic;
 pub mod flowfield;
 pub mod formation;
 pub mod grounds;
+pub mod lessons;
 pub mod maps;
 pub mod ownership;
 pub mod playtest;

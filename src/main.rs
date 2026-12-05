@@ -233,6 +233,9 @@ Usage: sim-engine [options]
                        each way --landscape-frames times, 20 if not given
   --scenario <id>      Play a playtest scenario from data/scenarios.toml: a balance fight,
                        with Blue's units yours and Red's scripted (README, Playtest scenarios)
+  --tutorial           Play the tutorial (data/tutorial.toml): short lessons on the controls,
+                       the economy, what things cost, and counters
+  --lesson <id>        With --tutorial, start at this lesson instead of the first
 
 Controls:
   Left-drag or click   Select your units. A box over fighting units and engineers or
@@ -345,6 +348,8 @@ struct Options {
     no_fog: bool,
     /// Play a playtest scenario from data/scenarios.toml instead of a match.
     scenario: Option<String>,
+    /// Play the tutorial (data/tutorial.toml) instead of a match, from this lesson, or the first.
+    tutorial: Option<Option<String>>,
     /// How much the land and sea draw, if not the platform's default.
     quality: Option<Quality>,
     /// Draw with bloom, which is off unless asked for (render/bloom.rs).
@@ -436,6 +441,8 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.view = params.get("view").and_then(|name| parse_view(&name)).flatten();
     options.no_fog = params.get("fog").and_then(|name| parse_switch(&name)) == Some(false);
     options.scenario = params.get("scenario");
+    // `?tutorial` starts at the first lesson, and `?tutorial=<id>` at that one.
+    options.tutorial = params.has("tutorial").then(|| params.get("tutorial").filter(|id| !id.is_empty()));
     options.quality = params.get("quality").and_then(|name| Quality::parse(&name));
     options.bloom = params.get("bloom").and_then(|name| parse_switch(&name)) == Some(true);
     Ok(Some(options))
@@ -573,6 +580,8 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--landscape-frames" => options.landscape_frames = number("--landscape-frames", value("--landscape-frames")?)? as u32,
             "--quality" => options.quality = Some(Quality::parse(&value("--quality")?).ok_or("--quality needs low or high")?),
             "--scenario" => options.scenario = Some(value("--scenario")?),
+            "--tutorial" => options.tutorial = Some(options.tutorial.flatten()),
+            "--lesson" => options.tutorial = Some(Some(value("--lesson")?)),
             "--help" | "-h" => return Err(USAGE.to_string()),
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
@@ -682,6 +691,18 @@ fn main() {
             }
         },
     };
+    // The tutorial's first lesson, or the one asked for.
+    let tutorial_start = match &options.tutorial {
+        None => None,
+        Some(None) => Some(0),
+        Some(Some(id)) => match sim_engine::sim::lessons::find(id) {
+            Some(index) => Some(index),
+            None => {
+                let ids: Vec<String> = sim_engine::sim::lessons::all().into_iter().map(|lesson| lesson.id).collect();
+                return cannot_start(&format!("unknown lesson {id}: the lessons are {}", ids.join(", ")));
+            }
+        },
+    };
     let generated = match options.generate.as_ref().map(sim_engine::sim::maps::MapSettings::chosen) {
         None => None,
         Some(Ok(settings)) => Some(settings),
@@ -692,6 +713,7 @@ fn main() {
         println!("map {}: {} km, {} materiel deposits, {} trees and {} rocks", map.name, map.map_units / 1024, map.deposits.len(), trees, map.scenery.len() - trees);
     };
     let map_source = match &options.map {
+        _ if tutorial_start.is_some() => MapSource::Lesson(Arc::new(sim_engine::sim::lessons::all().swap_remove(tutorial_start.expect("just checked")))),
         _ if scenario.is_some() => MapSource::Scenario(Arc::new(scenario.expect("just checked"))),
         _ if generated.is_some() => {
             let settings = generated.expect("just checked");
@@ -1111,7 +1133,7 @@ struct MapInfo {
 fn climate_of(source: &MapSource) -> Climate {
     match source {
         MapSource::Map(map) | MapSource::Teams(map, _) => Climate::for_map(&map.name),
-        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) => Climate::default(),
+        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) | MapSource::Lesson(_) => Climate::default(),
     }
 }
 
@@ -1119,7 +1141,7 @@ fn climate_of(source: &MapSource) -> Climate {
 fn flora_of(source: &MapSource) -> Flora {
     match source {
         MapSource::Map(map) | MapSource::Teams(map, _) => Flora::for_map(&map.name),
-        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) => Flora::default(),
+        MapSource::Skirmish | MapSource::Playtest | MapSource::Scenario(_) | MapSource::Lesson(_) => Flora::default(),
     }
 }
 
@@ -2138,7 +2160,7 @@ fn fight_focus(snapshot: &sim_engine::sim::world::SimSnapshot, blueprints: &Blue
     }
 }
 
-async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, online: Option<OnlineMatch>) {
+async fn run_windowed(mut seed: u64, options: Options, mut map_source: MapSource, online: Option<OnlineMatch>) {
     let battle = options.battle;
     // Watching plays the soak's match for the seed, with no player, seen from any side.
     let watching = options.watch && !battle;
@@ -2149,6 +2171,17 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
         MapSource::Teams(map, per_team) => format!("{} ({per_team}v{per_team})", display_name(&map.name)),
         MapSource::Playtest => "Playtest".to_string(),
         MapSource::Scenario(scenario) => scenario.title.clone(),
+        MapSource::Lesson(_) => "Tutorial".to_string(),
+    };
+    // The tutorial walking the player through its lessons, each a match of its own on the same
+    // ground (`sim_engine::tutorial`).
+    let mut tutorial = match &map_source {
+        MapSource::Lesson(lesson) => {
+            let lessons = sim_engine::sim::lessons::all();
+            let index = lessons.iter().position(|other| other.id == lesson.id).unwrap_or(0);
+            Some(sim_engine::tutorial::Tutorial::new(lessons, index))
+        }
+        _ => None,
     };
     // A playtest scenario's materiel on each side at the start, at its tier's prices, and the
     // tier, for its score.
@@ -2160,7 +2193,8 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
         }
         _ => None,
     };
-    let fog = !options.no_fog;
+    // A lesson shows everything, as its steps talk about what is there.
+    let fog = !options.no_fog && tutorial.is_none();
     // Online, everyone builds the match from the host's settings, and plays their own seat.
     let scenario = match &online {
         Some(online) => match online.scenario() {
@@ -2193,7 +2227,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
     let mut autotest = autotest_seconds.map(|seconds| Autotest::new(seconds, options.capture_dir.clone(), options.look_at));
     let source = match (autotest_seconds, battle) {
         // Playtest captures use the same opening orders as interactive play.
-        (_, false) if scenario_start.is_some() => CommandSource::Player,
+        (_, false) if scenario_start.is_some() || tutorial.is_some() => CommandSource::Player,
         (Some(seconds), true) => CommandSource::Script { seed, ticks: fast_forward + seconds * 10 },
         (Some(seconds), false) => CommandSource::AiVsAi { seed, ticks: fast_forward + seconds * 10 },
         (None, true) => CommandSource::Player,
@@ -2241,6 +2275,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
     // A watcher who sees everything starts over the middle, high enough for both bases.
     if watching && watch_view.is_none() {
         camera.look_at(map.map_units / 2.0, map.map_units / 2.0, camera.max_altitude() * WATCH_ALTITUDE_FRACTION);
+    }
+    // A lesson starts over what it is about.
+    if let Some([x, y, altitude]) = tutorial.as_ref().and_then(|tutorial| tutorial.lesson().camera) {
+        camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
     }
     if let Some([x, y, altitude]) = autotest.as_ref().and_then(|test| test.look_at) {
         camera.look_at(x, y, altitude);
@@ -3068,6 +3106,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
                         camera.set_pixels_per_point(f64::from(pixels_per_point));
                         let snapshot = demo_snapshot.unwrap_or_else(|| Arc::clone(&session.current));
                         let selected = selection.selected().to_vec();
+                        if let Some(tutorial) = tutorial.as_mut() {
+                            tutorial.update(&sim_engine::tutorial::Seen { snapshot: &snapshot, selected: &selected, db: &map.blueprints, focus: camera.focus(), altitude: camera.altitude() });
+                        }
+                        let mut tutorial_actions = Vec::new();
                         let mut trails = if is_match { ui::build_trails(&session.previous, &snapshot, alpha, &selected) } else { Vec::new() };
                         ui::estimate_arrivals(&mut trails, &snapshot, &map.blueprints);
                         orders_view_strength = if shift_held {
@@ -3223,13 +3265,17 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
                                 if let Some((blue, red, tier)) = scenario_start {
                                     ui::scenario_score(ctx, &snapshot, &map.blueprints, [blue, red], tier, fog);
                                 }
+                                if let Some(tutorial) = tutorial.as_mut() {
+                                    tutorial.show(ctx, &camera, &map.heights, &map.blueprints, pixels_per_point, &mut tutorial_actions);
+                                }
                                 ui::control_group_bar(ctx, &group_rows, &snapshot, player_team(), &map.blueprints, &selected, &mut actions);
                                 ui::quick_select_bar(ctx, &snapshot, player_team(), &map.blueprints, &selected, camera.focus(), &mut quick_select, &mut actions);
                                 ui::command_panel(ctx, &snapshot, &selected, &map.blueprints, armed, &mut actions);
                                 if let Some(blueprint) = placing.filter(|_| order_drag.is_none()) {
                                     ui::placement_hint(ctx, &map.blueprints, blueprint);
                                 }
-                                if let Some(result) = snapshot.match_result {
+                                // The tutorial's panel offers its own retry.
+                                if let Some(result) = snapshot.match_result.filter(|_| tutorial.is_none()) {
                                     ui::match_end_window(ctx, result, player_team(), &mut actions);
                                 }
                                 if let Some(status) = session.online.as_ref().and_then(|status| status.lock().ok().map(|status| status.clone())) {
@@ -3246,6 +3292,18 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
                                 pixels_per_point: output.pixels_per_point,
                             },
                         };
+                        // A lesson to start: a match of its own, on the same ground as every lesson.
+                        for sim_engine::tutorial::TutorialAction::Start(index) in tutorial_actions {
+                            if let Some(tutorial) = tutorial.as_mut() {
+                                tutorial.start(index);
+                                map_source = MapSource::Lesson(tutorial.lesson());
+                                actions.push(UiAction::Restart);
+                                let lesson = tutorial.lesson();
+                                let start = lesson.commander.or_else(|| lesson.blue.first().and_then(|group| group.at)).unwrap_or_default();
+                                let [x, y, altitude] = lesson.camera.unwrap_or([start[0], start[1], STARTING_ALTITUDE as i32]);
+                                camera.look_at(f64::from(x), f64::from(y), f64::from(altitude));
+                            }
+                        }
                         for action in actions.into_iter().flat_map(UiAction::flatten) {
                             match action {
                                 UiAction::BeginPlacement(blueprint) => {
@@ -3363,7 +3421,13 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource, on
                                     attack_alarm = AttackAlarm::default();
                                     control_groups = ControlGroups::default();
                                     order_drag = None;
-                                    let source = if watching { watch_source(seed, map_source.per_team(), map_source.map_units()) } else { CommandSource::PlayerVsAi { seed, difficulty, strategy } };
+                                    let source = if watching {
+                                        watch_source(seed, map_source.per_team(), map_source.map_units())
+                                    } else if tutorial.is_some() {
+                                        CommandSource::Player
+                                    } else {
+                                        CommandSource::PlayerVsAi { seed, difficulty, strategy }
+                                    };
                                     session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), source, driver_options);
                                     selection.clear();
                                     placing = None;

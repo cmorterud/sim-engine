@@ -97,6 +97,10 @@
     button.play.secondary:hover { background: #1f2638; }
     button.link { font: inherit; color: var(--accent-strong); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline; }
     .lede { margin: 0 0 14px; max-width: 70ch; }
+    .new-here { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; background: var(--panel-raised); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 0 0 24px; }
+    .new-here p { margin: 0; flex: 1 1 32ch; }
+    .new-here a.start { font-weight: 600; text-decoration: none; color: #fff; background: var(--accent); border-radius: 8px; padding: 9px 20px; }
+    .new-here a.start:hover { background: var(--accent-strong); }
     kbd { font: 12px ui-monospace, monospace; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
     #watch { margin-top: 8px; }
     a { color: var(--accent-strong); }
@@ -113,6 +117,11 @@
         <h1>sim-engine</h1>
         <p>A real-time strategy game of factories, engineers, and armies of hundreds. Build an economy, out-produce your opponent, and destroy their commander to win.</p>
       </header>
+
+      <section class="new-here" aria-label="Tutorial">
+        <p><strong>New here?</strong> Six short lessons teach the controls, building an economy, what things cost and why, and which units beat which.</p>
+        <a class="start" href="?tutorial">Play the tutorial</a>
+      </section>
 
       <form id="setup" method="get">
         <h2 id="map-heading">Map</h2>
@@ -438,6 +447,9 @@
     // The unit database is written by the game, from the numbers it plays with, once it loads.
     if (new URLSearchParams(location.search).has('units')) {
       document.querySelector('#status p').firstChild.textContent = 'Loading the unit database\u2026';
+    }
+    if (new URLSearchParams(location.search).has('tutorial')) {
+      document.querySelector('#status p').firstChild.textContent = 'Loading the tutorial\u2026';
     }
     if (new URLSearchParams(location.search).has('scenarios')) {
       document.querySelector('#status p').firstChild.textContent = 'Loading the playtest scenarios\u2026';
