@@ -1,0 +1,135 @@
+//! Two players of an online match, in one process, through a real relay: one hosts, the other
+//! joins, both give orders (one also tries to order the other's commander), and after 25
+//! seconds of play both worlds must be the same and the relay must have seen no desync.
+//!
+//! Needs a relay: start `npx wrangler dev` in server/ and run with
+//! `RELAY_URL=http://127.0.0.1:8787 cargo test --release --test online_test`. Without
+//! RELAY_URL it does nothing.
+#![allow(clippy::disallowed_types)]
+
+use std::time::{Duration, Instant};
+
+use sim_engine::math::fp::{Fp, Vec2Fp};
+use sim_engine::net::protocol::{build_version, MatchSettings};
+use sim_engine::net::{Connecting, Join, OnlineMatch, Step, Waiting};
+use sim_engine::replay::MapRef;
+use sim_engine::sim::commands::SimCommand;
+use sim_engine::sim::scenario::Scenario;
+use sim_engine::sim::world::SimWorld;
+
+const TICKS: u32 = 250;
+
+struct Player {
+    online: OnlineMatch,
+    world: SimWorld,
+    opening: Vec<SimCommand>,
+}
+
+fn wait(mut connecting: Connecting, mut news: impl FnMut(Waiting)) -> OnlineMatch {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        connecting = match connecting.poll().expect("the wait goes on") {
+            Step::Started(online) => return *online,
+            Step::Waiting(connecting, seen) => {
+                seen.into_iter().for_each(&mut news);
+                connecting
+            }
+        };
+        assert!(Instant::now() < deadline, "the match did not start");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn two_players_stay_in_step_through_the_relay() {
+    let Ok(server) = std::env::var("RELAY_URL") else {
+        eprintln!("RELAY_URL is not set: skipping the online test");
+        return;
+    };
+    let units_hash = sim_engine::sim::blueprints::BlueprintDb::standard().content_hash();
+    let settings = MatchSettings { seed: 11, map: MapRef::Skirmish, per_team: 1, fog: true, version: build_version(units_hash) };
+    let mut host = Connecting::start(&server, &Join::Host(settings), "Host", units_hash).expect("host connects");
+    // Wait for the match id, then join it as the second player.
+    let match_id = loop {
+        host = match host.poll().expect("hosting works") {
+            Step::Waiting(host, Some(Waiting::Joined { match_id, .. })) => {
+                let guest = Connecting::start(&server, &Join::Match(match_id), "Guest", units_hash).expect("guest connects");
+                let guest = std::thread::spawn(move || wait(guest, |_| {}));
+                let host = wait(host, |_| {});
+                break (host, guest.join().expect("guest waits"));
+            }
+            Step::Waiting(host, _) => {
+                std::thread::sleep(Duration::from_millis(10));
+                host
+            }
+            Step::Started(_) => panic!("a match of two cannot start with one"),
+        };
+    };
+    let (host, guest) = match_id;
+    assert_eq!((host.player.0, guest.player.0), (0, 1));
+    assert_eq!(host.settings, guest.settings);
+
+    let mut players: Vec<Player> = [host, guest]
+        .into_iter()
+        .map(|online| {
+            let Scenario { world, opening_commands } = online.scenario().expect("the map builds");
+            Player { online, world, opening: opening_commands }
+        })
+        .collect();
+    let commander = |world: &SimWorld, player| world.units.iter().map(|&(id, _)| id).find(|&id| world.owns(player, id)).expect("a unit");
+    let (blue, red) = (commander(&players[0].world, players[0].online.player), commander(&players[1].world, players[1].online.player));
+    let mut sent = [false, false];
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while players.iter().any(|player| player.world.current_tick < TICKS) {
+        assert!(Instant::now() < deadline, "the match did not reach {TICKS} ticks");
+        for (index, player) in players.iter_mut().enumerate() {
+            if player.world.current_tick >= 20 && !sent[index] {
+                sent[index] = true;
+                let east = |id| {
+                    let at = player.world.unit_position(id).unwrap();
+                    Vec2Fp::new(at.x + Fp::from_num(300), at.y)
+                };
+                let west = |id| {
+                    let at = player.world.unit_position(id).unwrap();
+                    Vec2Fp::new(at.x - Fp::from_num(300), at.y)
+                };
+                // Each sends their own commander east; the guest also tries to send the host's
+                // west, which must not move it.
+                let orders = if index == 0 { vec![SimCommand::Move { units: vec![blue], goal: east(blue) }] } else { vec![SimCommand::Move { units: vec![red], goal: east(red) }, SimCommand::Move { units: vec![blue], goal: west(blue) }] };
+                player.online.send(orders);
+            }
+            player.online.poll(player.world.current_tick);
+            while player.world.current_tick < TICKS {
+                let Some(commands) = player.online.next_tick(&player.world, &player.opening) else { break };
+                player.world.advance_tick(&commands);
+                player.online.ran(&player.world);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Give the relay time to compare the last checksums.
+    let settle = Instant::now();
+    while settle.elapsed() < Duration::from_millis(500) {
+        for player in &mut players {
+            player.online.poll(player.world.current_tick);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let [a, b] = [&players[0], &players[1]];
+    assert_eq!(a.world.compute_checksum(), b.world.compute_checksum(), "both machines play the same match");
+    for player in &players {
+        let status = player.online.status();
+        let status = status.lock().unwrap();
+        assert_eq!(status.desync, None, "the relay saw no desync");
+        assert_eq!(status.error, None);
+    }
+    // Both commanders went east: the host's only by the host's order.
+    let start = sim_engine::sim::scenario::skirmish(11).world;
+    let x = |world: &SimWorld, id| world.unit_position(id).unwrap().x;
+    assert!(x(&a.world, blue) > x(&start, blue) + Fp::from_num(100), "the host's commander went where the host sent it");
+    assert!(x(&a.world, red) > x(&start, red) + Fp::from_num(100), "the guest's commander went where the guest sent it");
+    for player in &mut players {
+        player.online.leave();
+        player.online.poll(TICKS);
+    }
+}

@@ -19,6 +19,9 @@ use sim_engine::input::orders::{
 };
 use sim_engine::input::selection::{group_center, ControlGroups, Selection};
 use sim_engine::math::fp::{Fp, Vec2Fp};
+use sim_engine::net::lockstep::OnlineStatus;
+use sim_engine::net::protocol::{build_version, MatchSettings};
+use sim_engine::net::{Join, OnlineMatch};
 use sim_engine::player_colors::{AllyColors, PlayerColors};
 use sim_engine::render::camera::{Camera, HeightField};
 use sim_engine::render::climate::Climate;
@@ -47,7 +50,20 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::WindowBuilder;
 
 const DEFAULT_SEED: u64 = 0x5EED_2026;
-const PLAYER_TEAM: Team = Team::Blue;
+/// The team the person at this machine plays: Blue, unless an online match seats them on Red.
+static PLAYER_TEAM_CODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn player_team() -> Team {
+    if PLAYER_TEAM_CODE.load(std::sync::atomic::Ordering::Relaxed) == 1 {
+        Team::Red
+    } else {
+        Team::Blue
+    }
+}
+
+fn set_player_team(team: Team) {
+    PLAYER_TEAM_CODE.store(u8::from(team == Team::Red), std::sync::atomic::Ordering::Relaxed);
+}
 /// How far the camera orbits for each pixel the mouse moves with Space held: across a wide
 /// screen is most of a turn.
 const ORBIT_RADIANS_PER_PIXEL: f64 = 0.004;
@@ -187,6 +203,10 @@ Usage: sim-engine [options]
                        change the speed, a tap of Space pauses, and Space held
                        with the mouse turns the camera
   --view <all|blue|red>  With --watch, whose sight to start with (default all)
+  --online <address>   Play another person through the relay at this address
+                       (server/README.md), with --host to make a match on --map,
+                       --seed, --teams and --fog and wait for them, or --join <id>
+                       to join theirs. --name <name> is what they see you as
   --replay <file>      Watch a saved replay (.simreplay). Ctrl+S in a match or a watched
                        match saves one to replays/. With --headless, play it without a
                        window and check its checksums
@@ -297,6 +317,11 @@ the game.";
 
 #[derive(Default)]
 struct Options {
+    /// The relay to play an online match through, and whether to host one or which to join.
+    online: Option<String>,
+    host: bool,
+    join: Option<String>,
+    name: Option<String>,
     battle: bool,
     headless_ticks: Option<u32>,
     autotest_seconds: Option<u32>,
@@ -427,6 +452,10 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.strategy = params.get("strategy").filter(|name| is_strategy(name)).or(options.strategy);
     options.per_team = params.get("teams").and_then(|name| parse_teams(&name)).unwrap_or(1);
     options.watch = params.has("watch");
+    options.online = params.get("online").filter(|address| !address.is_empty());
+    options.host = params.has("host");
+    options.join = params.get("join").filter(|id| !id.is_empty());
+    options.name = params.get("name");
     options.view = params.get("view").and_then(|name| parse_view(&name)).flatten();
     options.no_fog = params.get("fog").and_then(|name| parse_switch(&name)) == Some(false);
     options.scenario = params.get("scenario");
@@ -553,6 +582,10 @@ fn parse_options() -> Result<Option<Options>, String> {
                 options.strategy = Some(name);
             }
             "--watch" => options.watch = true,
+            "--online" => options.online = Some(value("--online")?),
+            "--host" => options.host = true,
+            "--join" => options.join = Some(value("--join")?),
+            "--name" => options.name = Some(value("--name")?),
             "--view" => options.view = parse_view(&value("--view")?).ok_or("--view needs all, blue, or red")?,
             "--bloom" => match value("--bloom")?.as_str() {
                 "both" => (options.bloom, options.bloom_both) = (true, true),
@@ -855,29 +888,167 @@ fn main() {
         run_landscape(seed, &options, &map_source, directory);
         return;
     }
+    if options.online.is_some() {
+        let join = match online_join(seed, &options, per_team) {
+            Ok(join) => join,
+            Err(message) => return cannot_start(&message),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        play_online(options, &join);
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(play_online(options, join));
+        return;
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = &options.replay {
         let opened = std::fs::read(path).map_err(|error| format!("cannot read {path}: {error}")).and_then(|bytes| open_replay(&bytes));
         match opened {
-            Ok((replay, source)) => pollster::block_on(run_windowed(replay.header.seed, options, source, replay.header.map.clone(), Some(replay))),
+            Ok((replay, source)) => pollster::block_on(run_windowed(replay.header.seed, options, source, replay.header.map.clone(), Some(replay), None)),
             Err(message) => cannot_start(&message),
         }
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pollster::block_on(run_windowed(seed, options, map_source, map_ref, None));
+    pollster::block_on(run_windowed(seed, options, map_source, map_ref, None, None));
     // The browser cannot block while the graphics device starts, so the game starts once it has.
     // A replay is fetched first, from the page (index.html, `simLoadReplay`).
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(async move {
         if let Some(which) = options.replay.clone() {
             match web_replay::load(&which).await.and_then(|bytes| open_replay(&bytes)) {
-                Ok((replay, source)) => run_windowed(replay.header.seed, options, source, replay.header.map.clone(), Some(replay)).await,
+                Ok((replay, source)) => run_windowed(replay.header.seed, options, source, replay.header.map.clone(), Some(replay), None).await,
                 Err(message) => cannot_start(&message),
             }
         } else {
-            run_windowed(seed, options, map_source, map_ref, None).await;
+            run_windowed(seed, options, map_source, map_ref, None, None).await;
         }
+    });
+}
+
+/// Which online match to play: a new one on the chosen map, or the one with the id given.
+fn online_join(seed: u64, options: &Options, per_team: usize) -> Result<Join, String> {
+    if options.watch || options.battle || options.autotest_seconds.is_some() {
+        return Err("an online match is played, not watched, scripted or tested".into());
+    }
+    match (&options.join, options.host) {
+        (Some(id), false) => Ok(Join::Match(id.clone())),
+        (None, true) => {
+            if seed > (1 << 53) {
+                return Err("an online match's seed must be at most 2^53".into());
+            }
+            let units_hash = BlueprintDb::standard().content_hash();
+            Ok(Join::Host(MatchSettings { seed, map: map_ref_of(options), per_team, fog: !options.no_fog, version: build_version(units_hash) }))
+        }
+        _ => Err("--online needs either --host, to make a match, or --join <id>, to join one".into()),
+    }
+}
+
+/// Connects, waits for the match to start, and plays it.
+#[cfg(not(target_arch = "wasm32"))]
+fn play_online(options: Options, join: &Join) {
+    let server = options.online.clone().expect("checked by the caller");
+    let name = options.name.clone().unwrap_or_else(|| "Player".into());
+    let units_hash = BlueprintDb::standard().content_hash();
+    println!("connecting to {server}");
+    let online = match sim_engine::net::connect_and_wait(&server, join, &name, units_hash) {
+        Ok(online) => online,
+        Err(message) => return cannot_start(&format!("the online match cannot start: {message}")),
+    };
+    let map_source = match online.settings.map.resolve(online.settings.per_team) {
+        Ok(source) => source,
+        Err(message) => return cannot_start(&message),
+    };
+    println!("online match {} started: you are player {}", online.match_id, online.player.0 + 1);
+    pollster::block_on(run_windowed(online.settings.seed, options, map_source, online.settings.map.clone(), None, Some(online)));
+}
+
+/// Connects, waits for the match to start, showing how the wait goes on the page, and plays it.
+#[cfg(target_arch = "wasm32")]
+async fn play_online(options: Options, join: Join) {
+    use sim_engine::net::{Connecting, Step, Waiting};
+    let server = options.online.clone().expect("checked by the caller");
+    let name = options.name.clone().unwrap_or_else(|| "Player".into());
+    show_status(&format!("Connecting to {server}…"));
+    let mut connecting = match Connecting::start(&server, &join, &name, BlueprintDb::standard().content_hash()) {
+        Ok(connecting) => connecting,
+        Err(message) => return cannot_start(&message),
+    };
+    let online = loop {
+        connecting = match connecting.poll() {
+            Err(message) => return cannot_start(&format!("the online match cannot start: {message}")),
+            Ok(Step::Started(online)) => break *online,
+            Ok(Step::Waiting(connecting, news)) => {
+                if let Some(Waiting::Joined { match_id, players, capacity }) = news {
+                    let link = web_sys::window().and_then(|window| window.location().href().ok()).map(|href| join_link(&href, &match_id)).unwrap_or_default();
+                    show_status(&format!("Waiting for players: {players} of {capacity}. Send this link to your opponent: {link}"));
+                }
+                connecting
+            }
+        };
+        sleep_ms(50).await;
+    };
+    let map_source = match online.settings.map.resolve(online.settings.per_team) {
+        Ok(source) => source,
+        Err(message) => return cannot_start(&message),
+    };
+    show_status("Starting the match…");
+    run_windowed(online.settings.seed, options, map_source, online.settings.map.clone(), None, Some(online)).await;
+}
+
+/// This page's address with `host` swapped for `join=<id>`, for the other player.
+#[cfg(target_arch = "wasm32")]
+fn join_link(href: &str, match_id: &str) -> String {
+    let Ok(url) = web_sys::Url::new(href) else { return String::new() };
+    let params = url.search_params();
+    params.delete("host");
+    params.set("join", match_id);
+    params.delete("name");
+    url.href()
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn sleep_ms(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// The page's loading line (index.html, `#status`) set to `message`.
+#[cfg(target_arch = "wasm32")]
+fn show_status(message: &str) {
+    if let Some(status) = web_sys::window().and_then(|window| window.document()).and_then(|document| document.get_element_by_id("status")) {
+        status.set_text_content(Some(message));
+    }
+}
+
+/// A line at the top of the screen about an online match's connection, when there is
+/// something to say: who has dropped out, a desync, or the end.
+fn online_banner(ctx: &egui::Context, status: &OnlineStatus) {
+    let away: Vec<&str> = status.players.iter().filter(|player| !player.connected).map(|player| player.name.as_str()).collect();
+    let mut lines = Vec::new();
+    if let Some(tick) = status.desync {
+        lines.push((format!("Out of sync since {}:{:02}: the players' games no longer match", tick / 600, tick / 10 % 60), egui::Color32::from_rgb(255, 120, 100)));
+    }
+    if let Some(reason) = &status.ended {
+        lines.push((format!("Online match over: {reason}"), egui::Color32::from_rgb(255, 200, 120)));
+    } else if !away.is_empty() {
+        lines.push((format!("Disconnected: {}. Their units wait until they return.", away.join(", ")), egui::Color32::from_rgb(255, 200, 120)));
+    }
+    if status.backlog > 5 {
+        lines.push((format!("Catching up: {} turns behind", status.backlog), egui::Color32::LIGHT_GRAY));
+    }
+    if lines.is_empty() {
+        return;
+    }
+    egui::Area::new(egui::Id::new("online-banner")).anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 48.0)).interactable(false).show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            for (text, color) in lines {
+                ui.colored_label(color, text);
+            }
+        });
     });
 }
 
@@ -1250,6 +1421,8 @@ struct Session {
     previous: Arc<SimSnapshot>,
     current: Arc<SimSnapshot>,
     current_arrived: Instant,
+    /// An online match's connection state; the clock then belongs to the relay.
+    online: Option<Arc<std::sync::Mutex<OnlineStatus>>>,
 }
 
 /// What a recorded match is, for its replay's header.
@@ -1273,6 +1446,19 @@ impl Session {
             previous: Arc::new(SimSnapshot::default()),
             current: Arc::new(SimSnapshot::default()),
             current_arrived: Instant::now(),
+            online: None,
+        }
+    }
+
+    fn start_online(scenario: Scenario, online: OnlineMatch, viewer: Option<Team>) -> Self {
+        let status = online.status();
+        Self {
+            colors: PlayerColors::assign(&scenario.world.players),
+            driver: Some(SimDriver::start_online(scenario, online, viewer)),
+            previous: Arc::new(SimSnapshot::default()),
+            current: Arc::new(SimSnapshot::default()),
+            current_arrived: Instant::now(),
+            online: Some(status),
         }
     }
 
@@ -1285,6 +1471,10 @@ impl Session {
 
 /// Stops or restarts the game clock, which only the one human player controls for now.
 fn toggle_pause(session: &Session) {
+    // Online, the relay keeps the time for everyone.
+    if session.online.is_some() {
+        return;
+    }
     if let Some(driver) = &session.driver {
         driver.set_paused(!driver.is_paused());
     }
@@ -1308,7 +1498,7 @@ fn commander_of(snapshot: &SimSnapshot, blueprints: &BlueprintDb) -> Option<SimI
     snapshot
         .units
         .iter()
-        .find(|unit| unit.team == PLAYER_TEAM && unit.blueprint != u16::MAX && blueprints.get(BlueprintId(unit.blueprint)).is_commander())
+        .find(|unit| unit.team == player_team() && unit.blueprint != u16::MAX && blueprints.get(BlueprintId(unit.blueprint)).is_commander())
         .map(|unit| unit.id)
 }
 
@@ -1473,7 +1663,7 @@ fn plan_click_orders(
         units: &session.current.units,
         wrecks: &session.current.wrecks,
         blueprints: &map.blueprints,
-        team: PLAYER_TEAM,
+        team: player_team(),
         camera,
         cursor: selection.cursor(),
         ground,
@@ -1571,7 +1761,7 @@ fn issue_minimap_order(session: &Session, selection: &Selection, camera: &Camera
         units: &session.current.units,
         wrecks: &session.current.wrecks,
         blueprints: &map.blueprints,
-        team: PLAYER_TEAM,
+        team: player_team(),
         camera,
         cursor: [f64::MIN, f64::MIN],
         ground,
@@ -2166,7 +2356,7 @@ fn fight_focus(snapshot: &sim_engine::sim::world::SimSnapshot, blueprints: &Blue
     }
 }
 
-async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSource, map_ref: MapRef, replay: Option<&'static Replay>) {
+async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSource, map_ref: MapRef, replay: Option<&'static Replay>, online: Option<OnlineMatch>) {
     // A replay is watched like an AI match, with its own fog setting.
     if let Some(replay) = replay {
         options.watch = true;
@@ -2214,12 +2404,20 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     };
     // A lesson shows everything, as its steps talk about what is there.
     let fog = !options.no_fog && tutorial.is_none();
-    let scenario = match replay {
-        Some(replay) => replay.scenario().expect("checked when opened"),
-        None => make_scenario(seed, battle, &map_source, fog),
+    let scenario = match (replay, &online) {
+        (Some(replay), _) => replay.scenario().expect("checked when opened"),
+        // Online, everyone builds the match from the host's settings, and plays their own seat.
+        (None, Some(online)) => match online.scenario() {
+            Ok(scenario) => {
+                set_player_team(online.team(&scenario.world));
+                scenario
+            }
+            Err(message) => return cannot_start(&message),
+        },
+        (None, None) => make_scenario(seed, battle, &map_source, fog),
     };
     // A watcher seeing through one team's eyes starts at its base, as its player would.
-    let player_start = scenario.world.starts[if watching { watch_view.unwrap_or(PLAYER_TEAM) } else { PLAYER_TEAM }.index()];
+    let player_start = scenario.world.starts[if watching { watch_view.unwrap_or(player_team()) } else { player_team() }.index()];
     let map = read_map(&scenario);
     let climate = climate_of(&map_source);
     let is_match = !battle;
@@ -2248,14 +2446,17 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
         (None, false) if watching => watch_source(seed, map_source.per_team(), map_source.map_units()),
         (None, false) => CommandSource::PlayerVsAi { seed, difficulty, strategy },
     };
-    let viewer = if watching { watch_view } else { is_match.then_some(PLAYER_TEAM) };
+    let viewer = if watching { watch_view } else { is_match.then_some(player_team()) };
     // A campaign level waits behind its briefing.
     let briefing = campaign.is_some() && (autotest_seconds.is_none() || fast_forward == 0);
     let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario || briefing, linger: watching && autotest_seconds.is_none() };
     // Every match and watched AI match is recorded, for saving as a replay; a replay itself,
     // the battle and the playtest scenarios are not.
-    let record = (is_match && replay.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
-    let mut session = Session::start(scenario, source, driver_options, record.clone());
+    let record = (is_match && replay.is_none() && online.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
+    let mut session = match online {
+        Some(online) => Session::start_online(scenario, online, viewer),
+        None => Session::start(scenario, source, driver_options, record.clone()),
+    };
     // The tick a replay's timeline is being dragged to, while it is.
     let mut scrub: Option<u32> = None;
 
@@ -2457,7 +2658,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         held.release(&session, &selection, &camera, &map, &mut feedback, clock.elapsed().as_secs_f64());
                         if button == MouseButton::Left {
                             selection.set_clock(clock.elapsed().as_secs_f64());
-                            selection.finish_drag(&session.current.units, &camera, PLAYER_TEAM, shift_held);
+                            selection.finish_drag(&session.current.units, &camera, player_team(), shift_held);
                         }
                     }
                     WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } if order_drag.is_some() => {
@@ -2468,7 +2669,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             // Barely moved, so this was a Shift-click on whatever is there.
                             selection.set_clock(clock.elapsed().as_secs_f64());
                             selection.begin_drag();
-                            selection.finish_drag(&session.current.units, &camera, PLAYER_TEAM, shift_held);
+                            selection.finish_drag(&session.current.units, &camera, player_team(), shift_held);
                         } else {
                             drop_order(&session, &selection, &camera, &map, &mut feedback, &handle, window.scale_factor());
                         }
@@ -2486,7 +2687,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             }
                         }
                         selection.set_clock(clock.elapsed().as_secs_f64());
-                        selection.finish_drag(&session.current.units, &camera, PLAYER_TEAM, shift_held);
+                        selection.finish_drag(&session.current.units, &camera, player_team(), shift_held);
                     }
                     WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } if !response.consumed => match button {
                         MouseButton::Left => {
@@ -2805,7 +3006,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             }
                             // Ctrl+A selects the whole army: every unit that fights, or every unit if none does.
                             PhysicalKey::Code(KeyCode::KeyA) if pressed && !event.repeat && command_held && is_match && !watching => {
-                                selection.select_all(&session.current.units, PLAYER_TEAM);
+                                selection.select_all(&session.current.units, player_team());
                                 armed = None;
                                 placing = None;
                                 line_start = None;
@@ -2859,7 +3060,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     .selected()
                                     .iter()
                                     .copied()
-                                    .filter(|id| session.current.units.binary_search_by_key(id, |unit| unit.id).is_ok_and(|index| session.current.units[index].team == PLAYER_TEAM))
+                                    .filter(|id| session.current.units.binary_search_by_key(id, |unit| unit.id).is_ok_and(|index| session.current.units[index].team == player_team()))
                                     .collect();
                                 if own.is_empty() {
                                     feedback.show_rejected(None, "No units selected");
@@ -3066,7 +3267,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         if let (Some(test), Some(fraction)) = (autotest.as_ref(), progress) {
                             if test.capture_dir.is_some() && test.look_at.is_none() && test.capture_points.first().is_some_and(|&point| fraction >= point) {
                                 let mut snapshot = (*session.current).clone();
-                                let own: Vec<SimId> = snapshot.units.iter().filter(|unit| unit.team == PLAYER_TEAM).map(|unit| unit.id).collect();
+                                let own: Vec<SimId> = snapshot.units.iter().filter(|unit| unit.team == player_team()).map(|unit| unit.id).collect();
                                 if let Some(commander) = commander_of(&snapshot, &map.blueprints) {
                                     let index = snapshot.units.binary_search_by_key(&commander, |unit| unit.id).expect("found in this list");
                                     let (x, y, z) = (snapshot.units[index].x, snapshot.units[index].y, snapshot.units[index].z);
@@ -3085,7 +3286,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     // And a shield dome over the commander, at two-thirds strength.
                                     let (radius, height) = map.blueprints.get(map.blueprints.id("shield_generator")).shield.map_or((0, 0), |shield| (shield.radius.to_bits(), shield.height.to_bits()));
                                     let ground = z - snapshot.units[index].radius;
-                                    snapshot.shields.push(ShieldView { id: commander, team: PLAYER_TEAM, center: [x, y, ground], radius, height, health_permille: 660, up: true, recharging: 0 });
+                                    snapshot.shields.push(ShieldView { id: commander, team: player_team(), center: [x, y, ground], radius, height, health_permille: 660, up: true, recharging: 0 });
                                     // Two overlapping radars and a deep scan array, for the coverage outline far out, and
                                     // a few blips beyond them.
                                     let unit = |value: i32| value << 12;
@@ -3264,7 +3465,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     units: &snapshot.units,
                                     wrecks: &snapshot.wrecks,
                                     blueprints: &map.blueprints,
-                                    team: PLAYER_TEAM,
+                                    team: player_team(),
                                     camera: &camera,
                                     cursor: selection.cursor(),
                                     ground: None,
@@ -3299,7 +3500,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             } else if is_match {
                                 ui::world_overlay(ctx, &camera, &snapshot, &selected, &map.blueprints, pixels_per_point);
                                 let sound_label = sound.as_ref().map(|_| sound_settings.label());
-                                ui::resource_bar(ctx, &snapshot, &map.blueprints, &map_name, sound_label.as_deref(), game_paused, &mut range_toggles, &mut actions);
+                                ui::resource_bar(ctx, &snapshot, &map.blueprints, &map_name, sound_label.as_deref(), game_paused, player_team(), if session.online.is_some() { "opponent" } else { "AI" }, &mut range_toggles, &mut actions);
                                 minimap.show(ctx, &camera, &map.heights, f64::from(map.water_level), &climate, &snapshot, map.fog_side, &mut actions);
                                 ui::commander_alert(ctx, attack_alarm.alert_strength());
                                 if let Some((blue, red, tier)) = scenario_start {
@@ -3317,15 +3518,18 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     }
                                     campaign.show(ctx, &camera, &map.heights, snapshot.campaign.as_deref(), snapshot.tick, pixels_per_point, cfg!(target_arch = "wasm32"), &mut campaign_actions);
                                 }
-                                ui::control_group_bar(ctx, &group_rows, &snapshot, PLAYER_TEAM, &map.blueprints, &selected, &mut actions);
-                                ui::quick_select_bar(ctx, &snapshot, PLAYER_TEAM, &map.blueprints, &selected, camera.focus(), &mut quick_select, &mut actions);
+                                ui::control_group_bar(ctx, &group_rows, &snapshot, player_team(), &map.blueprints, &selected, &mut actions);
+                                ui::quick_select_bar(ctx, &snapshot, player_team(), &map.blueprints, &selected, camera.focus(), &mut quick_select, &mut actions);
                                 ui::command_panel(ctx, &snapshot, &selected, &map.blueprints, armed, &mut actions);
                                 if let Some(blueprint) = placing.filter(|_| order_drag.is_none()) {
                                     ui::placement_hint(ctx, &map.blueprints, blueprint);
                                 }
                                 // The tutorial's panel offers its own retry.
                                 if let Some(result) = snapshot.match_result.filter(|_| tutorial.is_none() && campaign.is_none()) {
-                                    ui::match_end_window(ctx, result, PLAYER_TEAM, &mut actions);
+                                    ui::match_end_window(ctx, result, player_team(), &mut actions);
+                                }
+                                if let Some(status) = session.online.as_ref().and_then(|status| status.lock().ok().map(|status| status.clone())) {
+                                    online_banner(ctx, &status);
                                 }
                             }
                         });
