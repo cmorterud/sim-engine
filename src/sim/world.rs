@@ -2537,8 +2537,11 @@ impl SimWorld {
             }
 
             // Look-ahead avoidance: a friend whose way will cross this unit's within the next
-            // moments is steered round before they touch, rather than pushed off after.
-            if desired != Vec2Fp::ZERO {
+            // moments is steered round before they touch, rather than pushed off after. Only on a
+            // plain move with nothing to shoot at: on an attack-move or in a fight, units bunch as
+            // they did, since a crowd spread by look-ahead took less splash and moved the balance
+            // duels (Heavy Walkers walking into Mobile Heavy Artillery scored -0.24, not -0.41).
+            if desired != Vec2Fp::ZERO && order.kind == OrderKind::Move && combat.target.is_none() {
                 let heading_for = if let Some(point) = chasing_toward {
                     point
                 } else {
