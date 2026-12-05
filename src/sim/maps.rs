@@ -71,7 +71,7 @@ pub struct MapSettings {
 
 /// What a player chose for a generated map (GAME_SPECIFICATION.md §17.3): its kind, and each
 /// setting as given, or nothing for the usual.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Choices {
     pub kind: String,
     pub size_km: Option<u32>,

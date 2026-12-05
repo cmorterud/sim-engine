@@ -216,7 +216,7 @@ pub struct UnitSpawn {
 }
 
 /// How a match ended.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MatchResult {
     Winner(Team),
     Draw,
