@@ -460,7 +460,7 @@ mod tests {
             let (page, worker) = (recipe.scenario().expect("builds"), sent.scenario().expect("builds"));
             assert_eq!(page.world.compute_checksum(), worker.world.compute_checksum(), "{recipe:?}");
         }
-        let missing = MatchRecipe { map: MapRef::Bundled { name: "atlantis".into() }, seed: 1, per_team: 1, fog: true, battle: false };
+        let missing = MatchRecipe { map: MapRef::Bundled { name: "no_such_map".into() }, seed: 1, per_team: 1, fog: true, battle: false };
         assert!(missing.scenario().is_err());
     }
 
