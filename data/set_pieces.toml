@@ -42,9 +42,9 @@ red = [
     { unit = "t3_battlecruiser", count = 1, at = [9000, 5900] },
 ]
 order = [{ tick = 0, side = "blue", kind = "spread_attack", at = [8900, 5800] }]
-start = 40
-end = 150
-speed = 0.5
+start = 48
+end = 140
+speed = 0.6
 camera = [
     # Low behind the swarm as it fans out over the island and the first islets.
     { tick = 40, look_at = [500, 0, 430], follow = { side = "blue" }, yaw = 80, pitch = 24 },

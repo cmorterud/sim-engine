@@ -191,6 +191,8 @@ pub enum Glyph {
     Ranges,
     /// Fire missiles on order.
     Launch,
+    /// A spread attack: lines fanning in on a target.
+    Spread,
 }
 
 /// Draws a glyph inside `rect`. Each order has its own shape as well as its own color, so that
@@ -215,6 +217,14 @@ pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph) {
                 let tip = c + direction * r;
                 painter.line_segment([c + direction * r * 0.25, tip], line(green));
                 painter.add(Shape::convex_polygon(vec![tip + direction * r * 0.12, tip - direction * r * 0.32 + side * r * 0.3, tip - direction * r * 0.32 - side * r * 0.3], green, Stroke::NONE));
+            }
+        }
+        Glyph::Spread => {
+            // Three lines fanning in from below onto a target ring.
+            let target = at(0.0, -0.55);
+            painter.circle_stroke(target, r * 0.35, line(red));
+            for x in [-1.0, 0.0, 1.0] {
+                painter.line_segment([at(x, 0.95), target + (at(x, 0.95) - target) * 0.45], line(red));
             }
         }
         Glyph::AttackMove => {
