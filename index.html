@@ -48,7 +48,7 @@
     }
   </script>
   <!-- trunk builds the game for the browser and wires it in here. It loads while the player
-       picks a map, and starts only when the address has options (see parse_options). -->
+       reads the landing page or sets up a match, and starts only when the address has options (see parse_options). -->
   <link data-trunk rel="rust" data-bin="sim-engine" data-wasm-opt="3" />
   <link data-trunk rel="copy-dir" href="assets/web/maps" />
   <!-- The units' portraits, for the unit database (?units), which the game writes itself. -->
@@ -58,412 +58,745 @@
   <!-- Social preview and thumbnail images for web and link previews. -->
   <link data-trunk rel="copy-file" href="assets/web/social-preview.png" />
   <link data-trunk rel="copy-file" href="assets/web/thumbnail.png" />
+  <!-- The set pieces the README shows (docs/media, which the Set pieces workflow films again),
+       for the landing page to show the game with. -->
+  <link data-trunk rel="copy-dir" href="docs/media" data-target-path="media" />
   <style>
+    /* The page wears the game's own interface colors (src/hud.rs): dark olive-graphite panels
+       with a steel rim, and brass for what is lit or chosen. */
     :root {
-      --bg: #05060a;
-      --panel: #10131b;
-      --panel-raised: #171b26;
-      --line: #262c3a;
-      --text: #c8ccd4;
-      --text-strong: #eef0f4;
-      --muted: #8a91a0;
-      --accent: #3c78ff;
-      --accent-strong: #5b8eff;
+      --bg: #0b0d0c;
+      --bg-raised: #111412;
+      --panel: #151916;
+      --panel-raised: #1d221e;
+      --line: #2c332d;
+      --rim: #5f655d;
+      --text: #c9cdc3;
+      --text-strong: #eceee8;
+      --muted: #9da296;
+      --brass: #d1a54e;
+      --brass-strong: #e6bd66;
+      --brass-ink: #1a1408;
+      --materiel: #84d65c;
+      --radius: 10px;
     }
-    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
     /* The game sizes its drawing to whatever the canvas is given: the whole page. */
     canvas { width: 100% !important; height: 100% !important; display: block; outline: none; }
     #status { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
     body:has(canvas) #status, body:has(canvas) #landing { display: none; }
     [hidden] { display: none !important; }
+    a { color: var(--brass-strong); }
+    select:focus-visible, input:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--brass-strong); outline-offset: 2px; }
+    kbd { font: 12px ui-monospace, monospace; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; }
+    code { font: 13px ui-monospace, monospace; }
 
-    #landing { position: fixed; inset: 0; overflow-y: auto; }
-    .wrap { max-width: 960px; margin: 0 auto; padding: 40px 16px 56px; box-sizing: border-box; }
-    header h1 { margin: 0; font-size: 34px; letter-spacing: 0.02em; color: var(--text-strong); }
-    header p { margin: 6px 0 0; color: var(--muted); max-width: 60ch; }
-    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 32px 0 12px; font-weight: 600; }
+    #landing { position: fixed; inset: 0; overflow-y: auto; scroll-behavior: smooth; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; box-sizing: border-box; }
 
-    .maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; border: 0; padding: 0; margin: 0; min-width: 0; }
-    .map { position: relative; display: block; cursor: pointer; background: var(--panel); border: 2px solid var(--line); border-radius: 10px; overflow: hidden; transition: border-color 0.12s, transform 0.12s; }
-    .map:hover { border-color: #3a4256; }
+    /* Top bar: the same on every view, so the way back is always in one place. */
+    .topbar { position: sticky; top: 0; z-index: 10; background: rgb(11 13 12 / 0.86); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+    .topbar .wrap { display: flex; align-items: center; gap: 8px 22px; min-height: 56px; }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--text-strong); text-decoration: none; font-weight: 700; letter-spacing: 0.02em; font-size: 17px; margin-right: auto; }
+    .brand img { width: 28px; height: 28px; border-radius: 6px; }
+    .topbar nav { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+    .topbar nav a { color: var(--muted); text-decoration: none; font-size: 14px; padding: 4px 0; border-bottom: 2px solid transparent; }
+    .topbar nav a:hover { color: var(--text-strong); }
+    .topbar nav a[aria-current="page"] { color: var(--text-strong); border-bottom-color: var(--brass); }
+    .topbar .cta { font-weight: 600; font-size: 14px; color: var(--brass-ink); background: var(--brass); border-radius: 7px; padding: 7px 16px; text-decoration: none; }
+    .topbar .cta:hover { background: var(--brass-strong); }
+
+    /* Buttons. */
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; font-size: 16px; line-height: 1.2; border-radius: 9px; padding: 13px 26px; cursor: pointer; text-decoration: none; border: 1px solid transparent; box-sizing: border-box; }
+    .button.primary { color: var(--brass-ink); background: var(--brass); }
+    .button.primary:hover { background: var(--brass-strong); }
+    .button.ghost { color: var(--text-strong); background: rgb(29 34 30 / 0.8); border-color: var(--rim); }
+    .button.ghost:hover { border-color: var(--brass); }
+    .button.big { font-size: 18px; padding: 15px 34px; }
+    button.link { font: inherit; color: var(--brass-strong); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline; }
+
+    /* Home: the hero. A set piece plays behind the headline. */
+    .hero { position: relative; min-height: min(78vh, 720px); display: grid; align-items: end; overflow: hidden; border-bottom: 1px solid var(--line); }
+    .hero-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(11 13 12 / 0.15) 0%, rgb(11 13 12 / 0.35) 45%, rgb(11 13 12 / 0.94) 88%, var(--bg) 100%), linear-gradient(90deg, rgb(11 13 12 / 0.7) 0%, rgb(11 13 12 / 0) 65%); }
+    .hero .wrap { position: relative; z-index: 1; padding-top: 120px; padding-bottom: 44px; width: 100%; }
+    .eyebrow { display: inline-block; font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; color: var(--brass-strong); margin: 0 0 12px; }
+    .hero h1 { margin: 0; max-width: 17ch; font-size: clamp(34px, 5.4vw, 60px); line-height: 1.05; letter-spacing: -0.01em; color: var(--text-strong); text-wrap: balance; }
+    .hero .lede { margin: 16px 0 0; max-width: 54ch; font-size: clamp(16px, 1.6vw, 18.5px); color: var(--text); }
+    .hero .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+    .hero .again { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+    .hero .caption { position: absolute; right: 20px; bottom: 14px; z-index: 1; margin: 0; max-width: 40ch; font-size: 12px; color: var(--muted); text-align: right; }
+
+    section.block { padding: 56px 0 8px; }
+    section.block > .wrap > h2, .view-head h1 { margin: 0; color: var(--text-strong); font-size: clamp(24px, 3vw, 32px); letter-spacing: -0.005em; }
+    .section-lede { margin: 8px 0 24px; max-width: 64ch; color: var(--muted); }
+
+    /* Home: ways to play. */
+    .ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 14px; }
+    .way { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 18px 18px 16px; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--rim); border-radius: var(--radius); color: var(--text); text-decoration: none; transition: border-color 0.12s, transform 0.12s, background 0.12s; }
+    a.way:hover { border-color: var(--rim); border-top-color: var(--brass); background: var(--panel-raised); transform: translateY(-2px); }
+    .way .kicker { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--brass); }
+    .way strong { font-size: 18px; color: var(--text-strong); }
+    .way span.about { font-size: 14px; color: var(--muted); }
+    .way .go { margin-top: auto; padding-top: 8px; font-size: 14px; font-weight: 600; color: var(--brass-strong); }
+    .way.main { grid-column: span 2; background: linear-gradient(90deg, rgb(21 25 22 / 0.98) 40%, rgb(21 25 22 / 0.55)), url("maps/saddleback.png") right center / 52% auto no-repeat, var(--panel); border-top-color: var(--brass); }
+    @media (max-width: 600px) { .way.main { grid-column: auto; background: var(--panel); } }
+
+    /* Home: set pieces. */
+    .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; margin: 0; }
+    .gallery figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .gallery img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--bg-raised); }
+    .gallery figcaption { padding: 12px 16px 14px; font-size: 14px; color: var(--muted); }
+    .gallery figcaption strong { display: block; color: var(--text-strong); font-size: 15.5px; margin-bottom: 2px; }
+
+    /* Home: what makes it different. */
+    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 28px 36px; margin: 0; padding: 0; list-style: none; }
+    .features li { padding-left: 16px; border-left: 2px solid var(--brass); }
+    .features strong { display: block; color: var(--text-strong); font-size: 16.5px; margin-bottom: 4px; }
+    .features p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+    /* Home: maps strip. */
+    .map-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 45%), 1fr)); gap: 12px; }
+    .map-strip a { display: block; text-decoration: none; color: var(--text-strong); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; transition: border-color 0.12s; }
+    .map-strip a:hover { border-color: var(--brass); }
+    .map-strip img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; image-rendering: pixelated; background: #1b2418; }
+    .map-strip span { display: block; padding: 8px 10px 10px; font-size: 14px; font-weight: 600; }
+    .map-strip small { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; }
+
+    .keys { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; font-size: 14.5px; margin: 0; max-width: 760px; }
+    .keys dt { color: var(--text-strong); font-weight: 600; }
+    .keys dd { margin: 0; color: var(--text); }
+
+    .closing { margin: 64px 0 0; padding: 36px 0; text-align: center; border-top: 1px solid var(--line); background: radial-gradient(ellipse at center top, rgb(209 165 78 / 0.09), transparent 70%); }
+    .closing h2 { margin: 0 0 18px; color: var(--text-strong); font-size: 26px; }
+    .closing .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+
+    footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--muted); font-size: 13.5px; }
+    footer p { margin: 4px 0; }
+
+    /* Play and Watch: forms. */
+    .view-head { padding: 34px 0 6px; }
+    /* The heading takes focus when a view opens, for screen readers, without a ring. */
+    .view-head h1:focus { outline: none; }
+    .crumb { display: inline-block; margin-bottom: 10px; font-size: 14px; color: var(--muted); text-decoration: none; }
+    .crumb:hover { color: var(--text-strong); }
+    .view-head p { margin: 8px 0 0; max-width: 66ch; color: var(--muted); }
+    .setup-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; padding: 18px 0 40px; }
+    .step.replay { margin: 0 0 40px; max-width: calc(100% - 328px); box-sizing: border-box; }
+    .step.replay > .hint { margin: 0 0 14px; max-width: 70ch; }
+    .step { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 20px 22px; margin: 0 0 16px; min-width: 0; }
+    .step > h2, .step legend, .step > .step-head h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; font-size: 17px; color: var(--text-strong); padding: 0; }
+    .step h2 .n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--panel-raised); border: 1px solid var(--rim); color: var(--brass-strong); font-size: 13px; flex: none; }
+    fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    .sub { margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--line); }
+    .sub h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--text-strong); }
+
+    .maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr)); gap: 10px; }
+    .map { position: relative; display: block; cursor: pointer; background: var(--bg-raised); border: 2px solid var(--line); border-radius: 9px; overflow: hidden; transition: border-color 0.12s; }
+    .map:hover { border-color: var(--rim); }
     .map input { position: absolute; opacity: 0; pointer-events: none; }
-    .map:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(60 120 255 / 0.25); }
-    .map:has(input:focus-visible) { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+    .map:has(input:checked) { border-color: var(--brass); box-shadow: 0 0 0 3px rgb(209 165 78 / 0.22); }
+    .map:has(input:checked)::after { content: "\2713"; position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--brass); color: var(--brass-ink); font-size: 13px; font-weight: 700; }
+    .map:has(input:focus-visible) { outline: 2px solid var(--brass-strong); outline-offset: 2px; }
     .map img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; image-rendering: pixelated; background: #1b2418; }
-    .map .text { display: block; padding: 10px 12px 12px; }
-    .map strong { display: block; color: var(--text-strong); font-size: 16px; }
-    .map .facts { color: var(--muted); font-size: 13px; }
-    .map .about { margin: 6px 0 0; font-size: 13.5px; }
-    .generate { border: 0; padding: 0; margin: 0; min-width: 0; }
+    .map .text { display: block; padding: 8px 10px 10px; }
+    .map strong { display: block; color: var(--text-strong); font-size: 14.5px; }
+    .map .facts { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+    .map .about { display: none; }
+    .map-detail { margin: 14px 0 0; padding: 12px 14px; background: var(--bg-raised); border-left: 2px solid var(--brass); border-radius: 0 8px 8px 0; font-size: 14.5px; }
+    .map-detail strong { color: var(--text-strong); }
 
-    .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 28px; }
+    .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; }
     .field { display: grid; align-content: start; gap: 6px; }
-    .field label, .field .label { font-size: 13px; color: var(--muted); }
-    select, input[type=number] { font: inherit; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; min-width: 180px; }
-    select:focus-visible, input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+    .field > label, .field > .label { font-size: 13px; font-weight: 600; color: var(--text); }
+    select, input[type=number] { font: inherit; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; min-width: 170px; }
+    select:hover, input[type=number]:hover { border-color: var(--rim); }
+    input[type=file] { font: inherit; font-size: 14px; color: var(--text); max-width: 100%; }
     .hint { font-size: 12.5px; color: var(--muted); }
-    .field .hint { max-width: 30ch; }
+    .field .hint { max-width: 32ch; }
+    details summary { cursor: pointer; color: var(--text); font-weight: 600; font-size: 14.5px; }
+    details .row { margin-top: 14px; }
 
-    details { margin-top: 18px; }
-    summary { cursor: pointer; color: var(--muted); font-size: 14px; }
-    details .row { margin-top: 12px; }
+    /* The match so far, and the button that starts it: beside the form, or along the bottom on a phone. */
+    .summary { position: sticky; top: 76px; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--brass); border-radius: var(--radius); padding: 18px; }
+    .summary h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+    .summary dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0 0 18px; font-size: 14px; }
+    .summary dt { color: var(--muted); }
+    .summary dd { margin: 0; color: var(--text-strong); }
+    .summary .button { width: 100%; }
+    .summary .hint { display: block; margin-top: 12px; }
+    .summary-line { display: none; }
 
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 32px; }
-    button.play { font: inherit; font-weight: 600; font-size: 17px; color: #fff; background: var(--accent); border: 0; border-radius: 9px; padding: 12px 34px; cursor: pointer; }
-    button.play:hover { background: var(--accent-strong); }
-    button.play.secondary { background: var(--panel-raised); border: 1px solid var(--accent); }
-    button.play.secondary:hover { background: #1f2638; }
-    button.link { font: inherit; color: var(--accent-strong); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline; }
-    .lede { margin: 0 0 14px; max-width: 70ch; }
-    .new-here { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; background: var(--panel-raised); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 0 0 24px; }
-    .new-here p { margin: 0; flex: 1 1 32ch; }
-    .new-here a.start { font-weight: 600; text-decoration: none; color: #fff; background: var(--accent); border-radius: 8px; padding: 9px 20px; }
-    .new-here a.start:hover { background: var(--accent-strong); }
-    kbd { font: 12px ui-monospace, monospace; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
-    #watch { margin-top: 8px; }
-    a { color: var(--accent-strong); }
-    .note { color: var(--muted); font-size: 13px; margin-top: 28px; }
-    .keys { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13.5px; margin: 0; }
-    .keys dt { color: var(--text-strong); }
-    .keys dd { margin: 0; }
+    @media (max-width: 860px) {
+      .setup-layout { grid-template-columns: minmax(0, 1fr); }
+      .step.replay { max-width: none; }
+      /* Room under the footer for the bar along the bottom. */
+      #landing:has(#view-play:not([hidden]), #view-watch:not([hidden])) footer { padding-bottom: 120px; }
+      .summary { position: fixed; z-index: 20; top: auto; left: 0; right: 0; bottom: 0; border-radius: 0; border-left: 0; border-right: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 14px; background: rgb(21 25 22 / 0.97); backdrop-filter: blur(8px); }
+      .summary h2, .summary dl, .summary .hint { display: none; }
+      .summary-line { display: block; flex: 1; min-width: 0; font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .summary .button { width: auto; flex: none; padding: 12px 22px; }
+      .topbar nav { display: none; }
+    }
+    @media (max-width: 600px) {
+      .hero { min-height: 0; }
+      .hero .wrap { padding-top: 200px; }
+      .hero .caption { display: none; }
+      .hero .actions .button { flex: 1 1 100%; }
+      select, input[type=number] { min-width: 0; width: 100%; box-sizing: border-box; }
+      .row .field { flex: 1 1 140px; }
+      .keys { grid-template-columns: 1fr; gap: 2px; }
+      .keys dd { margin-bottom: 8px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #landing { scroll-behavior: auto; }
+      a.way:hover { transform: none; }
+    }
   </style>
 </head>
 <body>
   <div id="landing" hidden>
-    <div class="wrap">
-      <header>
-        <h1>sim-engine</h1>
-        <p>A real-time strategy game of factories, engineers, and armies of hundreds. Build an economy, out-produce your opponent, and destroy their commander to win.</p>
-      </header>
+    <header class="topbar">
+      <div class="wrap">
+        <a class="brand" href="#" data-view-link="home"><img src="thumbnail.png" alt="">sim-engine</a>
+        <nav aria-label="Main">
+          <a href="#play" data-view-link="play">Play</a>
+          <a href="?tutorial">Tutorial</a>
+          <a href="#watch" data-view-link="watch">Watch</a>
+          <a href="?units">Unit database</a>
+          <a href="https://github.com/cmorterud/sim-engine">Source</a>
+        </nav>
+        <a class="cta" href="#play" id="topbar-play">Play</a>
+      </div>
+    </header>
 
-      <section class="new-here" aria-label="Tutorial">
-        <p><strong>New here?</strong> Six short lessons teach the controls, building an economy, what things cost and why, and which units beat which.</p>
-        <a class="start" href="?tutorial">Play the tutorial</a>
+    <!-- Home: what the game is, and every way into it. -->
+    <main id="view-home" data-view="home" data-title="sim-engine: a real-time strategy game in your browser">
+      <section class="hero">
+        <img class="hero-media" src="media/torpedo_swarm.webp" alt="" fetchpriority="high">
+        <div class="wrap">
+          <p class="eyebrow">Free &middot; in your browser &middot; nothing to install</p>
+          <h1>Command armies of hundreds on land, at sea and in the air.</h1>
+          <p class="lede">A real-time strategy game of factories, engineers and huge battles. Build an economy, out-produce your opponent, and destroy their commander to win. Every unit's cost comes from a mathematical model, not guesswork.</p>
+          <div class="actions">
+            <a class="button primary big" href="#play">Set up a match</a>
+            <a class="button ghost big" href="?tutorial">New here? Play the tutorial</a>
+          </div>
+          <p class="again" id="play-again" hidden>Or <a id="play-again-link" href="#">play again: <span id="play-again-text"></span></a></p>
+        </div>
+        <p class="caption">Hundreds of torpedo bombers fall on an escorted fleet from every side. Played and filmed by the game itself.</p>
       </section>
 
-      <form id="setup" method="get">
-        <h2 id="map-heading">Map</h2>
-        <fieldset class="maps" aria-labelledby="map-heading">
-          <label class="map">
-            <input type="radio" name="map" value="skirmish" data-teams="1v1" checked>
-            <img src="maps/skirmish.png" alt="Skirmish map from above: rolling hills, with two walls across the middle">
-            <span class="text">
-              <strong>Skirmish</strong>
-              <span class="facts">10 km &middot; 2 players &middot; 24 materiel deposits</span>
-              <p class="about">Rolling hills, with a choke point between two walls in the middle. Generated from the seed, so a new seed gives a new map.</p>
-            </span>
-          </label>
-          <label class="map">
-            <input type="radio" name="map" value="highland" data-teams="1v1">
-            <img src="maps/highland.png" alt="Highland map from above: hills and craters scattered with rocks">
-            <span class="text">
-              <strong>Highland</strong>
-              <span class="facts">10 km &middot; 2 players &middot; 50 materiel deposits</span>
-              <p class="about">Open hills pocked with craters and boulder fields. Short distances, so armies meet early.</p>
-            </span>
-          </label>
-          <label class="map">
-            <input type="radio" name="map" value="twin_passes" data-teams="1v1">
-            <img src="maps/twin_passes.png" alt="Twin Passes map from above: a river down the middle with two land bridges">
-            <span class="text">
-              <strong>Twin Passes</strong>
-              <span class="facts">20 km &middot; 2 players &middot; 80 materiel deposits</span>
-              <p class="about">A river splits the map, crossed by two land bridges. Hold the passes, or take to the water and the air.</p>
-            </span>
-          </label>
-          <label class="map">
-            <input type="radio" name="map" value="saddleback" data-teams="1v1 2v2 3v3">
-            <img src="maps/saddleback.png" alt="Saddleback map from above: a mountain range up the middle, crossed by three valleys">
-            <span class="text">
-              <strong>Saddleback</strong>
-              <span class="facts">10 km &middot; up to 6 players &middot; 88 materiel deposits</span>
-              <p class="about">A mountain range up the middle, between west and east, crossed by a wide valley in the center and a narrow one on each flank, each funneling to a choke in the middle. The richest deposits are in the valleys' mouths: fight for the passes, and watch the one the enemy is not using.</p>
-            </span>
-          </label>
-          <label class="map">
-            <input type="radio" name="map" value="stillwater" data-teams="1v1 2v2">
-            <img src="maps/stillwater.png" alt="Stillwater map from above: a lake in the middle with five small islands, ringed by land">
-            <span class="text">
-              <strong>Stillwater</strong>
-              <span class="facts">10 km &middot; up to 4 players &middot; 72 materiel deposits</span>
-              <p class="about">A lake fills the middle, with starts in the corners. Armies go round it either way, through the narrow ground north and south, where the richest deposits on land are; ships and hovercraft cut across, and only they reach the islands.</p>
-            </span>
-          </label>
-          <label class="map">
-            <input type="radio" name="map" value="scattered_isles" data-teams="1v1 2v2 4v4">
-            <img src="maps/scattered_isles.png" alt="Scattered Isles map from above: a long island at each end, west and east, and a sea of small islands between">
-            <span class="text">
-              <strong>Scattered Isles</strong>
-              <span class="facts">20 km &middot; up to 8 players &middot; 152 materiel deposits</span>
-              <p class="about">Each side has a home island, with no land route between them. Tanks only guard home: the war is ships, aircraft, and hovercraft, and the small islands in the sea between hold the deposits worth fighting for.</p>
-            </span>
-          </label>
-          <label class="map">
-            <input type="radio" name="map" value="generate" id="map-generate">
-            <img src="maps/generate.png" alt="Three kinds of generated map side by side: a mountain range with passes, a lake ringed by land, and islands">
-            <span class="text">
-              <strong>Generate a map</strong>
-              <span class="facts">5 to 20 km &middot; 2 to 8 players &middot; made from your settings</span>
-              <p class="about">A new map of a kind you choose: mountain passes, a central lake, or islands. The same settings and map seed always make the same map, fair to every start.</p>
-            </span>
-          </label>
-          <label class="map">
-            <input type="radio" name="map" value="file" id="map-file" data-teams="1v1">
-            <img src="maps/generate.png" alt="Three kinds of map side by side, as a map file can ask for: passes, a central lake, or islands">
-            <span class="text">
-              <strong>Your own map file</strong>
-              <span class="facts" id="map-file-facts">A .toml file from your computer</span>
-              <p class="about">A map file names a kind of map and its settings, as the generator's are. Save one from <em>Generate a map</em>, or start from one of the game's own.</p>
-            </span>
-          </label>
-        </fieldset>
-
-        <fieldset id="file-options" class="generate" hidden disabled aria-labelledby="file-heading">
-          <h2 id="file-heading">The map file</h2>
-          <div class="row">
-            <div class="field">
-              <label for="map-file-input">File</label>
-              <input id="map-file-input" type="file" accept=".toml,text/plain" aria-describedby="map-file-hint">
-              <span class="hint" id="map-file-hint" role="status">Pick a map file. It stays in this browser, so a reload plays it again.</span>
-            </div>
-            <div class="field">
-              <span>Start from one of the game's own</span>
-              <span class="hint"><a href="map-files/saddleback.toml" download>saddleback.toml</a> (passes), <a href="map-files/stillwater.toml" download>stillwater.toml</a> (central lake), <a href="map-files/scattered_isles.toml" download>scattered_isles.toml</a> (islands). Each line says what it sets.</span>
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset id="generate-options" class="generate" hidden disabled aria-labelledby="generate-heading">
-          <h2 id="generate-heading">The map to generate</h2>
-          <div class="row">
-            <div class="field">
-              <label for="kind">Kind</label>
-              <select id="kind" name="kind">
-                <option value="passes">Passes</option>
-                <option value="central_lake" selected>Central Lake</option>
-                <option value="islands">Islands</option>
-              </select>
-              <span class="hint" id="kind-hint"></span>
-            </div>
-            <div class="field">
-              <label for="size">Size</label>
-              <select id="size" name="size">
-                <option value="5">5 km</option>
-                <option value="10" selected>10 km</option>
-                <option value="15">15 km</option>
-                <option value="20">20 km</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="map-players">Starts</label>
-              <select id="map-players" name="players" aria-describedby="map-players-hint">
-                <option value="2">2</option>
-                <option value="4" selected>4</option>
-                <option value="8">8</option>
-              </select>
-              <span class="hint" id="map-players-hint">How many players the map holds: up to 2 at 5 km, 4 at 10 and 15 km, and 8 at 20 km. A 2v2 needs 4, and a 4v4 8.</span>
-            </div>
-            <div class="field">
-              <label for="resources">Resources</label>
-              <select id="resources" name="resources">
-                <option value="sparse">Sparse</option>
-                <option value="normal" selected>Normal</option>
-                <option value="rich">Rich</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="reclaim">Reclaim</label>
-              <select id="reclaim" name="reclaim">
-                <option value="none">None</option>
-                <option value="some" selected>Some</option>
-                <option value="lots">Lots</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="terrain">Terrain</label>
-              <select id="terrain" name="terrain">
-                <option value="flat">Flat</option>
-                <option value="hilly" selected>Hilly</option>
-                <option value="rugged">Rugged</option>
-              </select>
-            </div>
-            <div class="field" id="water-field">
-              <label for="water">Water</label>
-              <select id="water" name="water">
-                <option value="some" selected>Some</option>
-                <option value="lots">Lots</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="mapseed">Map seed</label>
-              <input id="mapseed" name="mapseed" type="number" min="0" step="1" inputmode="numeric" value="1" required>
-              <span class="hint">Another seed makes another map of the same kind.</span>
-            </div>
-            <div class="field">
-              <span>Keep it</span>
-              <button type="button" id="save-map-file" class="link">Save as a map file</button>
-              <span class="hint">To play it again from <em>Your own map file</em>, or change it by hand.</span>
-            </div>
-          </div>
-        </fieldset>
-
-        <h2>Players</h2>
-        <div class="row">
-          <div class="field">
-            <label for="teams">Players</label>
-            <!-- Only those the map has starts for: its data-teams, or for a generated map, what
-                 its Starts hold. -->
-            <select id="teams" name="teams" aria-describedby="teams-hint">
-              <option value="1v1" selected>1v1</option>
-              <option value="2v2">2v2, with an AI ally</option>
-              <option value="3v3">3v3, with two AI allies</option>
-              <option value="4v4">4v4, with three AI allies</option>
-            </select>
-            <span class="hint" id="teams-hint"></span>
+      <section class="block" aria-labelledby="ways-heading">
+        <div class="wrap">
+          <h2 id="ways-heading">Ways to play</h2>
+          <p class="section-lede">Fight the AI, learn the ropes, watch two AIs fight it out, or dig into the numbers.</p>
+          <div class="ways">
+            <a class="way main" href="#play">
+              <span class="kicker">Skirmish</span>
+              <strong>Play against the AI</strong>
+              <span class="about">Pick a map, or generate one, or bring your own map file. Choose how hard the AI plays and how, with allies up to 4v4.</span>
+              <span class="go">Set up a match &rarr;</span>
+            </a>
+            <a class="way" href="?tutorial">
+              <span class="kicker">Learn</span>
+              <strong>Tutorial</strong>
+              <span class="about">Six short lessons: the controls, building an economy, what things cost and why, and which units beat which.</span>
+              <span class="go">Start lesson one &rarr;</span>
+            </a>
+            <a class="way" href="#watch">
+              <span class="kicker">Spectate</span>
+              <strong>Watch an AI match or a replay</strong>
+              <span class="about">Two AIs play each other, or a saved match plays again. Speed it up to 16x, and see everything or only one side's sight.</span>
+              <span class="go">Pick a match &rarr;</span>
+            </a>
+            <a class="way" href="?battle">
+              <span class="kicker">Spectacle</span>
+              <strong>A 5,000-unit battle</strong>
+              <span class="about">The engine's stress test: two armies of thousands, with every shell flying a real arc.</span>
+              <span class="go">Watch it &rarr;</span>
+            </a>
+            <a class="way" href="?map=playtest">
+              <span class="kicker">Sandbox</span>
+              <strong>Playtest sandbox</strong>
+              <span class="about">Every unit in the game, to build and try against each other.</span>
+              <span class="go">Open the sandbox &rarr;</span>
+            </a>
+            <a class="way" href="?scenarios">
+              <span class="kicker">Challenge</span>
+              <strong>Playtest scenarios</strong>
+              <span class="about">The fights the balance tests check, set up for you to play yourself.</span>
+              <span class="go">Pick a scenario &rarr;</span>
+            </a>
+            <a class="way" href="?units">
+              <span class="kicker">Reference</span>
+              <strong>Unit database</strong>
+              <span class="about">Every stat of every unit, written by the game from the data it plays with. Compare any two side by side.</span>
+              <span class="go">Look them up &rarr;</span>
+            </a>
           </div>
         </div>
+      </section>
 
-        <h2>Opponents</h2>
-        <div class="row">
-          <div class="field">
-            <label for="ai">Difficulty</label>
-            <select id="ai" name="ai">
-              <option value="easy" selected>Easy</option>
-              <option value="normal">Normal</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="strategy">Strategy</label>
-            <select id="strategy" name="strategy" aria-describedby="strategy-hint">
-              <option value="balanced" selected>Balanced</option>
-              <option value="rush">Rush</option>
-              <option value="tech">Tech</option>
-              <option value="air">Air</option>
-              <option value="naval">Naval</option>
-              <option value="turtle">Turtle</option>
-              <option value="random">Random</option>
-            </select>
-            <span class="hint" id="strategy-hint">What the AI plays. Turtle never attacks; Naval needs a map with water.</span>
-          </div>
-          <div class="field">
-            <label for="fog">Fog of war</label>
-            <select id="fog" name="fog" aria-describedby="fog-hint">
-              <option value="on" selected>On</option>
-              <option value="off">Off</option>
-            </select>
-            <span class="hint" id="fog-hint">Off shows the whole map to everyone, the AI included.</span>
+      <section class="block" aria-labelledby="gallery-heading">
+        <div class="wrap">
+          <h2 id="gallery-heading">See it in action</h2>
+          <p class="section-lede">Staged set pieces, played by the engine on the game's own maps and filmed by a camera that follows the fighting.</p>
+          <div class="gallery">
+            <figure>
+              <img src="media/battle_at_the_pass.webp" loading="lazy" alt="A horde of tanks storms a land bridge into Heavy Walkers under their shields, with gunships and fighter-bombers overhead">
+              <figcaption><strong>Battle at the pass</strong>A horde of tanks storms a land bridge into heavy walkers under their shields, with gunships overhead.</figcaption>
+            </figure>
+            <figure>
+              <img src="media/fleet_against_air.webp" loading="lazy" alt="Fighters dogfight over a T3 fleet while heavy gunships fan out on its cruisers through the flak">
+              <figcaption><strong>Fleet against air</strong>Fighters dogfight over a fleet while heavy gunships go for its cruisers through the flak.</figcaption>
+            </figure>
+            <figure>
+              <img src="media/coastal_assault.webp" loading="lazy" alt="A fleet storms a defended island: hovercraft run up the beach under gunships while cruisers and a battleship shell the shore">
+              <figcaption><strong>Coastal assault</strong>Hovercraft run up the beach under gunships, while cruisers and a battleship shell the shore.</figcaption>
+            </figure>
+            <figure>
+              <img src="media/strategic_strike.webp" loading="lazy" alt="A strategic missile flattens a shielded base in the hills, and the army waiting behind it rolls in through the smoke">
+              <figcaption><strong>Strategic strike</strong>A strategic missile flattens a shielded base, and the army waiting behind it rolls in through the smoke.</figcaption>
+            </figure>
           </div>
         </div>
+      </section>
 
-        <h2>Graphics</h2>
-        <div class="row">
-          <div class="field">
-            <label for="bloom">HDR bloom</label>
-            <select id="bloom" name="bloom" aria-describedby="bloom-hint">
-              <option value="off" selected>Off</option>
-              <option value="on">On</option>
-            </select>
-            <span class="hint" id="bloom-hint">A soft glow around fire, explosions and lights. Costs the graphics card more. <kbd>F8</kbd> switches it in the game.</span>
+      <section class="block" aria-labelledby="features-heading">
+        <div class="wrap">
+          <h2 id="features-heading">What makes it different</h2>
+          <p class="section-lede">An original game, written from scratch in Rust, and free under the GPL.</p>
+          <ul class="features">
+            <li><strong>Balance you can read</strong><p>A few dozen targets, such as "a tank destroys a copy of itself in 14 seconds", and a model works out every unit's cost from them. A harness fights every pair at equal cost to check the math. <a href="https://github.com/cmorterud/sim-engine/blob/main/docs/how-balance-works.md">How balance works</a></p></li>
+            <li><strong>Big battles</strong><p>Tested to 5,000 units and 2,000 shells in flight at once, each shell on a real arc, leading its target.</p></li>
+            <li><strong>Land, sea and air</strong><p>Tanks and walkers, fleets with shield domes and submarines, bombers and fighters, artillery, shields and strategic missiles.</p></li>
+            <li><strong>The same seed, the same match</strong><p>Fixed-point maths and no floating point in the simulation, so a match replays exactly on any machine. Any AI match can be watched again from its seed.</p></li>
+            <li><strong>Made entirely in code</strong><p>No art or audio files: every sound is synthesized, every unit is built from simple shapes, and the game draws its own portraits and maps.</p></li>
+            <li><strong>Every number on show</strong><p>The unit database lists every stat of every unit, straight from the data the game plays with.</p></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="maps-heading">
+        <div class="wrap">
+          <h2 id="maps-heading">Maps</h2>
+          <p class="section-lede">Six to pick from, from a quick 1v1 to a 4v4 war across the sea. Or generate a new one, or play a map file of your own. Pick one to play it.</p>
+          <div class="map-strip">
+            <a href="#play=skirmish"><img src="maps/skirmish.png" alt="" loading="lazy"><span>Skirmish<small>10 km &middot; 1v1</small></span></a>
+            <a href="#play=highland"><img src="maps/highland.png" alt="" loading="lazy"><span>Highland<small>10 km &middot; 1v1</small></span></a>
+            <a href="#play=twin_passes"><img src="maps/twin_passes.png" alt="" loading="lazy"><span>Twin Passes<small>20 km &middot; 1v1</small></span></a>
+            <a href="#play=saddleback"><img src="maps/saddleback.png" alt="" loading="lazy"><span>Saddleback<small>10 km &middot; up to 3v3</small></span></a>
+            <a href="#play=stillwater"><img src="maps/stillwater.png" alt="" loading="lazy"><span>Stillwater<small>10 km &middot; up to 2v2</small></span></a>
+            <a href="#play=scattered_isles"><img src="maps/scattered_isles.png" alt="" loading="lazy"><span>Scattered Isles<small>20 km &middot; up to 4v4</small></span></a>
+            <a href="#play=generate"><img src="maps/generate.png" alt="" loading="lazy"><span>Generate a map<small>5 to 20 km &middot; up to 4v4</small></span></a>
           </div>
         </div>
+      </section>
 
-        <details>
-          <summary>More options</summary>
-          <div class="row">
+      <section class="block" aria-labelledby="controls-heading">
+        <div class="wrap">
+          <h2 id="controls-heading">Controls</h2>
+          <p class="section-lede">Plays best with a mouse and keyboard, in a browser with WebGPU or WebGL2. The browser's back button returns here.</p>
+          <dl class="keys">
+            <dt>Space</dt><dd>Select your commander, then pick a structure from the bottom bar and left-click to place it</dd>
+            <dt>Left-click, drag</dt><dd>Select units</dd>
+            <dt>Right-click</dt><dd>Move, attack, assist, or reclaim</dd>
+            <dt>Scroll</dt><dd>Zoom, from the ground to the whole map</dd>
+            <dt>Arrow keys</dt><dd>Pan the view</dd>
+            <dt>Letter keys</dt><dd>The key in the corner of each button. Hover over a button for what it does</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section class="closing">
+        <div class="wrap">
+          <h2>Ready to command?</h2>
+          <div class="actions">
+            <a class="button primary big" href="#play">Set up a match</a>
+            <a class="button ghost big" href="?tutorial">Play the tutorial</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Play: setting up a match against the AI. Submitting puts the choices in the address,
+         which starts the game (parse_options). -->
+    <main id="view-play" data-view="play" data-title="Set up a match: sim-engine" hidden>
+      <div class="wrap">
+        <div class="view-head">
+          <a class="crumb" href="#">&larr; Home</a>
+          <h1 tabindex="-1">Set up a match</h1>
+          <p>Pick a map and who you play against, then start. New to the game? <a href="?tutorial">The tutorial</a> teaches it in six short lessons.</p>
+        </div>
+
+        <form id="setup" method="get" class="setup-layout">
+          <div>
+            <section class="step" aria-labelledby="map-heading">
+              <h2 id="map-heading"><span class="n">1</span>Map</h2>
+              <fieldset class="maps" aria-labelledby="map-heading">
+                <label class="map">
+                  <input type="radio" name="map" value="skirmish" data-teams="1v1" checked>
+                  <img src="maps/skirmish.png" alt="Skirmish map from above: rolling hills, with two walls across the middle">
+                  <span class="text">
+                    <strong>Skirmish</strong>
+                    <span class="facts">10 km &middot; 2 players &middot; 24 deposits</span>
+                    <span class="about">Rolling hills, with a choke point between two walls in the middle. Generated from the seed, so a new seed gives a new map.</span>
+                  </span>
+                </label>
+                <label class="map">
+                  <input type="radio" name="map" value="highland" data-teams="1v1">
+                  <img src="maps/highland.png" alt="Highland map from above: hills and craters scattered with rocks">
+                  <span class="text">
+                    <strong>Highland</strong>
+                    <span class="facts">10 km &middot; 2 players &middot; 50 deposits</span>
+                    <span class="about">Open hills pocked with craters and boulder fields. Short distances, so armies meet early.</span>
+                  </span>
+                </label>
+                <label class="map">
+                  <input type="radio" name="map" value="twin_passes" data-teams="1v1">
+                  <img src="maps/twin_passes.png" alt="Twin Passes map from above: a river down the middle with two land bridges">
+                  <span class="text">
+                    <strong>Twin Passes</strong>
+                    <span class="facts">20 km &middot; 2 players &middot; 80 deposits</span>
+                    <span class="about">A river splits the map, crossed by two land bridges. Hold the passes, or take to the water and the air.</span>
+                  </span>
+                </label>
+                <label class="map">
+                  <input type="radio" name="map" value="saddleback" data-teams="1v1 2v2 3v3">
+                  <img src="maps/saddleback.png" alt="Saddleback map from above: a mountain range up the middle, crossed by three valleys">
+                  <span class="text">
+                    <strong>Saddleback</strong>
+                    <span class="facts">10 km &middot; up to 6 players &middot; 88 deposits</span>
+                    <span class="about">A mountain range up the middle, between west and east, crossed by a wide valley in the center and a narrow one on each flank, each funneling to a choke in the middle. The richest deposits are in the valleys' mouths: fight for the passes, and watch the one the enemy is not using.</span>
+                  </span>
+                </label>
+                <label class="map">
+                  <input type="radio" name="map" value="stillwater" data-teams="1v1 2v2">
+                  <img src="maps/stillwater.png" alt="Stillwater map from above: a lake in the middle with five small islands, ringed by land">
+                  <span class="text">
+                    <strong>Stillwater</strong>
+                    <span class="facts">10 km &middot; up to 4 players &middot; 72 deposits</span>
+                    <span class="about">A lake fills the middle, with starts in the corners. Armies go round it either way, through the narrow ground north and south, where the richest deposits on land are; ships and hovercraft cut across, and only they reach the islands.</span>
+                  </span>
+                </label>
+                <label class="map">
+                  <input type="radio" name="map" value="scattered_isles" data-teams="1v1 2v2 4v4">
+                  <img src="maps/scattered_isles.png" alt="Scattered Isles map from above: a long island at each end, west and east, and a sea of small islands between">
+                  <span class="text">
+                    <strong>Scattered Isles</strong>
+                    <span class="facts">20 km &middot; up to 8 players &middot; 152 deposits</span>
+                    <span class="about">Each side has a home island, with no land route between them. Tanks only guard home: the war is ships, aircraft, and hovercraft, and the small islands in the sea between hold the deposits worth fighting for.</span>
+                  </span>
+                </label>
+                <label class="map">
+                  <input type="radio" name="map" value="generate" id="map-generate">
+                  <img src="maps/generate.png" alt="Three kinds of generated map side by side: a mountain range with passes, a lake ringed by land, and islands">
+                  <span class="text">
+                    <strong>Generate a map</strong>
+                    <span class="facts">5 to 20 km &middot; 2 to 8 players</span>
+                    <span class="about">A new map of a kind you choose: mountain passes, a central lake, or islands. The same settings and map seed always make the same map, fair to every start.</span>
+                  </span>
+                </label>
+                <label class="map">
+                  <input type="radio" name="map" value="file" id="map-file" data-teams="1v1">
+                  <img src="maps/generate.png" alt="Three kinds of map side by side, as a map file can ask for: passes, a central lake, or islands">
+                  <span class="text">
+                    <strong>Your own map file</strong>
+                    <span class="facts" id="map-file-facts">A .toml file from your computer</span>
+                    <span class="about">A map file names a kind of map and its settings, as the generator's are. Save one from <em>Generate a map</em>, or start from one of the game's own.</span>
+                  </span>
+                </label>
+              </fieldset>
+              <p class="map-detail" id="map-detail" aria-live="polite"></p>
+
+              <fieldset id="file-options" class="sub" hidden disabled aria-labelledby="file-heading">
+                <h3 id="file-heading">The map file</h3>
+                <div class="row">
+                  <div class="field">
+                    <label for="map-file-input">File</label>
+                    <input id="map-file-input" type="file" accept=".toml,text/plain" aria-describedby="map-file-hint">
+                    <span class="hint" id="map-file-hint" role="status">Pick a map file. It stays in this browser, so a reload plays it again.</span>
+                  </div>
+                  <div class="field">
+                    <span class="label">Start from one of the game's own</span>
+                    <span class="hint"><a href="map-files/saddleback.toml" download>saddleback.toml</a> (passes), <a href="map-files/stillwater.toml" download>stillwater.toml</a> (central lake), <a href="map-files/scattered_isles.toml" download>scattered_isles.toml</a> (islands). Each line says what it sets.</span>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset id="generate-options" class="sub" hidden disabled aria-labelledby="generate-heading">
+                <h3 id="generate-heading">The map to generate</h3>
+                <div class="row">
+                  <div class="field">
+                    <label for="kind">Kind</label>
+                    <select id="kind" name="kind">
+                      <option value="passes">Passes</option>
+                      <option value="central_lake" selected>Central Lake</option>
+                      <option value="islands">Islands</option>
+                    </select>
+                    <span class="hint" id="kind-hint"></span>
+                  </div>
+                  <div class="field">
+                    <label for="size">Size</label>
+                    <select id="size" name="size">
+                      <option value="5">5 km</option>
+                      <option value="10" selected>10 km</option>
+                      <option value="15">15 km</option>
+                      <option value="20">20 km</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="map-players">Starts</label>
+                    <select id="map-players" name="players" aria-describedby="map-players-hint">
+                      <option value="2">2</option>
+                      <option value="4" selected>4</option>
+                      <option value="8">8</option>
+                    </select>
+                    <span class="hint" id="map-players-hint">How many players the map holds: up to 2 at 5 km, 4 at 10 and 15 km, and 8 at 20 km. A 2v2 needs 4, and a 4v4 8.</span>
+                  </div>
+                  <div class="field">
+                    <label for="resources">Resources</label>
+                    <select id="resources" name="resources">
+                      <option value="sparse">Sparse</option>
+                      <option value="normal" selected>Normal</option>
+                      <option value="rich">Rich</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="reclaim">Reclaim</label>
+                    <select id="reclaim" name="reclaim">
+                      <option value="none">None</option>
+                      <option value="some" selected>Some</option>
+                      <option value="lots">Lots</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="terrain">Terrain</label>
+                    <select id="terrain" name="terrain">
+                      <option value="flat">Flat</option>
+                      <option value="hilly" selected>Hilly</option>
+                      <option value="rugged">Rugged</option>
+                    </select>
+                  </div>
+                  <div class="field" id="water-field">
+                    <label for="water">Water</label>
+                    <select id="water" name="water">
+                      <option value="some" selected>Some</option>
+                      <option value="lots">Lots</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="mapseed">Map seed</label>
+                    <input id="mapseed" name="mapseed" type="number" min="0" step="1" inputmode="numeric" value="1" required>
+                    <span class="hint">Another seed makes another map of the same kind.</span>
+                  </div>
+                  <div class="field">
+                    <span class="label">Keep it</span>
+                    <button type="button" id="save-map-file" class="link">Save as a map file</button>
+                    <span class="hint">To play it again from <em>Your own map file</em>, or change it by hand.</span>
+                  </div>
+                </div>
+              </fieldset>
+            </section>
+
+            <section class="step" aria-labelledby="opponents-heading">
+              <h2 id="opponents-heading"><span class="n">2</span>Players and opponents</h2>
+              <div class="row">
+                <div class="field">
+                  <label for="teams">Players</label>
+                  <!-- Only those the map has starts for: its data-teams, or for a generated map,
+                       what its Starts hold. -->
+                  <select id="teams" name="teams" aria-describedby="teams-hint">
+                    <option value="1v1" selected>1v1</option>
+                    <option value="2v2">2v2, with an AI ally</option>
+                    <option value="3v3">3v3, with two AI allies</option>
+                    <option value="4v4">4v4, with three AI allies</option>
+                  </select>
+                  <span class="hint" id="teams-hint"></span>
+                </div>
+                <div class="field">
+                  <label for="ai">Difficulty</label>
+                  <select id="ai" name="ai">
+                    <option value="easy" selected>Easy</option>
+                    <option value="normal">Normal</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="strategy">AI strategy</label>
+                  <select id="strategy" name="strategy" aria-describedby="strategy-hint">
+                    <option value="balanced" selected>Balanced</option>
+                    <option value="rush">Rush</option>
+                    <option value="tech">Tech</option>
+                    <option value="air">Air</option>
+                    <option value="naval">Naval</option>
+                    <option value="turtle">Turtle</option>
+                    <option value="random">Random</option>
+                  </select>
+                  <span class="hint" id="strategy-hint">What the AI plays. Turtle never attacks; Naval needs a map with water.</span>
+                </div>
+                <div class="field">
+                  <label for="fog">Fog of war</label>
+                  <select id="fog" name="fog" aria-describedby="fog-hint">
+                    <option value="on" selected>On</option>
+                    <option value="off">Off</option>
+                  </select>
+                  <span class="hint" id="fog-hint">Off shows the whole map to everyone, the AI included.</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="step" aria-labelledby="graphics-heading">
+              <h2 id="graphics-heading"><span class="n">3</span>Graphics</h2>
+              <div class="row">
+                <div class="field">
+                  <label for="quality">Land and sea detail</label>
+                  <select id="quality" name="quality" aria-describedby="quality-hint">
+                    <option value="" selected>Low</option>
+                    <option value="high">High</option>
+                  </select>
+                  <span class="hint" id="quality-hint">Low runs on any laptop. High is for a stronger graphics card.</span>
+                </div>
+                <div class="field">
+                  <label for="bloom">HDR bloom</label>
+                  <select id="bloom" name="bloom" aria-describedby="bloom-hint">
+                    <option value="off" selected>Off</option>
+                    <option value="on">On</option>
+                  </select>
+                  <span class="hint" id="bloom-hint">A soft glow around fire, explosions and lights. Costs the graphics card more. <kbd>F8</kbd> switches it in the game.</span>
+                </div>
+              </div>
+              <details class="sub">
+                <summary>More options</summary>
+                <div class="row">
+                  <div class="field">
+                    <label for="seed">Seed</label>
+                    <input id="seed" name="seed" type="number" min="0" step="1" inputmode="numeric" placeholder="Default">
+                    <span class="hint">The same seed plays out the same way.</span>
+                  </div>
+                </div>
+              </details>
+            </section>
+          </div>
+
+          <aside class="summary" aria-labelledby="summary-heading">
+            <h2 id="summary-heading">Your match</h2>
+            <dl>
+              <dt>Map</dt><dd id="sum-map"></dd>
+              <dt>Players</dt><dd id="sum-teams"></dd>
+              <dt>AI</dt><dd id="sum-ai"></dd>
+              <dt>Fog</dt><dd id="sum-fog"></dd>
+              <dt>Graphics</dt><dd id="sum-graphics"></dd>
+            </dl>
+            <span class="summary-line" id="sum-line" aria-hidden="true"></span>
+            <button class="button primary big" type="submit">Start match</button>
+            <span class="hint">You play Blue. The browser's back button returns to this page, with your choices kept.</span>
+          </aside>
+        </form>
+      </div>
+    </main>
+
+    <!-- Watch: an AI match, the same one the soak test plays for a map and seed. -->
+    <main id="view-watch" data-view="watch" data-title="Watch a match: sim-engine" hidden>
+      <div class="wrap">
+        <div class="view-head">
+          <a class="crumb" href="#">&larr; Home</a>
+          <h1 tabindex="-1">Watch an AI match</h1>
+          <p>Two AIs play each other, the same match the game's soak test plays for a map and seed, so a seed always plays out the same way. See everything, or only what one side sees, as if playing as them.</p>
+        </div>
+
+        <form id="watch-form" method="get" class="setup-layout">
+          <input type="hidden" name="watch" value="1">
+          <div>
+            <section class="step" aria-labelledby="watch-heading">
+              <h2 id="watch-heading"><span class="n">1</span>The match</h2>
+              <div class="row">
+                <div class="field">
+                  <label for="watch-map">Map</label>
+                  <select id="watch-map" name="map">
+                    <option value="skirmish" data-teams="1v1" selected>Skirmish</option>
+                    <option value="highland" data-teams="1v1">Highland</option>
+                    <option value="twin_passes" data-teams="1v1">Twin Passes</option>
+                    <option value="saddleback" data-teams="1v1 2v2 3v3">Saddleback</option>
+                    <option value="stillwater" data-teams="1v1 2v2">Stillwater</option>
+                    <option value="scattered_isles" data-teams="1v1 2v2 4v4">Scattered Isles</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="watch-teams">Players</label>
+                  <select id="watch-teams" name="teams" aria-describedby="watch-teams-hint">
+                    <option value="1v1" selected>1v1</option>
+                    <option value="2v2">2v2</option>
+                    <option value="3v3">3v3</option>
+                    <option value="4v4">4v4</option>
+                  </select>
+                  <span class="hint" id="watch-teams-hint"></span>
+                </div>
+                <div class="field">
+                  <label for="watch-seed">Seed</label>
+                  <input id="watch-seed" name="seed" type="number" min="1" step="1" inputmode="numeric" value="1" required aria-describedby="watch-seed-hint">
+                  <span class="hint" id="watch-seed-hint">The soak plays seeds 1&ndash;200 on Skirmish, 1&ndash;120 on the others, 1&ndash;60 of each 2v2 and of the 3v3, and 1&ndash;20 of the 4v4.</span>
+                </div>
+              </div>
+            </section>
+            <section class="step" aria-labelledby="watch-view-heading">
+              <h2 id="watch-view-heading"><span class="n">2</span>How to watch</h2>
+              <div class="row">
+                <div class="field">
+                  <label for="watch-view">See</label>
+                  <select id="watch-view" name="view">
+                    <option value="all" selected>Everything</option>
+                    <option value="blue">Blue's sight</option>
+                    <option value="red">Red's sight</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="watch-bloom">HDR bloom</label>
+                  <select id="watch-bloom" name="bloom">
+                    <option value="off" selected>Off</option>
+                    <option value="on">On</option>
+                  </select>
+                </div>
+              </div>
+              <p class="hint">In the match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> change the speed up to 16x, <kbd>Space</kbd> pauses, <kbd>F8</kbd> switches HDR bloom, and in a team match <kbd>F9</kbd> switches between each player in their own color and allies in one shared color.</p>
+            </section>
+            <p class="hint">Or watch <a href="?battle">a 5,000-unit battle</a>, the engine's stress test.</p>
+          </div>
+
+          <aside class="summary" aria-labelledby="watch-summary-heading">
+            <h2 id="watch-summary-heading">The match</h2>
+            <dl>
+              <dt>Map</dt><dd id="wsum-map"></dd>
+              <dt>Players</dt><dd id="wsum-teams"></dd>
+              <dt>Seed</dt><dd id="wsum-seed"></dd>
+              <dt>See</dt><dd id="wsum-view"></dd>
+            </dl>
+            <span class="summary-line" id="wsum-line" aria-hidden="true"></span>
+            <button class="button primary big" type="submit">Watch</button>
+          </aside>
+        </form>
+
+        <!-- A saved replay (src/main.rs, web_replay): picking one starts it at once. -->
+        <section class="step replay" id="replay" aria-labelledby="replay-heading">
+          <h2 id="replay-heading">Or watch a replay</h2>
+          <p class="hint">A saved match plays again exactly as it went. <kbd>Ctrl</kbd>+<kbd>S</kbd> in a match or a watched AI match saves one as a <code>.simreplay</code> file. A replay on the web plays from its address too: add <code>?replay=</code> and the file's address to this page's.</p>
+          <form id="replay-form" class="row">
             <div class="field">
-              <label for="seed">Seed</label>
-              <input id="seed" name="seed" type="number" min="0" step="1" inputmode="numeric" placeholder="Default">
-              <span class="hint">The same seed plays out the same way.</span>
+              <label for="replay-file">Replay file</label>
+              <input id="replay-file" type="file" accept=".simreplay,application/gzip,application/json" aria-describedby="replay-hint">
+              <span class="hint" id="replay-hint">Watch it as an AI match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> the speed.</span>
             </div>
-          </div>
-        </details>
+          </form>
+        </section>
+      </div>
+    </main>
 
-        <div class="actions">
-          <button class="play" type="submit">Play</button>
-          <a href="?battle">Or watch a 5,000-unit battle</a>
-          <a href="?map=playtest">Or try out every unit in the playtest sandbox</a>
-          <a href="?units">Or look up every unit's numbers in the unit database</a>
-          <a href="?scenarios">Or play the balance fights yourself in the playtest scenarios</a>
-        </div>
-      </form>
-
-      <form id="watch" method="get">
-        <input type="hidden" name="watch" value="1">
-        <h2>Watch an AI match</h2>
-        <p class="lede">Two AIs play each other, the same match the game's soak test plays for a map and seed, so a seed always plays out the same way. See everything, or only what one side sees, as if playing as them.</p>
-        <div class="row">
-          <div class="field">
-            <label for="watch-map">Map</label>
-            <select id="watch-map" name="map">
-              <option value="skirmish" data-teams="1v1" selected>Skirmish</option>
-              <option value="highland" data-teams="1v1">Highland</option>
-              <option value="twin_passes" data-teams="1v1">Twin Passes</option>
-              <option value="saddleback" data-teams="1v1 2v2 3v3">Saddleback</option>
-              <option value="stillwater" data-teams="1v1 2v2">Stillwater</option>
-              <option value="scattered_isles" data-teams="1v1 2v2 4v4">Scattered Isles</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="watch-teams">Players</label>
-            <select id="watch-teams" name="teams" aria-describedby="watch-teams-hint">
-              <option value="1v1" selected>1v1</option>
-              <option value="2v2">2v2</option>
-              <option value="3v3">3v3</option>
-              <option value="4v4">4v4</option>
-            </select>
-            <span class="hint" id="watch-teams-hint"></span>
-          </div>
-          <div class="field">
-            <label for="watch-seed">Seed</label>
-            <input id="watch-seed" name="seed" type="number" min="1" step="1" inputmode="numeric" value="1" required aria-describedby="watch-seed-hint">
-            <span class="hint" id="watch-seed-hint">The soak plays seeds 1&ndash;200 on Skirmish, 1&ndash;120 on the others, 1&ndash;60 of each 2v2 and of the 3v3, and 1&ndash;20 of the 4v4.</span>
-          </div>
-          <div class="field">
-            <label for="watch-view">See</label>
-            <select id="watch-view" name="view">
-              <option value="all" selected>Everything</option>
-              <option value="blue">Blue's sight</option>
-              <option value="red">Red's sight</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="watch-bloom">HDR bloom</label>
-            <select id="watch-bloom" name="bloom">
-              <option value="off" selected>Off</option>
-              <option value="on">On</option>
-            </select>
-          </div>
-        </div>
-        <div class="actions">
-          <button class="play secondary" type="submit">Watch</button>
-          <span class="hint">In the match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> change the speed up to 16x, <kbd>Space</kbd> pauses, <kbd>F8</kbd> switches HDR bloom, and in a team match <kbd>F9</kbd> switches between each player in their own color and allies in one shared color.</span>
-        </div>
-      </form>
-
-      <form id="replay-form">
-        <h2>Watch a replay</h2>
-        <p class="lede">A saved match plays again exactly as it went. <kbd>Ctrl</kbd>+<kbd>S</kbd> in a match or a watched AI match saves one as a <code>.simreplay</code> file. A replay on the web plays from its address too: add <code>?replay=</code> and the file's address to this page's.</p>
-        <div class="row">
-          <div class="field">
-            <label for="replay-file">Replay file</label>
-            <input id="replay-file" type="file" accept=".simreplay,application/gzip,application/json" aria-describedby="replay-hint">
-            <span class="hint" id="replay-hint">Watch it as an AI match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> the speed.</span>
-          </div>
-        </div>
-      </form>
-
-      <h2>Controls</h2>
-      <dl class="keys">
-        <dt>Space</dt><dd>Select your commander, then pick a structure from the bottom bar and left-click to place it</dd>
-        <dt>Left-click, drag</dt><dd>Select units</dd>
-        <dt>Right-click</dt><dd>Move, attack, assist, or reclaim</dd>
-        <dt>Scroll</dt><dd>Zoom, from the ground to the whole map</dd>
-        <dt>Arrow keys</dt><dd>Pan the view</dd>
-        <dt>Letter keys</dt><dd>The key in the corner of each button. Hover over a button for what it does</dd>
-      </dl>
-      <p class="note">Plays best with a mouse and keyboard, in a browser with WebGPU or WebGL2. The browser's back button returns here. <a href="https://github.com/cmorterud/sim-engine">Source on GitHub</a>.</p>
-      <p class="note" id="deployed" hidden>This is the game as of commit <a id="deployed-link"><code id="deployed-commit"></code></a><span id="deployed-date"></span>.</p>
-    </div>
+    <footer>
+      <div class="wrap">
+        <p>sim-engine is free and open source, under the GPL. <a href="https://github.com/cmorterud/sim-engine">Source on GitHub</a> &middot; <a href="https://github.com/cmorterud/sim-engine/blob/main/docs/how-balance-works.md">How balance works</a></p>
+        <p id="deployed" hidden>This is the game as of commit <a id="deployed-link"><code id="deployed-commit"></code></a><span id="deployed-date"></span>.</p>
+      </div>
+    </footer>
   </div>
 
   <div id="status" hidden>
@@ -471,21 +804,14 @@
   </div>
 
   <script>
-    // With options in the address the game starts; without, this page asks for them.
+    // With options in the address the game starts; without, this page shows its views: the home
+    // page, and (by the address's #) the match setup (#play, or #play=<map> with that map picked)
+    // and the AI match to watch (#watch). A # never starts the game.
     const playing = location.search.length > 1;
     document.getElementById(playing ? 'status' : 'landing').hidden = false;
-    // The unit database is written by the game, from the numbers it plays with, once it loads.
-    if (new URLSearchParams(location.search).has('units')) {
-      document.querySelector('#status p').firstChild.textContent = 'Loading the unit database\u2026';
-    }
-    if (new URLSearchParams(location.search).has('replay')) {
-      document.querySelector('#status p').firstChild.textContent = 'Loading the replay\u2026';
-    }
-    if (new URLSearchParams(location.search).has('tutorial')) {
-      document.querySelector('#status p').firstChild.textContent = 'Loading the tutorial\u2026';
-    }
-    if (new URLSearchParams(location.search).has('scenarios')) {
-      document.querySelector('#status p').firstChild.textContent = 'Loading the playtest scenarios\u2026';
+    const loadingLines = { units: 'Loading the unit database', replay: 'Loading the replay', tutorial: 'Loading the tutorial', scenarios: 'Loading the playtest scenarios' };
+    for (const [param, line] of Object.entries(loadingLines)) {
+      if (new URLSearchParams(location.search).has(param)) document.querySelector('#status p').firstChild.textContent = `${line}…`;
     }
     // Which commit this is, once the web build has written it in.
     const commit = document.querySelector('meta[name="deployed-commit"]').content;
@@ -500,9 +826,13 @@
       }
       document.getElementById('deployed').hidden = false;
     }
+    const storage = {
+      get: (key) => { try { return localStorage.getItem(key); } catch { return null; } },
+      set: (key, value) => { try { localStorage.setItem(key, value); return true; } catch { return false; } },
+    };
     // A picked map file stays in the browser's storage, where the game reads it (?map=file).
     const mapFileKey = 'sim-engine-map-file';
-    const storedMapFile = () => { try { return localStorage.getItem(mapFileKey); } catch { return null; } };
+    const storedMapFile = () => storage.get(mapFileKey);
     // Enough of a map file to describe it and offer the matches it has starts for; the game
     // reads the whole file, and says what is wrong with one it cannot make.
     const readMapFile = (text) => {
@@ -511,6 +841,10 @@
       return { name: value('name') || value('id') || 'Your map', size: value('size_km'), players, kind: value('kind') };
     };
     const kindNames = { passes: 'Passes', central_lake: 'Central Lake', islands: 'Islands' };
+    const mapNames = {
+      skirmish: 'Skirmish', highland: 'Highland', twin_passes: 'Twin Passes', saddleback: 'Saddleback',
+      stillwater: 'Stillwater', scattered_isles: 'Scattered Isles', generate: 'Generate a map', file: 'Your map file',
+    };
     const showMapFile = () => {
       const text = storedMapFile();
       const radio = document.getElementById('map-file');
@@ -521,7 +855,7 @@
       const file = readMapFile(text);
       radio.dataset.teams = ['1v1', '2v2', ...(file.players === 6 ? ['3v3'] : []), '4v4'].filter((match) => Number(match.split('v')[0]) * 2 <= file.players).join(' ') || '1v1';
       mapNames.file = file.name;
-      document.getElementById('map-file-facts').textContent = `${file.name} \u00b7 ${kindNames[file.kind] || file.kind || '?'} \u00b7 ${file.size || '?'} km \u00b7 up to ${file.players} players`;
+      document.getElementById('map-file-facts').textContent = `${file.name} · ${kindNames[file.kind] || file.kind || '?'} · ${file.size || '?'} km · up to ${file.players} players`;
       document.getElementById('map-file-hint').textContent = `Playing ${file.name}. Pick another file to change it.`;
     };
     document.getElementById('map-file-input').addEventListener('change', async (event) => {
@@ -532,14 +866,12 @@
         hint.textContent = `${file.name} is too large for a map file.`;
         return;
       }
-      try {
-        localStorage.setItem(mapFileKey, await file.text());
-      } catch {
+      if (!storage.set(mapFileKey, await file.text())) {
         hint.textContent = 'This browser will not keep the file (is storage turned off?).';
         return;
       }
       showMapFile();
-      syncPlayers();
+      syncAll();
     });
     // The generator's settings, as a map file to keep.
     document.getElementById('save-map-file').addEventListener('click', () => {
@@ -576,6 +908,7 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     });
+
     // Replays (src/main.rs, web_replay): a chosen file is kept in the browser's IndexedDB and
     // the game started with ?replay=upload, which reads it back; any other ?replay= is fetched.
     const replayStore = () => new Promise((resolve, reject) => {
@@ -621,17 +954,69 @@
       put.onsuccess = () => { location.search = '?replay=upload'; };
       put.onerror = () => { document.getElementById('replay-hint').textContent = `This browser would not keep the file: ${put.error}`; };
     });
+
+    const setup = document.getElementById('setup');
+    const chosenMap = () => setup.querySelector('input[name="map"]:checked');
+    const selectedText = (id) => document.getElementById(id).selectedOptions[0]?.textContent ?? '';
+    // The match as one line, for the summary and for "play again".
+    const describeSetup = () => {
+      const map = chosenMap();
+      const mapName = map.value === 'generate'
+        ? `${kindNames[document.getElementById('kind').value]}, ${document.getElementById('size').value} km (generated)`
+        : mapNames[map.value];
+      const teams = document.getElementById('teams').value;
+      const ai = `${selectedText('ai')}, ${selectedText('strategy')}`;
+      return { map: mapName, teams, ai, fog: selectedText('fog'), graphics: `${selectedText('quality')} detail, bloom ${selectedText('bloom').toLowerCase()}` };
+    };
+    const syncSummary = () => {
+      const match = describeSetup();
+      document.getElementById('sum-map').textContent = match.map;
+      document.getElementById('sum-teams').textContent = match.teams;
+      document.getElementById('sum-ai').textContent = match.ai;
+      document.getElementById('sum-fog').textContent = match.fog;
+      document.getElementById('sum-graphics').textContent = match.graphics;
+      document.getElementById('sum-line').textContent = `${match.map} · ${match.teams} · ${match.ai} AI`;
+      const about = chosenMap().closest('.map');
+      const detail = document.getElementById('map-detail');
+      detail.replaceChildren();
+      const name = document.createElement('strong');
+      name.textContent = `${about.querySelector('strong').textContent}. `;
+      detail.append(name, ...[...about.querySelector('.about').childNodes].map((node) => node.cloneNode(true)));
+      const watch = document.getElementById('watch-form');
+      document.getElementById('wsum-map').textContent = selectedText('watch-map');
+      document.getElementById('wsum-teams').textContent = watch.elements.teams.value;
+      document.getElementById('wsum-seed').textContent = watch.elements.seed.value || '1';
+      document.getElementById('wsum-view').textContent = selectedText('watch-view');
+      document.getElementById('wsum-line').textContent = `${selectedText('watch-map')} · ${watch.elements.teams.value} · seed ${watch.elements.seed.value || 1}`;
+    };
+
+    // The last match set up here, to start again from the home page in one click.
+    const lastMatchKey = 'sim-engine-last-match';
+    const showPlayAgain = () => {
+      try {
+        const last = JSON.parse(storage.get(lastMatchKey) || 'null');
+        if (!last || typeof last.query !== 'string' || !last.query.startsWith('?')) return;
+        document.getElementById('play-again-link').href = last.query;
+        document.getElementById('play-again-text').textContent = last.text;
+        document.getElementById('play-again').hidden = false;
+      } catch { /* Nothing kept, or something unreadable: no line. */ }
+    };
+    showPlayAgain();
+
     // Leave out empty fields, so that a blank seed means the default one.
-    document.getElementById('setup').addEventListener('submit', (event) => {
+    setup.addEventListener('submit', (event) => {
       if (document.getElementById('map-file').checked && !storedMapFile()) {
         event.preventDefault();
         document.getElementById('map-file-hint').textContent = 'Pick a map file first.';
         document.getElementById('map-file-input').focus();
         return;
       }
+      const match = describeSetup();
       for (const field of event.target.elements) {
         if (field.name && field.value === '') field.disabled = true;
       }
+      const query = `?${new URLSearchParams(new FormData(event.target))}`;
+      storage.set(lastMatchKey, JSON.stringify({ query, text: `${match.map}, ${match.teams}, ${match.ai} AI` }));
     });
     // The settings of a generated map show, and go in the address, only when one is asked for.
     const generateOptions = document.getElementById('generate-options');
@@ -663,10 +1048,6 @@
     // (a map's data-teams; a generated map holds a 2v2 with 4 starts, and a 4v4 with 8). One it
     // cannot hold is hidden (greyed out where a browser cannot hide one), and a choice it
     // cannot hold steps down to the largest it can.
-    const mapNames = {
-      skirmish: 'Skirmish', highland: 'Highland', twin_passes: 'Twin Passes', saddleback: 'Saddleback',
-      stillwater: 'Stillwater', scattered_isles: 'Scattered Isles', file: 'Your map file',
-    };
     showMapFile();
     const fitPlayers = (select, hint, name, teams) => {
       const allowed = [...select.options].filter((option) => teams.includes(option.value));
@@ -684,7 +1065,7 @@
       hint.textContent = `${name} has starts for ${most} players: ${list}.`;
     };
     const syncPlayers = () => {
-      const map = document.querySelector('#setup input[name="map"]:checked');
+      const map = chosenMap();
       const generating = map.value === 'generate';
       const starts = Number(document.getElementById('map-players').value);
       const teams = generating ? ['1v1', '2v2', '4v4'].filter((match) => Number(match.split('v')[0]) * 2 <= starts) : map.dataset.teams.split(' ');
@@ -692,15 +1073,50 @@
       const watched = document.getElementById('watch-map').selectedOptions[0];
       fitPlayers(document.getElementById('watch-teams'), document.getElementById('watch-teams-hint'), watched.textContent, watched.dataset.teams.split(' '));
     };
-    for (const field of document.querySelectorAll('input[name="map"], #kind, #size')) field.addEventListener('change', syncGenerate);
-    for (const field of document.querySelectorAll('input[name="map"], #kind, #size, #map-players, #watch-map')) field.addEventListener('change', syncPlayers);
-    syncGenerate();
-    syncPlayers();
-    // Coming back with the back button restores the form; re-enable what submitting disabled.
-    window.addEventListener('pageshow', () => {
-      for (const field of document.getElementById('setup').elements) field.disabled = false;
+    const syncAll = () => {
       syncGenerate();
       syncPlayers();
+      syncSummary();
+    };
+    for (const form of [setup, document.getElementById('watch-form')]) {
+      form.addEventListener('change', syncAll);
+      form.addEventListener('input', syncSummary);
+    }
+    syncAll();
+
+    // The views. Each has its own address (#play, #watch), so that the back button, a bookmark
+    // and a shared link all work, and its own title.
+    const views = [...document.querySelectorAll('[data-view]')];
+    const showView = () => {
+      const [wanted, argument] = decodeURIComponent(location.hash.slice(1)).split('=');
+      const view = views.find((candidate) => candidate.dataset.view === wanted) || views[0];
+      for (const candidate of views) candidate.hidden = candidate !== view;
+      for (const link of document.querySelectorAll('[data-view-link]')) {
+        if (link.dataset.viewLink === view.dataset.view && view !== views[0]) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+      document.getElementById('topbar-play').hidden = view.dataset.view === 'play';
+      document.title = view.dataset.title;
+      // #play=<map> arrives with that map picked.
+      const radio = view.dataset.view === 'play' && argument && setup.querySelector(`input[name="map"][value="${CSS.escape(argument)}"]`);
+      if (radio) {
+        radio.checked = true;
+        syncAll();
+      }
+      const landing = document.getElementById('landing');
+      landing.style.scrollBehavior = 'auto';
+      landing.scrollTop = 0;
+      landing.style.scrollBehavior = '';
+      if (view !== views[0]) view.querySelector('h1')?.focus({ preventScroll: true });
+    };
+    window.addEventListener('hashchange', showView);
+    showView();
+
+    // Coming back with the back button restores the form; re-enable what submitting disabled.
+    window.addEventListener('pageshow', () => {
+      for (const field of setup.elements) field.disabled = false;
+      syncAll();
+      showPlayAgain();
     });
   </script>
   <!-- Visitor counts (GoatCounter: no cookies, no personal data). -->

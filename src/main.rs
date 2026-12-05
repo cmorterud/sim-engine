@@ -634,8 +634,9 @@ fn show_why_it_cannot_start(message: &str) {
         let reason = document.create_element("p")?;
         reason.set_text_content(Some(&format!("The game cannot start: {message}.")));
         let back = document.create_element("a")?;
-        // The page without its options is the setup.
-        back.set_attribute("href", &web_sys::window().and_then(|window| window.location().pathname().ok()).unwrap_or_else(|| "./".into()))?;
+        // The page without its options, at its match setup (#play).
+        let page = web_sys::window().and_then(|window| window.location().pathname().ok()).unwrap_or_else(|| "./".into());
+        back.set_attribute("href", &format!("{page}#play"))?;
         back.set_text_content(Some("Back to the setup"));
         let line = document.create_element("p")?;
         line.append_child(&back)?;
