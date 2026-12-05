@@ -596,6 +596,38 @@ impl Shape {
         matches!(self, Self::NukeSilo)
     }
 
+    /// Where smoke or steam leaves a structure's stacks and towers, in its shape's own space,
+    /// with how wide the opening is, as a share of the shape's width: a factory's stacks smoke
+    /// while it builds, and a power plant's cooling towers steam all the time.
+    pub const fn vents(self) -> &'static [Vent] {
+        const fn smoke(x: f32, y: f32, z: f32, radius: f32) -> Vent {
+            Vent { at: [x, y, z], radius, steam: false }
+        }
+        const fn steam(x: f32, y: f32, z: f32, radius: f32) -> Vent {
+            Vent { at: [x, y, z], radius, steam: true }
+        }
+        const FACTORY: &[Vent] = &[smoke(-0.36, 0.43, 0.42, 0.04)];
+        const FACTORY_T2: &[Vent] = &[smoke(-0.38, 0.42, 0.48, 0.045), smoke(0.38, 0.42, 0.48, 0.045)];
+        const GENERATOR: &[Vent] = &[steam(0.24, 0.0, 0.47, 0.17)];
+        const GENERATOR_T2: &[Vent] = &[steam(-0.25, 0.0, 0.5, 0.18), steam(0.25, 0.0, 0.5, 0.18)];
+        const GENERATOR_T3: &[Vent] = &[
+            steam(-0.33, -0.33, 0.15, 0.06),
+            steam(0.33, -0.33, 0.15, 0.06),
+            steam(-0.33, 0.33, 0.15, 0.06),
+            steam(0.33, 0.33, 0.15, 0.06),
+        ];
+        const GEOTHERMAL_PLANT: &[Vent] = &[steam(-0.22, -0.15, 0.5, 0.06), steam(0.22, -0.15, 0.5, 0.06), steam(0.0, 0.25, 0.5, 0.06)];
+        match self {
+            Self::Factory => FACTORY,
+            Self::FactoryT2 => FACTORY_T2,
+            Self::Generator => GENERATOR,
+            Self::GeneratorT2 => GENERATOR_T2,
+            Self::GeneratorT3 => GENERATOR_T3,
+            Self::GeothermalPlant => GEOTHERMAL_PLANT,
+            _ => &[],
+        }
+    }
+
     /// How many turns a second the shape's spinning parts make, if it has any.
     pub const fn spin_rate(self) -> Option<f32> {
         match self {
@@ -605,6 +637,9 @@ impl Shape {
             Self::HeavyGunship => Some(1.7),
             Self::Radar | Self::RadarT2 => Some(0.25),
             Self::AirFactoryT3 => Some(0.3),
+            // Cranes run along their rails and back while a factory builds.
+            Self::FactoryT2 => Some(0.07),
+            Self::FactoryT3 => Some(0.09),
             Self::LandScout => Some(0.6),
             Self::FlakTurret => Some(0.5),
             // The extractor's pump nods as it works.
@@ -766,11 +801,29 @@ pub mod motion {
     pub const SWAY: u32 = 1 << 17;
     /// How far up the two bits sit that hold how the shape weathers (`Shape::wear`).
     pub const WEAR_SHIFT: u32 = 18;
+    /// A crane or hoist, run along its rails while the structure works and back again, through
+    /// one trip out and back per phase: the pivot is the way it runs and how far.
+    pub const SLIDE: u32 = 1 << 20;
     /// The bits that hold the material.
     pub const MATERIAL_MASK: u32 = 0xff;
     /// How far up the top byte holds how open the vertex is to the sky: 255 for nothing in
     /// the way, less where other parts of the shape, or the ground, crowd it.
     pub const OPENNESS_SHIFT: u32 = 24;
+}
+
+/// How far the tier 2 factory's bridge crane, and the tier 3 factory's hoists, run along their
+/// rails while the factory builds, as a share of its width (`motion::SLIDE`).
+const FACTORY_T2_CRANE_RUN: f32 = 0.42;
+const FACTORY_T3_HOIST_RUN: f32 = 0.24;
+
+/// A stack or a cooling tower's mouth on a structure (`Shape::vents`): where it is, in the
+/// shape's own space, how wide, as a share of the shape's width, and whether it sends up steam
+/// all the time or smoke only while the structure works.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Vent {
+    pub at: [f32; 3],
+    pub radius: f32,
+    pub steam: bool,
 }
 
 /// How a shape weathers, in the two bits at `motion::WEAR_SHIFT`: the shader's match.
@@ -3366,20 +3419,26 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             for y in [-0.39_f32, 0.39] {
                 mesh.paint(Material::Metal);
                 mesh.block([-0.43, y - 0.032, 0.05], [0.43, y + 0.032, 0.10]);
-                mesh.paint(Material::Trim);
-                mesh.bevel([-0.33, y - 0.059, 0.10], [-0.07, y + 0.059, 0.22], 0.032);
-                mesh.paint(Material::Hull);
-                mesh.beam([-0.29, y, 0.20], [-0.22, y, 0.37], 0.038, 0.035);
-                mesh.beam([-0.11, y, 0.20], [-0.18, y, 0.37], 0.038, 0.035);
             }
-            mesh.paint(Material::Trim);
-            mesh.bevel([-0.27, -0.46, 0.35], [-0.13, 0.46, 0.47], 0.027);
-            mesh.paint(Material::Metal);
-            mesh.block([-0.23, -0.43, 0.31], [-0.17, 0.43, 0.35]);
-            mesh.paint(Material::Hull);
-            mesh.bevel([-0.30, 0.065, 0.21], [-0.10, 0.24, 0.34], 0.028);
+            // The bridge crane runs the length of its rails and back while the factory builds.
+            let run = [FACTORY_T2_CRANE_RUN, 0.0, 0.0];
+            mesh.moving(motion::SLIDE, run, |mesh| {
+                for y in [-0.39_f32, 0.39] {
+                    mesh.paint(Material::Trim);
+                    mesh.bevel([-0.33, y - 0.059, 0.10], [-0.07, y + 0.059, 0.22], 0.032);
+                    mesh.paint(Material::Hull);
+                    mesh.beam([-0.29, y, 0.20], [-0.22, y, 0.37], 0.038, 0.035);
+                    mesh.beam([-0.11, y, 0.20], [-0.18, y, 0.37], 0.038, 0.035);
+                }
+                mesh.paint(Material::Trim);
+                mesh.bevel([-0.27, -0.46, 0.35], [-0.13, 0.46, 0.47], 0.027);
+                mesh.paint(Material::Metal);
+                mesh.block([-0.23, -0.43, 0.31], [-0.17, 0.43, 0.35]);
+                mesh.paint(Material::Hull);
+                mesh.bevel([-0.30, 0.065, 0.21], [-0.10, 0.24, 0.34], 0.028);
+            });
             mesh.paint(Material::Glow);
-            mesh.moving(motion::PULSE, [0.0; 3], |mesh| mesh.block([-0.23, 0.12, 0.16], [-0.17, 0.18, 0.21]));
+            mesh.moving(motion::PULSE | motion::SLIDE, run, |mesh| mesh.block([-0.23, 0.12, 0.16], [-0.17, 0.18, 0.21]));
             // Two smokestacks on the north wall.
             mesh.paint(Material::Metal);
             for x in [-0.38_f32, 0.38] {
@@ -3417,14 +3476,19 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.paint(Material::Trim);
                 mesh.bevel([-0.38, y - 0.063, 0.34], [0.38, y + 0.063, 0.49], 0.032);
 
+                // Each hoist runs along its rail over the bed and back while the factory builds,
+                // the two passing each other.
                 let x = side * 0.13;
                 let tip = side * 0.225;
-                mesh.paint(Material::Hull);
-                mesh.bevel([x - 0.074, tip.min(y) - 0.035, 0.35], [x + 0.074, tip.max(y) + 0.035, 0.45], 0.024);
-                mesh.paint(Material::Metal);
-                mesh.block([x - 0.036, tip - 0.027, 0.15], [x + 0.036, tip + 0.027, 0.35]);
+                let run = [-side * FACTORY_T3_HOIST_RUN, 0.0, 0.0];
+                mesh.moving(motion::SLIDE, run, |mesh| {
+                    mesh.paint(Material::Hull);
+                    mesh.bevel([x - 0.074, tip.min(y) - 0.035, 0.35], [x + 0.074, tip.max(y) + 0.035, 0.45], 0.024);
+                    mesh.paint(Material::Metal);
+                    mesh.block([x - 0.036, tip - 0.027, 0.15], [x + 0.036, tip + 0.027, 0.35]);
+                });
                 mesh.paint(Material::Glow);
-                mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
+                mesh.moving(motion::PULSE | motion::SLIDE, run, |mesh| {
                     mesh.block([x - 0.036, tip - 0.027, 0.12], [x + 0.036, tip + 0.027, 0.15]);
                 });
             }
@@ -5201,7 +5265,7 @@ pub(super) mod tests {
             // Legs swing as a unit walks; anything else that moves, spinning or rocking, does so
             // at its spin rate, and nothing moves without one or the other to drive it.
             let swings = shape_vertices(&set, index).iter().any(|vertex| vertex.material & motion::SWING != 0);
-            let spins = shape_vertices(&set, index).iter().any(|vertex| vertex.material & motion::SPIN != 0);
+            let spins = shape_vertices(&set, index).iter().any(|vertex| vertex.material & (motion::SPIN | motion::SLIDE) != 0);
             if walking.contains(&shape) {
                 assert!(swings, "{shape:?} walks, so its legs swing");
             } else {
@@ -5234,6 +5298,7 @@ pub(super) mod tests {
         assert!(shader.contains(&format!("const TREAD_LINKS: f32 = {:.1};", crate::render::ride::LINKS)));
         assert!(shader.contains(&format!("const TREAD: u32 = {}u;", motion::TREAD)));
         assert!(shader.contains(&format!("const SWAY: u32 = {}u;", motion::SWAY)));
+        assert!(shader.contains(&format!("const SLIDE: u32 = {}u;", motion::SLIDE)));
         assert!(shader.contains(&format!("const WEAR_SHIFT: u32 = {}u;", motion::WEAR_SHIFT)));
         assert!(shader.contains(&format!("const MARKS_MOBILE: u32 = {}u;", super::super::instances::MARKS_MOBILE)));
         assert!(shader.contains(&format!("const MARKS_HEALTH_SHIFT: u32 = {}u;", super::super::instances::MARKS_HEALTH_SHIFT)));

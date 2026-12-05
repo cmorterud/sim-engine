@@ -234,6 +234,7 @@ const ARM: u32 = 16384u;
 const FOREARM: u32 = 32768u;
 const TREAD: u32 = 65536u;
 const SWAY: u32 = 131072u;
+const SLIDE: u32 = 1048576u;
 // How the shape weathers (meshes::Shape::wear), in two bits from WEAR_SHIFT.
 const WEAR_SHIFT: u32 = 18u;
 const WEAR_NONE: u32 = 0u;
@@ -377,6 +378,12 @@ fn animate(position: vec3<f32>, normal: vec3<f32>, flags: u32, pivot: vec3<f32>,
     if ((flags & FLASH) != 0u) {
         // Only in the first moments after a shot, and gone to nothing otherwise.
         point = pivot + (point - pivot) * smoothstep(0.55, 0.95, action);
+    }
+    if ((flags & SLIDE) != 0u) {
+        // A crane runs out along its rails, the pivot, and back again once a phase, only while
+        // the structure works (its working lights' pulse, the action, never drops to nothing).
+        let working = select(0.0, 1.0, action > 0.0);
+        point = point + pivot * (0.5 - 0.5 * cos(phase * TAU)) * working;
     }
     if ((flags & DOOR) != 0u) {
         // A door's pivot is the way it slides, and how far when fully open.
