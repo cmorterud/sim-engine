@@ -364,6 +364,9 @@ fn every_formation_field_changes_the_checksum() {
         edit(world.formations.get_mut(&route).unwrap(), -one_bit);
         assert_eq!(world.compute_checksum(), baseline, "undoing {name} did not restore the checksum");
     }
+    world.formations.get_mut(&route).unwrap().aloft ^= true;
+    assert_ne!(world.compute_checksum(), baseline, "aloft is not covered by the checksum");
+    world.formations.get_mut(&route).unwrap().aloft ^= true;
     let member = world.formations.get_mut(&route).unwrap().members.pop().unwrap();
     assert_ne!(world.compute_checksum(), baseline, "membership is not covered by the checksum");
     world.formations.get_mut(&route).unwrap().members.push(member);
@@ -437,7 +440,7 @@ fn every_hashed_field_changes_the_checksum() {
     assert_changes(
         "queued orders",
         &mut world,
-        &|w| w.ecs.insert_one(entity, OrderQueue(vec![Order { kind: OrderKind::Move, route: 1, slot: None, slot_ticks: 0, settles: false, direct: false }])).unwrap(),
+        &|w| w.ecs.insert_one(entity, OrderQueue(vec![Order { kind: OrderKind::Move, route: 1, slot: None, slot_ticks: 0, settles: false, direct: false, face: None }])).unwrap(),
         &|w| {
             w.ecs.remove_one::<OrderQueue>(entity).unwrap();
         },

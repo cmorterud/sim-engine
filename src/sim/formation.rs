@@ -3,8 +3,8 @@
 
 use std::hash::Hasher;
 
-use super::components::SimId;
-use crate::math::fp::{wide_mul, Fp, Vec2Fp, FP_FRAC_BITS};
+use super::components::{MoveClass, SimId};
+use crate::math::fp::{mul_toward_zero, wide_mul, Fp, Vec2Fp, FP_FRAC_BITS};
 
 /// The grid for a group order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,10 +30,20 @@ fn column_count(units: usize) -> usize {
 /// already stand, so that paths cross as little as possible. Ties go to the lowest id, and the
 /// result does not depend on the order the units were given in.
 pub fn plan_formation(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp) -> Formation {
+    plan_formation_facing(units, goal, spacing, None)
+}
+
+/// `plan_formation`, but with the grid facing `facing`, a unit vector, where the player chose
+/// one by dragging (`SimCommand::Faced`), rather than the way the group travels.
+pub fn plan_formation_facing(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp, facing: Option<Vec2Fp>) -> Formation {
     // Taken about the goal, so that mirror-image groups have mirror-image centers.
     let center = crate::math::fp::mean_about(units.iter().map(|&(_, position)| position), goal);
     let travel = (goal - center).normalized();
-    let forward = if travel == Vec2Fp::ZERO { Vec2Fp::new(Fp::ZERO, Fp::ONE) } else { travel };
+    let forward = match facing.filter(|facing| *facing != Vec2Fp::ZERO) {
+        Some(facing) => facing,
+        None if travel == Vec2Fp::ZERO => Vec2Fp::new(Fp::ZERO, Fp::ONE),
+        None => travel,
+    };
     let (fx, fy) = (i64::from(forward.x.to_bits()), i64::from(forward.y.to_bits()));
     // To the right of the direction of travel.
     let (rx, ry) = (fy, -fx);
@@ -70,6 +80,81 @@ pub fn plan_formation(units: &[(SimId, Vec2Fp)], goal: Vec2Fp, spacing: Fp) -> F
     }
     let reach = (columns as i64 + rows as i64) * spacing_raw / 2 + 4 * spacing_raw;
     Formation { slots, approach_radius: Fp::from_bits(reach as i32), center, forward }
+}
+
+/// The gap between formation spots, in halves of the largest unit's radius.
+pub const FORMATION_SPACING_RADII: i32 = 5;
+/// The gap between the spots aircraft land on together, in the largest one's radius: a radius
+/// clear between two of them, as models are about two radii long.
+pub const AIR_FORMATION_SPACING_RADII: i32 = 3;
+
+/// A unit given a move, as `arrival_spots` needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mover {
+    pub id: SimId,
+    pub position: Vec2Fp,
+    pub radius: Fp,
+    pub move_class: MoveClass,
+    pub is_structure: bool,
+}
+
+/// Where each unit of a group move or attack-move to `goal` will stand once there, worked out as
+/// the simulation's own group-move planning does (`SimWorld::plan_orders`), so that a preview of
+/// it shows where the units really end up: the group split by the way each kind goes and by
+/// width, each part in a grid of its own centered on the goal, ground units and aircraft apart.
+/// Facing the way each part travels, or `facing`, a unit vector, where the player chose one;
+/// then all the ground units stand in one grid, rather than a grid for each part.
+/// A unit with no spot of its own, alone or on an attack-move in the air, makes for the goal.
+/// `formation` is for a formation move. `has_water` is the map's. Before spots on ground a unit cannot stand on are moved to the
+/// nearest it can, which this leaves to the caller, as it knows nothing of the terrain.
+pub fn arrival_spots(movers: &[Mover], goal: Vec2Fp, attack: bool, formation: bool, facing: Option<Vec2Fp>, has_water: bool) -> Vec<(SimId, Vec2Fp)> {
+    let family = |mover: &Mover| match mover.move_class {
+        MoveClass::Naval | MoveClass::Submarine => MoveClass::Naval,
+        MoveClass::Hover | MoveClass::Seabed if has_water => MoveClass::Hover,
+        MoveClass::Hover | MoveClass::Seabed | MoveClass::Land | MoveClass::Air => MoveClass::Land,
+    };
+    let clearance = |mover: &Mover| if mover.move_class == MoveClass::Air || mover.is_structure { 0 } else { super::flowfield::clearance_for_radius(mover.radius) };
+    let mut spots = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let unique: Vec<Mover> = movers.iter().copied().filter(|mover| seen.insert(mover.id)).collect();
+    // Given a facing, all the ground units stand in one grid, whatever routes they take.
+    let walking = |mover: &&Mover| mover.move_class != MoveClass::Air && !mover.is_structure;
+    let shared: Option<Vec<(SimId, Vec2Fp)>> = facing.and_then(|facing| {
+        let walkers: Vec<(SimId, Vec2Fp)> = unique.iter().filter(walking).map(|mover| (mover.id, mover.position)).collect();
+        let largest = unique.iter().filter(walking).map(|mover| mover.radius.to_bits()).max()?;
+        (walkers.len() >= 2).then(|| {
+            let formation = plan_formation_facing(&walkers, goal, Fp::from_bits(largest * FORMATION_SPACING_RADII / 2), Some(facing));
+            walkers.iter().map(|walker| walker.0).zip(formation.slots).collect()
+        })
+    });
+    for wanted in [MoveClass::Land, MoveClass::Hover, MoveClass::Naval] {
+        let group: Vec<Mover> = unique.iter().copied().filter(|mover| family(mover) == wanted).collect();
+        let widths: std::collections::BTreeSet<u8> = group.iter().map(clearance).collect();
+        for width in widths {
+            let part: Vec<Mover> = group.iter().copied().filter(|mover| clearance(mover) == width).collect();
+            let largest = part.iter().map(|mover| mover.radius.to_bits()).max().unwrap_or(0);
+            let walkers: Vec<(SimId, Vec2Fp)> = part.iter().filter(|mover| mover.move_class != MoveClass::Air && !mover.is_structure).map(|mover| (mover.id, mover.position)).collect();
+            let fliers: Vec<&Mover> = part.iter().filter(|mover| mover.move_class == MoveClass::Air).collect();
+            if let Some(shared) = &shared {
+                spots.extend(walkers.iter().map(|walker| (walker.0, shared.iter().find(|spot| spot.0 == walker.0).map_or(goal, |spot| spot.1))));
+            } else if walkers.len() >= 2 {
+                let formation = plan_formation_facing(&walkers, goal, Fp::from_bits(largest * FORMATION_SPACING_RADII / 2), facing);
+                spots.extend(walkers.iter().map(|walker| walker.0).zip(formation.slots));
+            } else {
+                spots.extend(walkers.iter().map(|walker| (walker.0, goal)));
+            }
+            // On a formation move, aircraft on their own keep a grid, an attack-move's too.
+            if (!attack || (formation && walkers.is_empty())) && fliers.len() >= 2 {
+                let largest_flier = fliers.iter().map(|mover| mover.radius.to_bits()).max().unwrap_or(0);
+                let positions: Vec<(SimId, Vec2Fp)> = fliers.iter().map(|mover| (mover.id, mover.position)).collect();
+                let formation = plan_formation_facing(&positions, goal, Fp::from_bits(largest_flier.saturating_mul(AIR_FORMATION_SPACING_RADII)), facing);
+                spots.extend(positions.iter().map(|flier| flier.0).zip(formation.slots));
+            } else {
+                spots.extend(fliers.iter().map(|mover| (mover.id, goal)));
+            }
+        }
+    }
+    spots
 }
 
 /// A spread attack's plan (`plan_spread`): where each unit swings out to on the way in, and where
@@ -176,6 +261,10 @@ fn spread_hash(id: SimId) -> u64 {
 const LAG_SPACINGS: i64 = 4;
 /// Further than this from its spot, a member follows the route on its own to catch up.
 const CATCH_UP_SPACINGS: i64 = 12;
+/// A plane keeping formation aims this many ticks of the pace ahead of its spot.
+const AIM_AHEAD_TICKS: i32 = 8;
+/// And makes up the distance it is behind its spot, or ahead of it, over about this many ticks.
+const CATCH_UP_TICKS: i32 = 8;
 /// The most a formation turns in a tick, in radians: about 6 degrees.
 const MAX_TURN_RAW: i32 = 430;
 
@@ -196,6 +285,9 @@ pub struct Travel {
     pub held_ticks: u32,
     /// Each member's spot, ahead of the leader and to its right. Sorted by id.
     pub members: Vec<(SimId, Fp, Fp)>,
+    /// A flight of aircraft, whose leader flies straight to the goal rather than along the
+    /// ground's route, and whose members steer onto their spots as planes do (`step_aircraft`).
+    pub aloft: bool,
 }
 
 impl Travel {
@@ -226,7 +318,44 @@ impl Travel {
             catch_up_distance: spacings(CATCH_UP_SPACINGS),
             held_ticks: 0,
             members: spots,
+            aloft: false,
         }
+    }
+
+    /// The same for a flight of aircraft (see `aloft`). `members` are each plane's id, start, top
+    /// speed and slowest speed. The pace is the slowest's, with some to spare as on the ground,
+    /// but never below what any member can fly at: a plane cannot hang back as a tank can. One
+    /// that cannot fly as slowly as the slowest can fly fast (an attack bomber with a strategic
+    /// bomber) flies to its spot on its own, as aircraft did before they kept formation.
+    pub fn plan_aloft(members: &[(SimId, Vec2Fp, Fp, Fp)], formation: &Formation, goal: Vec2Fp, spacing: Fp) -> Self {
+        let slowest = members.iter().map(|member| member.2).min().unwrap_or(Fp::ONE);
+        let floor = members.iter().map(|member| member.3.min(member.2)).filter(|&floor| floor <= slowest).max().unwrap_or(Fp::ZERO);
+        let pace = (slowest * 9 / 10).max(floor).min(slowest);
+        let walkers: Vec<(SimId, Vec2Fp, Fp)> = members.iter().map(|&(id, start, top, _)| (id, start, top)).collect();
+        let mut travel = Self::plan(&walkers, formation, goal, spacing);
+        let keeps_up: Vec<SimId> = members.iter().filter(|member| member.3.min(member.2) <= pace).map(|member| member.0).collect();
+        travel.members.retain(|member| keeps_up.contains(&member.0));
+        travel.speed = pace;
+        travel.aloft = true;
+        // A plane far off its spot, such as one still lifting off, catches up from further out
+        // than a tank would: a few seconds' flight.
+        let seconds = |ticks: i32| pace * ticks;
+        travel.lag_distance = travel.lag_distance.max(seconds(10));
+        travel.catch_up_distance = travel.catch_up_distance.max(seconds(40));
+        travel
+    }
+
+    /// Where a member of a flight aims for, and how fast it flies, to keep its spot: a point a
+    /// little ahead of its spot along the way, so that it flies alongside the others rather than
+    /// chasing a point, and the pace, sped up while it is behind its spot and eased off while
+    /// it is ahead, within what it can fly.
+    pub fn aloft_steer(&self, id: SimId, here: Vec2Fp, floor: Fp, top: Fp) -> Option<(Vec2Fp, Fp)> {
+        let spot = self.spot(id)?;
+        let lead = self.speed * AIM_AHEAD_TICKS;
+        let offset = spot - here;
+        let behind = mul_toward_zero(offset.x, self.heading.x) + mul_toward_zero(offset.y, self.heading.y);
+        let speed = (self.speed + behind / CATCH_UP_TICKS).clamp(floor.min(top), top);
+        Some((spot + self.heading.scaled(lead), speed))
     }
 
     /// A member's spot right now, if it is a member.
@@ -242,6 +371,7 @@ impl Travel {
             hasher.write(&value.to_bits().to_le_bytes());
         }
         hasher.write(&self.held_ticks.to_le_bytes());
+        hasher.write(&[u8::from(self.aloft)]);
         hasher.write(&(self.members.len() as u64).to_le_bytes());
         for &(id, ahead, aside) in &self.members {
             hasher.write(&id.0.to_le_bytes());

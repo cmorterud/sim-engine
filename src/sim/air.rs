@@ -5,6 +5,7 @@
 
 use super::components::{rotate_toward, MOST_DEGREES_A_SECOND, Combat, Flight, MoveLanding, Order, OrderKind, Position, SimId, Turning, UnitStats, Velocity};
 use super::config::GRAVITY_RAW;
+use super::formation::within;
 use super::spatial::GridEntry;
 use super::terrain::Terrain;
 use super::world::SimWorld;
@@ -389,6 +390,7 @@ impl SimWorld {
         let grid = &self.spatial_grid;
         let terrain = &self.terrain;
         let flow = &mut self.flow_field;
+        let formations = &self.formations;
         let economies = &mut self.economies;
         let occupancy = &self.occupancy;
         let max = terrain.max_coordinate_raw();
@@ -499,6 +501,8 @@ impl SimWorld {
             };
             // Where a move it has just finished was to: its spot to land on.
             let mut arrived_at = None;
+            // In a flight keeping formation, the speed that keeps it on its spot.
+            let mut formation_pace = None;
             if let Some(index) = staging {
                 let spot = &mut stagings[index];
                 if here.distance_squared(&spot.center) > wide_mul(close, close) {
@@ -543,6 +547,22 @@ impl SimWorld {
                     }
                 } else {
                     heading_for = Some(spot);
+                    // On a formation move, it keeps its spot in the flight's moving grid, unless
+                    // it is too far off it, and then it flies for the goal to catch up.
+                    let floor = flight.min_speed.min(stats.max_speed);
+                    let keeping = formations.get(&order.route).filter(|travel| travel.aloft).and_then(|travel| {
+                        let spot = travel.spot(id).filter(|spot| within(here, *spot, travel.catch_up_distance))?;
+                        // Once the leader is at the goal, the grid is where they land.
+                        if travel.leader == goal {
+                            Some((spot, travel.speed.max(floor)))
+                        } else {
+                            travel.aloft_steer(id, here, floor, stats.max_speed)
+                        }
+                    });
+                    if let Some((aim, pace)) = keeping {
+                        heading_for = Some(aim);
+                        formation_pace = Some(pace);
+                    }
                 }
             }
 
@@ -657,7 +677,8 @@ impl SimWorld {
                 flight.altitude = up(flight.altitude, flight.elevation, height);
             } else {
                 let slowing = final_speed.map_or(top_speed, |(speed, _)| speed);
-                flight.speed = up(flight.speed, stats.max_speed, tailing.unwrap_or(top_speed).min(turning_in.unwrap_or(top_speed)).min(slowing));
+                let pace = formation_pace.unwrap_or(top_speed);
+                flight.speed = up(flight.speed, stats.max_speed, tailing.unwrap_or(top_speed).min(turning_in.unwrap_or(top_speed)).min(slowing).min(pace));
                 flight.altitude = if coming_down { down(flight.altitude, flight.elevation, Fp::ZERO) } else { up(flight.altitude, flight.elevation, height) };
             }
             // Flying burns fuel, and on the ground it slowly comes back.

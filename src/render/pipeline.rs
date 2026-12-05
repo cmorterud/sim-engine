@@ -29,6 +29,7 @@ use super::relief::relief_levels;
 use super::tiles::{block_indices, coast_levels, coast_reach, plan_blocks, strays, BlockLayout, BlockPlan, GridPlacement, HeightRanges, Lod, Strays, LOD_ERROR_PIXELS};
 use super::waves::wave_levels;
 use super::sight::{Presence, Sight};
+use super::sun;
 
 /// The most terrain samples a side the grid holds: enough for a 20 km map at full detail.
 const MAX_TERRAIN_GRID: u32 = 1025;
@@ -96,6 +97,11 @@ struct Globals {
     /// reach, then its color; as many as `post`'s third component says.
     lights: [[f32; 4]; MAX_LIGHTS],
     light_colors: [[f32; 4]; MAX_LIGHTS],
+    /// From camera-relative positions to the sun's shadow map (sun.rs).
+    sun_view_proj: [[f32; 4]; 4],
+    /// 1 while the sun's shadow map is drawn, then its texel's size in world units, and from
+    /// where its shadows fade out towards its edge.
+    sun_map: [f32; 4],
 }
 
 /// How many explosions light the ground and units around them at once: each costs every pixel
@@ -243,6 +249,10 @@ pub struct Renderer {
     bloom_supported: bool,
     /// What the scene's pipelines are made from, kept to make bloom's when it is turned on.
     scene_layout: wgpu::PipelineLayout,
+    /// The sun's shadow map (sun.rs), what draws units into it, and whether it is drawn this frame.
+    sun_map: sun::SunMap,
+    sun_pipeline: wgpu::RenderPipeline,
+    sun_drawn: bool,
     shader: wgpu::ShaderModule,
     bind_group: wgpu::BindGroup,
     globals_buffer: wgpu::Buffer,
@@ -795,12 +805,19 @@ impl Renderer {
                 noise: &noise_view,
             }),
         });
+        let sun_map = sun::SunMap::new(&device);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene"),
-            bind_group_layouts: &[&bind_group_layout],
+            bind_group_layouts: &[&bind_group_layout, &sun_map.layout],
             push_constant_ranges: &[],
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("shaders.wgsl"));
+        let sun_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun shadow map"),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+        let sun_pipeline = sun_depth_pipeline(&device, &sun_layout, &shader);
 
         let scene_pipelines = ScenePipelines::new(&device, &layout, &shader, format, depth_format, multisample);
 
@@ -839,6 +856,9 @@ impl Renderer {
             scene_layout: layout,
             shader,
             bind_group,
+            sun_map,
+            sun_pipeline,
+            sun_drawn: false,
             globals_buffer,
             climate_buffer,
             mesh_vertices,
@@ -992,6 +1012,11 @@ impl Renderer {
         self.draw_box = scene.selection_box.is_some();
 
         let (light_count, lights, light_colors) = blast_lights(scene.instances.shape(Shape::Flare));
+        let focus = camera.focus();
+        let focus_ground = self.ground.height_at(focus[0], focus[1]).max(f64::from(self.water_level));
+        let sun_placement = sun::place(eye, [focus[0], focus[1], focus_ground], camera.altitude()).filter(|_| !self.skip.has(Skip::SHADOWS));
+        self.sun_drawn = sun_placement.is_some();
+        let (sun_view_proj, sun_map) = sun_placement.map_or(([[0.0; 4]; 4], [0.0; 4]), |placement| (placement.view_proj.to_cols_array_2d(), [1.0, placement.texel, sun::EDGE_FADE, 0.0]));
         let globals = Globals {
             view_proj: camera.view_projection().to_cols_array_2d(),
             viewport_lod: [viewport[0] as f32, viewport[1] as f32, LOD_DOT_RATIO, LOD_CUBE_RATIO],
@@ -1010,6 +1035,8 @@ impl Renderer {
             inverse_view_proj: camera.view_projection().inverse().to_cols_array_2d(),
             lights,
             light_colors,
+            sun_view_proj,
+            sun_map,
         };
         self.queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
         let placement = GridPlacement { first, step, size: self.grid_size, cell_units: self.cell_units, height_scale: f64::from(self.height_scale) };
@@ -1069,6 +1096,7 @@ impl Renderer {
     /// Draws the scene into `target`: directly, or with bloom on, into bloom's bright target,
     /// and from there with its glow.
     fn encode(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+        self.encode_sun(encoder);
         match self.active_bloom() {
             Some((effect, pipelines)) => {
                 let (view, resolve_target) = effect.scene_attachment();
@@ -1079,6 +1107,42 @@ impl Renderer {
                 Some(color) => self.encode_scene(encoder, color, Some(target), &self.pipelines),
                 None => self.encode_scene(encoder, target, None, &self.pipelines),
             },
+        }
+    }
+
+    /// Draws what casts a shadow near enough the camera into the sun's shadow map (sun.rs), or
+    /// clears it while it is not drawn, so that it shadows nothing.
+    fn encode_sun(&self, encoder: &mut wgpu::CommandEncoder) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sun shadow map"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.sun_map.view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        if !self.sun_drawn {
+            return;
+        }
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_pipeline(&self.sun_pipeline);
+        pass.set_vertex_buffer(0, self.mesh_vertices.slice(..));
+        pass.set_vertex_buffer(1, self.instance_buffer.buffer.slice(..));
+        pass.set_index_buffer(self.mesh_indices.slice(..), wgpu::IndexFormat::Uint32);
+        // Only shapes near enough to be drawn whole or from their middle models: those drawn
+        // from their far models are too small for shadows on them to show.
+        for ((indices, instances), shape) in self.shape_indices.iter().zip(&self.shape_instances).zip(Shape::ALL) {
+            if !instances.is_empty() && shape.casts_shadow() && self.skip.draws(shape) {
+                pass.draw_indexed(indices.clone(), 0, instances.clone());
+            }
+        }
+        for ((indices, instances), shape) in self.mid_indices.iter().zip(&self.mid_instances).zip(Shape::ALL) {
+            if !instances.is_empty() && shape.casts_shadow() && self.skip.draws(shape) {
+                pass.draw_indexed(indices.clone(), 0, instances.clone());
+            }
         }
     }
 
@@ -1103,6 +1167,7 @@ impl Renderer {
             occlusion_query_set: None,
         });
         pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(1, &self.sun_map.bind_group, &[]);
         let timer = self.gpu_timer.as_ref();
         let stamp = |pass: &mut wgpu::RenderPass<'_>, index| {
             if let Some(timer) = timer {
@@ -1960,6 +2025,48 @@ fn encode_bmp(pixels: &[u8], width: u32, height: u32, stride: u32, rgba_input: b
         out.resize(out.len() + (row_size - width * 3) as usize, 0);
     }
     out
+}
+
+/// What draws units into the sun's shadow map: their depth only, seen from the sun, pushed a
+/// little further away by their slope so that faces do not shadow themselves.
+fn sun_depth_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader: &wgpu::ShaderModule) -> wgpu::RenderPipeline {
+    let mesh_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 9 => Uint32, 10 => Float32x3];
+    let instance_attributes = wgpu::vertex_attr_array![
+        2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4, 11 => Uint32
+    ];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sun shadow map"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: "vs_sun_depth",
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[
+                wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<MeshVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &mesh_attributes,
+                },
+                wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<UnitInstanceRaw>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &instance_attributes,
+                },
+            ],
+        },
+        fragment: None,
+        // Both faces: thin parts such as plates and wings have only one side towards the sun.
+        primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: sun::FORMAT,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::Less,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+    })
 }
 
 #[cfg(test)]

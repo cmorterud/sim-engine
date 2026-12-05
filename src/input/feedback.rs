@@ -68,6 +68,7 @@ fn unit_count(units: &[SimId]) -> String {
 /// What a command looks like to the player: its marker, its text, and any unit to follow.
 pub fn describe(command: &SimCommand, blueprints: &BlueprintDb) -> Option<(MarkerKind, String, Option<SimId>)> {
     Some(match command {
+        SimCommand::Faced { order, .. } => return describe(order, blueprints),
         SimCommand::Move { units, .. } => (MarkerKind::Move, format!("Move: {}", unit_count(units)), None),
         SimCommand::AttackMove { units, .. } => (MarkerKind::AttackMove, format!("Attack-move: {}", unit_count(units)), None),
         SimCommand::Discharge { target, .. } => (MarkerKind::Attack, "Discharge".to_string(), Some(*target)),

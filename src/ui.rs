@@ -126,7 +126,7 @@ impl ArmedOrder {
     const fn description(self) -> &'static str {
         match self {
             Self::Move => "Walk there, ignoring what is under the cursor. Units still fire at what comes into range.",
-            Self::AttackMove => "Walk there, stopping to fire when enemies are in range.",
+            Self::AttackMove => "Walk there, stopping to fire when enemies are in range. Aircraft fan out on the way in and strike across a front, as on a spread attack.",
             Self::Formation => "Travel together at the pace of the slowest unit, keeping the formation all the way. Hold Alt to attack-move, which stops the whole group to fight. Also Ctrl+right-click.",
             Self::AttackGround => "Keep firing at a spot, even out of sight, until given another order. Shells that land on debris destroy it, so the enemy cannot reclaim it.",
             Self::Patrol => "Repeat a route. Combat units fight along it, and engineers also reclaim and repair.",
@@ -3159,6 +3159,70 @@ pub fn order_feedback(ctx: &egui::Context, camera: &Camera, snapshot: &SimSnapsh
     }
 }
 
+/// A held move's preview: a lightly shaded outline of each unit on the spot it will end up on,
+/// with a point at its front for the way it will face there, and, once the pointer is dragged,
+/// an arrow from the goal the way the group will face.
+pub fn draw_move_preview(
+    ctx: &egui::Context,
+    camera: &Camera,
+    heights: &crate::render::camera::HeightField,
+    goal: [f64; 2],
+    facing: Option<[f64; 2]>,
+    spots: &[crate::input::orders::PreviewSpot],
+    pixels_per_point: f32,
+) {
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    let to_points = |point: [f64; 2]| {
+        let world = [point[0], point[1], heights.height_at(point[0], point[1]) + 1.5];
+        camera.world_to_screen(world).map(|pixels| Pos2::new(pixels[0] as f32 / pixels_per_point, pixels[1] as f32 / pixels_per_point))
+    };
+    let color = marker_color(MarkerKind::Move);
+    let fill = Color32::from_rgba_unmultiplied(225, 255, 230, 46);
+    let edge = Stroke::new(1.4_f32, color.gamma_multiply(0.75));
+    const SIDES: usize = 18;
+    for spot in spots {
+        let [fx, fy] = spot.facing;
+        let (rx, ry) = (fy, -fx);
+        // A rounded outline as long as the unit and a bit narrower, tapering to its front.
+        let radius = spot.radius.max(2.0);
+        let outline: Option<Vec<Pos2>> = (0..SIDES)
+            .map(|side| {
+                let angle = side as f64 / SIDES as f64 * std::f64::consts::TAU;
+                let (along, across) = (angle.cos(), angle.sin());
+                let taper = 1.0 - 0.45 * along.max(0.0);
+                let (ahead, aside) = (along * radius * if along > 0.0 { 1.15 } else { 0.9 }, across * radius * 0.85 * taper);
+                to_points([spot.point[0] + fx * ahead + rx * aside, spot.point[1] + fy * ahead + ry * aside])
+            })
+            .collect();
+        let Some(outline) = outline else { continue };
+        painter.add(egui::Shape::convex_polygon(outline, fill, edge));
+        // A small chevron inside its front, the way it will face.
+        let tip = [spot.point[0] + fx * radius * 1.1, spot.point[1] + fy * radius * 1.1];
+        let back = |side: f64| [spot.point[0] + fx * radius * 0.35 + rx * radius * 0.45 * side, spot.point[1] + fy * radius * 0.35 + ry * radius * 0.45 * side];
+        if let (Some(left), Some(tip), Some(right)) = (to_points(back(-1.0)), to_points(tip), to_points(back(1.0))) {
+            painter.line_segment([left, tip], Stroke::new(1.6_f32, color.gamma_multiply(0.9)));
+            painter.line_segment([tip, right], Stroke::new(1.6_f32, color.gamma_multiply(0.9)));
+        }
+    }
+    // The way dragged: an arrow out of the goal, as long as the group is wide, at least.
+    if let Some([fx, fy]) = facing {
+        let reach = spots.iter().map(|spot| (spot.point[0] - goal[0]).hypot(spot.point[1] - goal[1]) + spot.radius).fold(30.0_f64, f64::max);
+        let length = reach * 1.25;
+        let end = [goal[0] + fx * length, goal[1] + fy * length];
+        let head = |side: f64| [end[0] - fx * length * 0.12 + fy * length * 0.07 * side, end[1] - fy * length * 0.12 - fx * length * 0.07 * side];
+        if let (Some(from), Some(to), Some(left), Some(right)) = (to_points(goal), to_points(end), to_points(head(-1.0)), to_points(head(1.0))) {
+            let shadow = Stroke::new(4.0_f32, Color32::BLACK.gamma_multiply(0.3));
+            let stroke = Stroke::new(2.2_f32, color);
+            for stroke in [shadow, stroke] {
+                painter.line_segment([from, to], stroke);
+                painter.line_segment([left, to], stroke);
+                painter.line_segment([right, to], stroke);
+            }
+            painter.circle_filled(from, 3.0, color);
+        }
+    }
+}
+
 /// Cuts a screen-space line down to the part inside a rectangle (Liang-Barsky). A goal far
 /// off-screen can project very far away, and dashing all of that would be wasted work.
 pub fn clip_segment(from: Pos2, to: Pos2, bounds: Rect) -> Option<(Pos2, Pos2)> {
@@ -5690,7 +5754,7 @@ mod tests {
     }
 
     fn walk(route: u32) -> BuildTask {
-        let order = crate::sim::components::Order { kind: OrderKind::Move, route, slot: None, slot_ticks: 0, settles: false, direct: false };
+        let order = crate::sim::components::Order { kind: OrderKind::Move, route, slot: None, slot_ticks: 0, settles: false, direct: false, face: None };
         BuildTask::Walk { order, started: false }
     }
 

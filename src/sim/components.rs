@@ -214,10 +214,13 @@ pub struct Order {
     /// The way straight to its route's goal is clear, so it walks straight there rather than
     /// along the route's eight directions and through the middles of its sectors' edges.
     pub direct: bool,
+    /// The way the player dragged for it to face once there, a unit vector: it turns on the
+    /// spot to face it after arriving, and keeps it while idle and turned, until its next order.
+    pub face: Option<Vec2Fp>,
 }
 
 impl Order {
-    pub const IDLE: Self = Self { kind: OrderKind::Idle, route: 0, slot: None, slot_ticks: 0, settles: false, direct: false };
+    pub const IDLE: Self = Self { kind: OrderKind::Idle, route: 0, slot: None, slot_ticks: 0, settles: false, direct: false, face: None };
 }
 
 /// Marks a unit made from a blueprint. PoC stress-test units have none.
@@ -690,6 +693,8 @@ pub fn elevation_of(velocity: Vec3Fp) -> Option<Vec2Fp> {
 const TURNING_SPEED_SHARE: Fp = Fp::from_bits(2_048);
 /// A unit pivoting on the spot turns at this share of its turn rate.
 const PIVOT_SHARE: Fp = Fp::from_bits(2_048);
+/// About cos(2 degrees): turning on the spot to face a way, it is done this close to it.
+const FACED: Fp = Fp::from_bits(4_093);
 /// About cos(20 degrees): closer to its goal than this, a unit is already facing it.
 const ROUGHLY_FACING: Fp = Fp::from_bits(3_849);
 
@@ -733,6 +738,14 @@ impl Turning {
         self.facing = rotate_toward(facing, toward, turn);
         let ahead = if self.radius == Fp::ZERO { forward.min(speed * (self.facing.x * toward.x + self.facing.y * toward.y).max(Fp::ZERO)) } else { forward };
         self.facing.scaled(ahead)
+    }
+
+    /// Turns on the spot towards `toward`, a unit vector, as far as a tick allows, at the rate
+    /// it pivots, and returns whether it now faces it.
+    pub fn face_toward(&mut self, toward: Vec2Fp) -> bool {
+        let rate = if self.radius == Fp::ZERO { self.max_turn } else { self.max_turn * PIVOT_SHARE };
+        self.facing = rotate_toward(self.facing, toward, rate.max(Fp::from_bits(1)));
+        self.facing.x * toward.x + self.facing.y * toward.y >= FACED
     }
 
     /// The widest turning circle on that side that still reaches the goal, `goal_distance`

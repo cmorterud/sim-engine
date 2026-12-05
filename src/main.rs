@@ -14,7 +14,7 @@ use sim_engine::audio::{self, AttackAlarm, SoundEngine, SoundSettings};
 use sim_engine::input::feedback::{MarkerKind, OrderFeedback};
 use sim_engine::input::hotkeys;
 use sim_engine::input::orders::{
-    assist_orders, attack_ground_orders, capture_orders, launch_orders, deposit_position, formation_commands, free_deposits, site_position, line_cells, mobile_units, move_orders, discharge_orders, pending_builds, queued_commands, PendingBuild, placement_cell, placement_is_valid, placement_target, right_click_orders, PlacementMap, RightClick,
+    assist_orders, attack_ground_orders, capture_orders, launch_orders, deposit_position, formation_commands, free_deposits, site_position, line_cells, mobile_units, move_orders, discharge_orders, pending_builds, queued_commands, spread_aircraft, PendingBuild, placement_cell, placement_is_valid, placement_target, right_click_orders, PlacementMap, RightClick,
 };
 use sim_engine::input::selection::{group_center, ControlGroups, Selection};
 use sim_engine::math::fp::{Fp, Vec2Fp};
@@ -224,6 +224,10 @@ Controls:
   Shift + a factory unit  Queue 5 at a time, by button or key
   Shift + drag an icon Move an order or rally point somewhere else
   Shift + right-click  Queue the order after what the selection is already doing
+  Hold right-click     On a move, hold the button: after a moment each unit's end spot shows,
+                       lightly shaded. Drag the way the group should face there; it lines
+                       up across that way and turns to face it. Let go to give the move,
+                       or press Esc to drop it. Works for M, F and J clicks too
   Shift + left-click   Queue a structure, and keep placing
   Shift + left-drag    Queue a row of structures, and keep placing
   M, then left-click   Move there, whatever is under the cursor
@@ -877,6 +881,8 @@ struct MapInfo {
     fog_side: Option<usize>,
     /// Below this height, ground is drawn as water.
     water_level: f32,
+    /// Whether any of the map is under water, which changes how amphibians route (`formation::arrival_spots`).
+    has_water: bool,
 }
 
 /// The colors a map is drawn in (render/climate.rs), by its name.
@@ -935,6 +941,7 @@ fn read_map(scenario: &Scenario) -> MapInfo {
     let water_cells: Vec<(u32, u32)> = (0..cells).flat_map(|y| (0..cells).map(move |x| (y, x))).filter(|&(y, x)| world.terrain.cell_is_navigable(x, y)).collect();
     MapInfo {
         water_level: world.terrain.water_level().to_num::<f32>(),
+        has_water: world.terrain.has_water(),
         map_units: f64::from(world.terrain.map_units()),
         cells_per_side: world.terrain.cells_per_side() as u32,
         wall_cells,
@@ -1175,6 +1182,22 @@ fn issue_planned_orders(
     reason: &str,
     plan: fn(&RightClick<'_>) -> Vec<SimCommand>,
 ) -> bool {
+    let (orders, ground) = plan_click_orders(session, selection, camera, map, attack_move, queued, formation, plan);
+    send_orders(session, selection, map, feedback, orders, ground, reason)
+}
+
+/// The orders a click gives the selection using `plan`, and the ground under the cursor.
+#[allow(clippy::too_many_arguments)]
+fn plan_click_orders(
+    session: &Session,
+    selection: &Selection,
+    camera: &Camera,
+    map: &MapInfo,
+    attack_move: bool,
+    queued: bool,
+    formation: bool,
+    plan: fn(&RightClick<'_>) -> Vec<SimCommand>,
+) -> (Vec<SimCommand>, Option<[f64; 2]>) {
     let ground = camera.screen_to_ground(selection.cursor(), &map.heights);
     let orders = plan(&RightClick {
         selected: selection.selected(),
@@ -1192,6 +1215,12 @@ fn issue_planned_orders(
     });
     let orders = if queued { queued_commands(orders) } else { orders };
     let orders = if formation { formation_commands(orders) } else { orders };
+    let orders = if attack_move && !formation { spread_aircraft(orders, &session.current.units, &map.blueprints) } else { orders };
+    (orders, ground)
+}
+
+/// Sends orders planned from a click, and shows what happened. Returns whether anything was ordered.
+fn send_orders(session: &Session, selection: &Selection, map: &MapInfo, feedback: &mut OrderFeedback, orders: Vec<SimCommand>, ground: Option<[f64; 2]>, reason: &str) -> bool {
     let reason = if selection.selected().is_empty() { "No units selected" } else { reason };
     feedback.show_orders(&orders, ground_point(ground, &map.heights), &map.blueprints, reason);
     let ordered = !orders.is_empty();
@@ -1199,6 +1228,68 @@ fn issue_planned_orders(
         session.send(order);
     }
     ordered
+}
+
+/// A move whose button is still down: it goes when the button comes up. Held past
+/// `MOVE_PREVIEW_HOLD_SECONDS`, or dragged, it shows where each unit will end up, and the way
+/// the pointer is dragged from where it was pressed turns the group to face that way.
+struct HeldMove {
+    button: MouseButton,
+    orders: Vec<SimCommand>,
+    /// Where the move goes, on the ground.
+    ground: [f64; 2],
+    /// Where on the screen the button went down.
+    pressed_at: [f64; 2],
+    /// When the button went down, on the selection clock.
+    since: f64,
+    reason: &'static str,
+}
+
+impl HeldMove {
+    /// Plans a click's orders and, if they are moves to a place, holds them until the button
+    /// comes up. Anything else is sent at once, as before. Returns the held move, if any, and
+    /// whether anything was ordered.
+    #[allow(clippy::too_many_arguments)]
+    fn press(
+        session: &Session,
+        selection: &Selection,
+        camera: &Camera,
+        map: &MapInfo,
+        feedback: &mut OrderFeedback,
+        button: MouseButton,
+        now: f64,
+        (attack_move, queued, formation): (bool, bool, bool),
+        reason: &'static str,
+        plan: fn(&RightClick<'_>) -> Vec<SimCommand>,
+    ) -> (Option<Self>, bool) {
+        let (orders, ground) = plan_click_orders(session, selection, camera, map, attack_move, queued, formation, plan);
+        match ground {
+            Some(ground) if orders.iter().any(sim_engine::input::orders::takes_facing) => (Some(Self { button, orders, ground, pressed_at: selection.cursor(), since: now, reason }), true),
+            _ => (None, send_orders(session, selection, map, feedback, orders, ground, reason)),
+        }
+    }
+
+    /// The way dragged, if the pointer has moved far enough.
+    fn facing(&self, camera: &Camera, map: &MapInfo, cursor: [f64; 2]) -> Option<[f64; 2]> {
+        sim_engine::input::orders::drag_facing(self.ground, camera.screen_to_ground(cursor, &map.heights), self.pressed_at, cursor)
+    }
+
+    /// Whether to show where the units will end up: held long enough, or dragged.
+    fn previewing(&self, camera: &Camera, map: &MapInfo, cursor: [f64; 2], now: f64) -> bool {
+        now - self.since >= sim_engine::input::orders::MOVE_PREVIEW_HOLD_SECONDS || self.facing(camera, map, cursor).is_some()
+    }
+
+    /// The button came up: a quick click's move goes as it always has, and one held long
+    /// enough to show its preview, or dragged, goes just as the preview showed it.
+    fn release(self, session: &Session, selection: &Selection, camera: &Camera, map: &MapInfo, feedback: &mut OrderFeedback, now: f64) {
+        let orders = if self.previewing(camera, map, selection.cursor(), now) {
+            let facing = self.facing(camera, map, selection.cursor());
+            sim_engine::input::orders::held_commands(self.orders, facing, &session.current.units, &map.blueprints)
+        } else {
+            self.orders
+        };
+        send_orders(session, selection, map, feedback, orders, Some(self.ground), self.reason);
+    }
 }
 
 /// Orders the selection to a point picked on the minimap: a move, or with Alt an attack-move.
@@ -1223,26 +1314,12 @@ fn issue_minimap_order(session: &Session, selection: &Selection, camera: &Camera
     let orders = if attack_move { right_click_orders(&click) } else { move_orders(&click) };
     let orders = if queued { queued_commands(orders) } else { orders };
     let orders = if formation { formation_commands(orders) } else { orders };
+    let orders = if attack_move && !formation { spread_aircraft(orders, &session.current.units, &map.blueprints) } else { orders };
     let reason = if selection.selected().is_empty() { "No units selected" } else { "The selected units cannot move" };
     feedback.show_orders(&orders, ground_point(ground, &map.heights), &map.blueprints, reason);
     for order in orders {
         session.send(order);
     }
-}
-
-/// Orders the selection from a click, and shows what happened.
-#[allow(clippy::too_many_arguments)]
-fn issue_click_orders(
-    session: &Session,
-    selection: &Selection,
-    camera: &Camera,
-    map: &MapInfo,
-    feedback: &mut OrderFeedback,
-    attack_move: bool,
-    queued: bool,
-    formation: bool,
-) {
-    issue_planned_orders(session, selection, camera, map, feedback, attack_move, queued, formation, "The selected units cannot do that", right_click_orders);
 }
 
 /// Adds a patrol point under the cursor, and shows what to do next.
@@ -1964,6 +2041,8 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
     let mut control_groups = ControlGroups::default();
     // An order being dragged, and where the drag started.
     let mut order_drag: Option<(OrderHandle, [f64; 2])> = None;
+    // A move whose button is still down, previewed and turned by dragging (`HeldMove`).
+    let mut held_move: Option<HeldMove> = None;
     // How many cancelled orders the player has been told about.
     let mut cancelled_seen = 0;
     // The selection last frame, so that a new one opens the build bars at its highest level.
@@ -2045,6 +2124,7 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                     }
                     // Space let go while the window was elsewhere: back to the usual view.
                     WindowEvent::Focused(false) => {
+                        held_move = None;
                         orbit_key = None;
                         camera.end_orbit();
                     }
@@ -2058,6 +2138,15 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                     }
                     // A watcher selects nothing and gives no orders.
                     WindowEvent::MouseInput { .. } if watching => {}
+                    // A held move goes when its button comes up, facing the way it was dragged.
+                    WindowEvent::MouseInput { state: ElementState::Released, button, .. } if held_move.as_ref().is_some_and(|held| held.button == button) => {
+                        let held = held_move.take().expect("just checked");
+                        held.release(&session, &selection, &camera, &map, &mut feedback, clock.elapsed().as_secs_f64());
+                        if button == MouseButton::Left {
+                            selection.set_clock(clock.elapsed().as_secs_f64());
+                            selection.finish_drag(&session.current.units, &camera, PLAYER_TEAM, shift_held);
+                        }
+                    }
                     WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } if order_drag.is_some() => {
                         let (handle, start) = order_drag.take().expect("just checked");
                         placing = None;
@@ -2091,24 +2180,29 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                             if let Some(order) = armed {
                                 match order {
                                     // With Shift, each click queues another, and the order stays armed.
+                                    // Each goes when the button comes up, so that holding it
+                                    // shows where the units end up and a drag turns them.
                                     ArmedOrder::Move => {
                                         if !shift_held {
                                             armed = None;
                                         }
-                                        issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, false, shift_held, false, "The selected units cannot move", move_orders);
+                                        let now = clock.elapsed().as_secs_f64();
+                                        held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Left, now, (false, shift_held, false), "The selected units cannot move", move_orders).0;
                                     }
                                     ArmedOrder::AttackMove => {
                                         if !shift_held {
                                             armed = None;
                                         }
-                                        issue_click_orders(&session, &selection, &camera, &map, &mut feedback, true, shift_held, false);
+                                        let now = clock.elapsed().as_secs_f64();
+                                        held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Left, now, (true, shift_held, false), "The selected units cannot do that", right_click_orders).0;
                                     }
                                     ArmedOrder::Formation => {
                                         if !shift_held {
                                             armed = None;
                                         }
                                         let plan = if alt_held { right_click_orders } else { move_orders };
-                                        issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, alt_held, shift_held, true, "The selected units cannot move", plan);
+                                        let now = clock.elapsed().as_secs_f64();
+                                        held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Left, now, (alt_held, shift_held, true), "The selected units cannot move", plan).0;
                                     }
                                     ArmedOrder::AttackGround => {
                                         if issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, false, false, false, "The selected units have no guns", attack_ground_orders) && !shift_held {
@@ -2238,7 +2332,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                         }
                         MouseButton::Right => {
                             line_start = None;
-                            if order_drag.take().is_some() {
+                            if held_move.as_ref().is_some_and(|held| held.button == MouseButton::Left) {
+                                // Right-click lets a held move go without giving it.
+                                held_move = None;
+                            } else if order_drag.take().is_some() {
                                 // Right-click cancels the drag, and the order stays where it was.
                                 placing = None;
                             } else if armed.take().is_some() || placing.take().is_some() {
@@ -2252,8 +2349,11 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                     patrol_points.push(Vec2Fp::ZERO);
                                 }
                             } else {
-                                // Ctrl (or Cmd) makes a move a formation move.
-                                issue_click_orders(&session, &selection, &camera, &map, &mut feedback, alt_held, shift_held, command_held);
+                                // Ctrl (or Cmd) makes a move a formation move. A move goes when
+                                // the button comes up, so that holding it shows where the units
+                                // end up and a drag turns them; anything else goes now.
+                                let now = clock.elapsed().as_secs_f64();
+                                held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Right, now, (alt_held, shift_held, command_held), "The selected units cannot do that", right_click_orders).0;
                             }
                         }
                         _ => {}
@@ -2302,6 +2402,10 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                         _ => {}
                                     }
                                 }
+                            }
+                            // Esc lets a held move go without giving it.
+                            PhysicalKey::Code(KeyCode::Escape) if pressed && held_move.is_some() => {
+                                held_move = None;
                             }
                             PhysicalKey::Code(KeyCode::Escape) if pressed && order_drag.is_some() => {
                                 order_drag = None;
@@ -2806,6 +2910,11 @@ async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
                                 ctx.set_cursor_icon(egui::CursorIcon::Grab);
                             }
                             ui::order_feedback(ctx, &camera, &snapshot, &feedback, pixels_per_point);
+                            if let Some(held) = held_move.as_ref().filter(|held| held.previewing(&camera, &map, selection.cursor(), clock.elapsed().as_secs_f64())) {
+                                let facing = held.facing(&camera, &map, selection.cursor());
+                                let spots = sim_engine::input::orders::move_preview(&held.orders, facing, &snapshot.units, &map.blueprints, map.has_water);
+                                ui::draw_move_preview(ctx, &camera, &map.heights, held.ground, facing, &spots, pixels_per_point);
+                            }
                             if let Some(order) = armed {
                                 ui::armed_order_hint(ctx, order);
                             }

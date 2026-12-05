@@ -17,7 +17,7 @@ use super::config::{
     WRECK_SUNK_PERMILLE, WRECK_TECH_PERMILLE, WRECK_WATER_KEEP_SIXTEENTHS,
 };
 use super::flowfield::{nearest_passable_cell_for, FlowField, FlowSample};
-use super::formation::{plan_formation, within, Travel};
+use super::formation::{plan_formation_facing, within, Travel, AIR_FORMATION_SPACING_RADII, FORMATION_SPACING_RADII};
 use super::production::{Economy, WorkKind, WorkLink};
 use super::spatial::{GridUnit, Layer, SpatialGrid};
 use super::terrain::Terrain;
@@ -42,11 +42,6 @@ const TORPEDO_LAUNCH_SHARE: i32 = 3;
 const TORPEDO_SPEED_UP_TICKS: i32 = 20;
 
 const CROWD_SETTLE_RADII: i32 = 30;
-/// The gap between formation spots, in halves of the largest unit's radius.
-const FORMATION_SPACING_RADII: i32 = 5;
-/// The gap between the spots aircraft land on together, in the largest one's radius: a radius
-/// clear between two of them, as models are about two radii long.
-const AIR_FORMATION_SPACING_RADII: i32 = 3;
 /// A spread attack gives each unit this many of the largest member's radii across its fan.
 const SPREAD_SPACING_RADII: i32 = 4;
 const SLOT_EXTRA_TICKS: i64 = 40;
@@ -1056,6 +1051,12 @@ pub struct SimWorld {
     decoys: Vec<([i32; 3], u32)>,
     /// Groups on a formation move, by the route they share.
     pub formations: BTreeMap<u32, Travel>,
+    /// While a `SimCommand::Faced` is applied, the way it has its units face where they arrive.
+    order_facing: Option<Vec2Fp>,
+    /// While a `SimCommand::Faced` is applied, the one grid all its ground units stand in at the
+    /// goal, its spacing, and whose each spot is, by id, however many routes their kinds and
+    /// widths split them into.
+    order_grid: Option<(super::formation::Formation, Fp, Vec<SimId>)>,
     /// By player.
     pub commanders: Vec<Option<SimId>>,
     /// By player: whose commander has died, which puts them out of the match.
@@ -1216,6 +1217,8 @@ impl SimWorld {
             silo_launches: Vec::new(),
             decoys: Vec::new(),
             formations: BTreeMap::new(),
+            order_facing: None,
+            order_grid: None,
             commanders: vec![None, None],
             eliminated: vec![false, false],
             starts: [Vec2Fp::ZERO; 2],
@@ -1425,8 +1428,25 @@ impl SimWorld {
         for command in commands {
             // No order sends a unit off the map: a place past its edge is taken as the nearest
             // point on it. Units can still be out there, aircraft after a pass, and come back.
-            let command = &self.onto_map(command);
+            let command = self.onto_map(command);
+            self.apply_command(&command);
+        }
+        self.step_order_queues();
+    }
+
+    fn apply_command(&mut self, command: &SimCommand) {
+        {
             match command {
+                // A move whose formation faces the way the player dragged, and whose units turn
+                // to face it once there. Only moves take a facing; anything else is given as is.
+                SimCommand::Faced { facing, order } => {
+                    let facing = facing.normalized();
+                    let moves = matches!(**order, SimCommand::Move { .. } | SimCommand::AttackMove { .. } | SimCommand::QueueMove { .. } | SimCommand::FormationMove { .. });
+                    self.order_facing = (moves && facing != Vec2Fp::ZERO).then_some(facing);
+                    self.apply_command(order);
+                    self.order_facing = None;
+                    self.order_grid = None;
+                }
                 SimCommand::Move { units, goal } => {
                     self.clear_unit_plans(units);
                     self.assign_route(units, OrderKind::Move, *goal, None);
@@ -1476,7 +1496,6 @@ impl SimWorld {
                 other => self.apply_production_command(other),
             }
         }
-        self.step_order_queues();
     }
 
     /// The command with every place it names moved onto the map.
@@ -1492,6 +1511,7 @@ impl SimWorld {
             | SimCommand::MoveOrder { goal, .. } => *goal = on(goal),
             SimCommand::AttackGround { point, .. } | SimCommand::Unload { point, .. } | SimCommand::Teleport { point, .. } | SimCommand::SetRally { point, .. } => *point = on(point),
             SimCommand::Patrol { points, .. } => points.iter_mut().for_each(|point| *point = on(point)),
+            SimCommand::Faced { order, .. } => **order = self.onto_map(order),
             _ => {}
         }
         command
@@ -1924,6 +1944,35 @@ impl SimWorld {
         from_planned_end: bool,
         travel: bool,
     ) -> Vec<(SimId, Order)> {
+        // A group the player gave a facing to stands in one grid at the goal, however its kinds
+        // and widths split it below into routes of their own, rather than in a grid for each
+        // part, all centered on the goal and over each other.
+        if self.order_grid.is_none() && follow.is_none() && matches!(kind, OrderKind::Move | OrderKind::AttackMove) {
+            if let Some(facing) = self.order_facing {
+                let mut seen = BTreeSet::new();
+                let mut largest = 0;
+                let mut walkers = Vec::new();
+                for &id in units {
+                    let Some((_, entity)) = self.find_unit(id) else { continue };
+                    let stats = self.ecs.get::<&UnitStats>(entity).expect("units have stats");
+                    if stats.move_class == MoveClass::Air || stats.is_structure || !seen.insert(id) {
+                        continue;
+                    }
+                    largest = largest.max(stats.radius.to_bits());
+                    let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
+                    walkers.push((id, if from_planned_end { self.planned_end(entity, here) } else { here }));
+                }
+                if walkers.len() >= 2 {
+                    let spacing = Fp::from_bits(largest * FORMATION_SPACING_RADII / 2);
+                    let mut formation = plan_formation_facing(&walkers, goal, spacing, Some(facing));
+                    // Sorted by id, for looking each unit up.
+                    let mut slots: Vec<(SimId, Vec2Fp)> = walkers.iter().map(|walker| walker.0).zip(formation.slots.iter().copied()).collect();
+                    slots.sort_unstable_by_key(|slot| slot.0);
+                    formation.slots = slots.iter().map(|slot| slot.1).collect();
+                    self.order_grid = Some((formation, spacing, slots.into_iter().map(|slot| slot.0).collect()));
+                }
+            }
+        }
         // Ships path over the water, hovercraft and seabed walkers over land and water, and
         // everything else over the land, so a group of several kinds gets a route for each.
         let family = |world: &Self, id: SimId| {
@@ -1971,12 +2020,27 @@ impl SimWorld {
             }
             return orders;
         }
+        // On a formation move, aircraft keep a formation of their own in the air, on a route of
+        // their own, and the units on the ground keep theirs: they could not keep one grid, as
+        // aircraft fly straight to the goal and over whatever is in the way.
+        if travel && follow.is_none() && matches!(kind, OrderKind::Move | OrderKind::AttackMove) {
+            let flies = |world: &Self, id: SimId| world.find_unit(id).is_some_and(|(_, entity)| world.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.move_class == MoveClass::Air));
+            let aloft: Vec<SimId> = units.iter().copied().filter(|&id| flies(self, id)).collect();
+            if !aloft.is_empty() && aloft.len() < units.len() {
+                let grounded: Vec<SimId> = units.iter().copied().filter(|&id| !flies(self, id)).collect();
+                let mut orders = self.plan_orders(&grounded, kind, goal, follow, from_planned_end, travel);
+                orders.extend(self.plan_orders(&aloft, kind, goal, follow, from_planned_end, travel));
+                return orders;
+            }
+        }
         // Keeps the order given, because units take their orders in that order.
         let mut seen = BTreeSet::new();
         let mut members = Vec::with_capacity(units.len());
         let mut walkers = Vec::with_capacity(units.len());
         let mut largest_radius = 0;
         let mut fliers = Vec::new();
+        // Each one's top and slowest speeds, for a flight that keeps formation.
+        let mut flier_speeds = Vec::new();
         let mut largest_flier = 0;
         // Whose units they are, whose share of the field builds their route draws on.
         let mut owner = 0;
@@ -1991,10 +2055,13 @@ impl SimWorld {
                     owner = stats.owner.index();
                 }
                 largest_radius = largest_radius.max(stats.radius.to_bits());
-                // Aircraft fly straight to their own spots, and keep no formation on the way.
+                // Aircraft fly straight to their own spots, and keep no formation on the way,
+                // except on a formation move.
                 if stats.move_class == MoveClass::Air {
                     largest_flier = largest_flier.max(stats.radius.to_bits());
                     fliers.push((id, self.ecs.get::<&Position>(entity).expect("units have positions").0.xy()));
+                    let floor = self.ecs.get::<&Flight>(entity).map_or(stats.max_speed, |flight| flight.min_speed);
+                    flier_speeds.push((stats.max_speed, floor));
                 } else if !stats.is_structure {
                     let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
                     let start = if from_planned_end { self.planned_end(entity, here) } else { here };
@@ -2015,15 +2082,25 @@ impl SimWorld {
             arrive_radius += target_radius + Fp::from_bits(largest_radius.saturating_mul(2));
         }
 
+        // The way the player dragged for the group to face there (`SimCommand::Faced`).
+        let facing = self.order_facing.filter(|_| follow.is_none() && matches!(kind, OrderKind::Move | OrderKind::AttackMove));
         // A group ordered to a place ends up in a formation there.
         let mut slots: Vec<(SimId, Vec2Fp, u32)> = Vec::new();
         let mut keep_formation = None;
-        if follow.is_none() && matches!(kind, OrderKind::Move | OrderKind::AttackMove) && walkers.len() >= 2 {
-            let positions: Vec<(SimId, Vec2Fp)> = walkers.iter().map(|&(id, position, _)| (id, position)).collect();
-            let spacing = Fp::from_bits(largest_radius * FORMATION_SPACING_RADII / 2);
-            let formation = plan_formation(&positions, goal, spacing);
+        // Given a facing, the part of the group's one grid that this part stands in.
+        let shared = self.order_grid.as_ref().filter(|_| facing.is_some() && !walkers.is_empty()).map(|(grid, spacing, ids)| {
+            let slots = walkers.iter().map(|walker| ids.binary_search(&walker.0).map_or(goal, |index| grid.slots[index])).collect();
+            (super::formation::Formation { slots, ..grid.clone() }, *spacing)
+        });
+        if let Some((formation, spacing)) = shared.or_else(|| {
+            (follow.is_none() && matches!(kind, OrderKind::Move | OrderKind::AttackMove) && walkers.len() >= 2).then(|| {
+                let positions: Vec<(SimId, Vec2Fp)> = walkers.iter().map(|&(id, position, _)| (id, position)).collect();
+                let spacing = Fp::from_bits(largest_radius * FORMATION_SPACING_RADII / 2);
+                (plan_formation_facing(&positions, goal, spacing, facing), spacing)
+            })
+        }) {
             arrive_radius = formation.approach_radius;
-            if travel {
+            if travel && walkers.len() >= 2 {
                 keep_formation = Some(Travel::plan(&walkers, &formation, goal, spacing));
             }
             for (&(id, _, speed), &slot) in walkers.iter().zip(&formation.slots) {
@@ -2037,10 +2114,24 @@ impl SimWorld {
         // spot (the design owner, 2026-11-27). They fly to it straight from wherever they are,
         // so that they cross paths only as their ways there happen to. An attack-move sweeps to
         // its goal, and each lands on the nearest free spot after.
-        if follow.is_none() && kind == OrderKind::Move && fliers.len() >= 2 {
-            let formation = plan_formation(&fliers, goal, Fp::from_bits(largest_flier.saturating_mul(AIR_FORMATION_SPACING_RADII)));
+        //
+        // On a formation move they keep that grid on the way there too, as a group on the ground
+        // does (the design owner, 2026-12-05): it moves with them at the pace of the slowest, and
+        // they land on it, an attack-move's too, where it stands at the goal.
+        let flight_formation = travel && walkers.is_empty() && matches!(kind, OrderKind::Move | OrderKind::AttackMove);
+        if follow.is_none() && (kind == OrderKind::Move || flight_formation) && fliers.len() >= 2 {
+            let spacing = Fp::from_bits(largest_flier.saturating_mul(AIR_FORMATION_SPACING_RADII));
+            let formation = plan_formation_facing(&fliers, goal, spacing, facing);
             for (&(id, _), &slot) in fliers.iter().zip(&formation.slots) {
                 slots.push((id, slot, 0));
+            }
+            if flight_formation {
+                let members: Vec<(SimId, Vec2Fp, Fp, Fp)> = fliers.iter().zip(&flier_speeds).map(|(&(id, at), &(top, floor))| (id, at, top, floor)).collect();
+                let flight = Travel::plan_aloft(&members, &formation, goal, spacing);
+                if flight.members.len() >= 2 {
+                    arrive_radius = arrive_radius.max(formation.approach_radius);
+                    keep_formation = Some(flight);
+                }
             }
         }
         let route = self.flow_field.create_route_for(class, clearance, &self.terrain, self.current_tick, goal, members.len() as u32, arrive_radius, follow, owner).or_else(|| {
@@ -2073,7 +2164,7 @@ impl SimWorld {
                         let passable = |point: Vec2Fp| self.terrain.passable_for(stats.move_class, point);
                         straight_way_is_clear(&passable, position.0.xy(), route_goal, stats.radius)
                     });
-                (id, Order { kind, route, slot, slot_ticks, settles: false, direct })
+                (id, Order { kind, route, slot, slot_ticks, settles: false, direct, face: facing })
             })
             .collect()
     }
@@ -2112,7 +2203,7 @@ impl SimWorld {
         let slot_ticks = (crossing + SLOT_EXTRA_TICKS).min(i64::from(u32::MAX)) as u32;
         let passable = |point: Vec2Fp| self.terrain.passable_for(class, point);
         let direct = straight_way_is_clear(&passable, here, self.flow_field.goal(route).unwrap_or(rally), radius);
-        self.set_order(id, Order { kind: OrderKind::Move, route, slot: Some(slot), slot_ticks, settles: true, direct });
+        self.set_order(id, Order { kind: OrderKind::Move, route, slot: Some(slot), slot_ticks, settles: true, direct, face: None });
     }
 
     /// The first spot of a rally grid (see `send_to_rally`) that is open ground, with no unit
@@ -2226,7 +2317,7 @@ impl SimWorld {
                 travel.leader = goal;
                 return true;
             }
-            let direction = if self.flow_field.goal_cell(route) == Some(self.terrain.unit_cell_of(leader)) {
+            let direction = if travel.aloft || self.flow_field.goal_cell(route) == Some(self.terrain.unit_cell_of(leader)) {
                 (goal - leader).normalized()
             } else {
                 match self.flow_field.sample(route, tick, leader, &self.terrain) {
@@ -2303,7 +2394,7 @@ impl SimWorld {
         let mut query = self.ecs.query_mut::<(&mut Position, &mut Velocity, &UnitStats, &mut Order, &Combat, Option<&mut Turning>, Option<&Builder>, Option<&LeavingFactory>, Option<&super::components::ExtraWeapons>)>();
         let mut view = query.view();
         for (index, &(id, entity)) in units.iter().enumerate() {
-            let (position, velocity, stats, order, combat, turning, builder, leaving, extras) = view.get_mut(entity).expect("unit list only holds live units");
+            let (position, velocity, stats, order, combat, mut turning, builder, leaving, extras) = view.get_mut(entity).expect("unit list only holds live units");
             if stats.is_structure || stats.move_class == MoveClass::Air {
                 continue;
             }
@@ -2473,7 +2564,8 @@ impl SimWorld {
                                 velocity.0 = Vec3Fp::ZERO;
                             }
                             flow.release(order.route);
-                            *order = Order::IDLE;
+                            // It keeps the way it was told to face, to turn to once there.
+                            *order = Order { face: order.face, ..Order::IDLE };
                         } else if may_walk {
                             order.slot_ticks -= 1;
                             let direction = (slot - here).normalized();
@@ -2517,7 +2609,7 @@ impl SimWorld {
                 } else if arrived {
                     if !flow.is_following(order.route) {
                         flow.release(order.route);
-                        *order = Order::IDLE;
+                        *order = Order { face: order.face, ..Order::IDLE };
                     }
                 } else if may_walk {
                     if goal_is_here || straight {
@@ -2554,6 +2646,13 @@ impl SimWorld {
                 }
             }
 
+            // Arrived where the player dragged it to face a way, it turns on the spot to face
+            // it, once nothing moves it and it has nothing to fire at.
+            if let (Some(face), Some(turning)) = (order.face, turning.as_deref_mut()) {
+                if order.kind == OrderKind::Idle && chasing_toward.is_none() && desired == Vec2Fp::ZERO && combat.target.is_none() && turning.face_toward(face) {
+                    order.face = None;
+                }
+            }
             // A unit with a turn rate can only go the way it faces.
             if let Some(turning) = turning {
                 let heading_for = if let Some(point) = chasing_toward {
@@ -5419,6 +5518,12 @@ impl SimWorld {
         }
         hasher.write(&order.slot_ticks.to_le_bytes());
         hasher.write(&[u8::from(order.direct), u8::from(order.settles)]);
+        // Nothing without a facing, so that checksums from before it still hold.
+        if let Some(face) = order.face {
+            hasher.write(&[4]);
+            write_fp(hasher, face.x);
+            write_fp(hasher, face.y);
+        }
         drop(query);
         self.hash_unit_extras(entity, hasher);
     }
