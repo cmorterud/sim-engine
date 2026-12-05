@@ -270,8 +270,10 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    /// The format everything draws in: the surface's, or an sRGB view of it (`new_async`).
+    /// The format everything draws in: the surface's, or its sRGB twin (`new_async`).
     draw_format: wgpu::TextureFormat,
+    /// Where a frame is drawn before it is copied onto a surface of another format.
+    staging: Option<FrameStaging>,
     /// Depth, with a stencil that lets each pixel be shadowed only once.
     depth_format: wgpu::TextureFormat,
     samples: u32,
@@ -369,6 +371,30 @@ pub struct Renderer {
 
 /// What the scene draws into before it lands in the window: depth, and with more than one
 /// sample per pixel, the color that is then averaged down into the window.
+/// A frame's own sRGB picture, for a surface that has no sRGB format (a WebGPU canvas): the
+/// frame is drawn here as it would be on the desktop, then copied onto the surface byte for byte.
+struct FrameStaging {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl FrameStaging {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("frame staging"),
+            size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Self { texture, view }
+    }
+}
+
 struct SceneTargets {
     depth: wgpu::TextureView,
     color: Option<wgpu::TextureView>,
@@ -543,18 +569,19 @@ impl Renderer {
             .find(wgpu::TextureFormat::is_srgb)
             .unwrap_or(capabilities.formats[0]);
         // Everything draws into an sRGB target, as on the desktop. A WebGPU canvas offers only
-        // plain formats, so it is drawn through an sRGB view of one; drawn into the plain format
-        // itself, the interface's pictures, such as the minimap, came out darker than elsewhere.
+        // plain formats, so a frame is drawn into an sRGB texture of its own and copied onto the
+        // canvas (`FrameStaging`): drawn into the plain format, every color came out too dark,
+        // and even into an sRGB view of the canvas, multisampled drawing resolved too dark.
         let format = surface_format.add_srgb_suffix();
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: if format == surface_format { wgpu::TextureUsages::RENDER_ATTACHMENT } else { wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST },
             format: surface_format,
             width: size.width.max(1),
             height: size.height.max(1),
             present_mode: wgpu::PresentMode::AutoVsync,
             desired_maximum_frame_latency: 2,
             alpha_mode: capabilities.alpha_modes[0],
-            view_formats: if format == surface_format { vec![] } else { vec![format] },
+            view_formats: vec![],
         };
         surface.configure(&device, &config);
         let depth_format = if device.features().contains(wgpu::Features::DEPTH32FLOAT_STENCIL8) {
@@ -891,12 +918,14 @@ impl Renderer {
         let height_ranges = HeightRanges::new(heights.samples(), heights.heights());
 
         let targets = SceneTargets::new(&device, config.width, config.height, format, depth_format, msaa_samples);
+        let staging = (format != surface_format).then(|| FrameStaging::new(&device, format, config.width, config.height));
         let instance_buffer = InstanceBuffer::new(&device, 16_384);
         Self {
             backend,
             surface,
             device,
             queue,
+            staging,
             config,
             draw_format: format,
             depth_format,
@@ -1024,6 +1053,9 @@ impl Renderer {
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
         self.targets = SceneTargets::new(&self.device, width, height, self.draw_format, self.depth_format, self.samples);
+        if self.staging.is_some() {
+            self.staging = Some(FrameStaging::new(&self.device, self.draw_format, width, height));
+        }
         if let Some((effect, _)) = &mut self.bloom {
             effect.resize(&self.device, width, height);
         }
@@ -1339,13 +1371,20 @@ impl Renderer {
                 return;
             }
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.draw_format), ..Default::default() });
+        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let staging = self.staging.take();
+        let view = staging.as_ref().map_or(&surface_view, |staging| &staging.view);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
-        self.encode(&mut encoder, &view);
+        self.encode(&mut encoder, view);
         if let Some(timer) = &mut self.gpu_timer {
             timer.resolve(&mut encoder);
         }
-        let extra = ui.map_or_else(Vec::new, |ui| self.encode_ui(&mut encoder, &view, ui));
+        let extra = ui.map_or_else(Vec::new, |ui| self.encode_ui(&mut encoder, view, ui));
+        if let Some(staging) = &staging {
+            // The same bytes: formats that differ only in being sRGB copy one to the other.
+            encoder.copy_texture_to_texture(staging.texture.as_image_copy(), frame.texture.as_image_copy(), wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 });
+        }
+        self.staging = staging;
         self.queue.submit(extra.into_iter().chain([encoder.finish()]));
         if let Some(timer) = &mut self.gpu_timer {
             timer.after_submit(&self.device);
