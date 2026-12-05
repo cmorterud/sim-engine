@@ -1152,9 +1152,10 @@ impl BlueprintDb {
             let weapon = unit.weapon.as_ref().map(parse_weapon).transpose()?;
             // Extra weapons fire shells, or steering shots at aircraft, on their own targets.
             let extra_weapons = unit.extra_weapons.iter().map(parse_weapon).collect::<Result<Vec<_>, _>>()?;
-            // Extra weapons fire shells, steering shots, or missiles that pick their own targets.
-            if extra_weapons.iter().any(|extra| extra.artillery || !(matches!(extra.kind, WeaponKind::Shell | WeaponKind::Laser) || (extra.kind == WeaponKind::TacticalMissile && extra.automatic))) {
-                return Err(context("extra weapons can only fire shells, lasers, or automatic tactical missiles".into()));
+            // Extra weapons fire shells, flak (an experimental's, 2026-12-05), steering shots, or
+            // missiles that pick their own targets.
+            if extra_weapons.iter().any(|extra| extra.artillery || !(matches!(extra.kind, WeaponKind::Shell | WeaponKind::Flak | WeaponKind::Laser) || (extra.kind == WeaponKind::TacticalMissile && extra.automatic))) {
+                return Err(context("extra weapons can only fire shells, flak, lasers, or automatic tactical missiles".into()));
             }
             if !extra_weapons.is_empty() && weapon.is_none() {
                 return Err(context("extra weapons need a main weapon".into()));
