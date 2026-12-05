@@ -350,9 +350,16 @@ pub enum MapSource {
     Scenario(std::sync::Arc<super::playtest_scenarios::PlaytestScenario>),
     /// A lesson of the tutorial (`super::lessons`).
     Lesson(std::sync::Arc<super::lessons::Lesson>),
+    /// A level of the campaign, by its position in `super::campaign::all()`, on its map.
+    Campaign(usize, std::sync::Arc<MapData>),
 }
 
 impl MapSource {
+    /// The campaign level at this position in `super::campaign::all()`, its map drawn.
+    pub fn campaign(level: usize) -> Self {
+        Self::Campaign(level, std::sync::Arc::new(super::campaign::all()[level].map_data()))
+    }
+
     /// A match with `per_team` players a side, if the map has starts for that many: only maps
     /// from files have team starts, and one a side is the ordinary 1v1.
     pub fn scenario_teams(&self, seed: u64, per_team: usize) -> Option<Scenario> {
@@ -388,6 +395,7 @@ impl MapSource {
             Self::Playtest => super::playtest::MAP_UNITS,
             Self::Scenario(_) => super::playtest_scenarios::MAP_UNITS,
             Self::Lesson(_) => super::lessons::MAP_UNITS,
+            Self::Campaign(_, map) => map.map_units,
         }
     }
 
@@ -399,6 +407,7 @@ impl MapSource {
             Self::Playtest => super::playtest::playtest(seed),
             Self::Scenario(scenario) => scenario.build(seed, true),
             Self::Lesson(lesson) => lesson.build(seed),
+            Self::Campaign(level, map) => super::campaign::all()[*level].build(map, seed),
         }
     }
 }
