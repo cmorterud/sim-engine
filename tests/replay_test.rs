@@ -176,3 +176,20 @@ fn a_replay_seeks_back_and_forth_while_paused() {
     let past_the_end = seek_and_finish(&[5_000]);
     assert_eq!(past_the_end.tick, 1_200);
 }
+
+/// A campaign level is recorded with its script's orders as the enemy's, and plays back from
+/// the recording alone, with no script running.
+#[test]
+fn a_campaign_level_is_recorded_and_plays_back_the_same() {
+    let map = MapRef::Campaign { id: "the_narrows".into() };
+    let seed = 3;
+    let scenario = map.resolve(1).unwrap().scenario(seed);
+    let driver = SimDriver::start_recorded(scenario, CommandSource::Campaign(0), false, DriverOptions::default(), Some(header(&map, seed)));
+    wait_for_tick(&driver, 700);
+    let replay = driver.replay().expect("the level is recorded");
+    drop(driver);
+    assert!(replay.ticks.iter().flat_map(|tick| &tick.commands).any(|given| given.player == PlayerId(1)), "the script's orders are recorded as the enemy's");
+    assert_eq!(replay.verify(), Ok(None), "every checksum matches on playing it back");
+    let replay = Replay::from_bytes(&replay.to_bytes()).unwrap();
+    assert_eq!(replay.header.map, map);
+}

@@ -62,7 +62,7 @@ impl SourceRecipe {
             CommandSource::Script { seed, ticks } => Self::Script { seed, ticks },
             CommandSource::PlayerVsAi { seed, difficulty, strategy } => Self::PlayerVsAi { seed, normal: difficulty == Difficulty::Normal, strategy: strategy.id.clone() },
             CommandSource::AiVsAi { seed, ticks } => Self::AiVsAi { seed, ticks },
-            CommandSource::Replay(_) => return None,
+            CommandSource::Replay(_) | CommandSource::Campaign(_) => return None,
         })
     }
 
