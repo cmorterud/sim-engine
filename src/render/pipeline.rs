@@ -44,12 +44,25 @@ pub fn strategic_share(zoom_from_closest: f64) -> f32 {
 /// apparent size, so that large units stay solid for longer. About 4 and 8 pixels at 1080p.
 pub(super) const LOD_DOT_RATIO: f32 = 0.003;
 const LOD_CUBE_RATIO: f32 = 0.006;
+/// The size-to-distance ratio below which a shape is drawn without its fine parts
+/// (`meshes::FINE_PART`): about 32 pixels across at 1080p, where those would be a pixel or two.
+const LOD_MID_RATIO: f32 = 0.024;
 
 /// Whether a part is small enough on screen to have begun turning into its dot, as the shader
 /// works out (`dot_morph`): from there on its far model is drawn in its place.
 fn is_small(part: &UnitInstanceRaw) -> bool {
+    part.color[3] > 0.0 && apparent_size(part) <= LOD_CUBE_RATIO
+}
+
+/// Whether a part is far enough to be drawn without its fine parts (`LOD_MID_RATIO`).
+fn is_middling(part: &UnitInstanceRaw) -> bool {
+    apparent_size(part) <= LOD_MID_RATIO
+}
+
+/// A part's size over its distance from the eye.
+fn apparent_size(part: &UnitInstanceRaw) -> f32 {
     let length = |[x, y, z, _]: [f32; 4]| (x * x + y * y + z * z).sqrt();
-    part.color[3] > 0.0 && length(part.model_matrix[0]) / length(part.model_matrix[3]).max(0.001) <= LOD_CUBE_RATIO
+    length(part.model_matrix[0]) / length(part.model_matrix[3]).max(0.001)
 }
 pub const FOG_CELL_UNITS: f64 = 80.0;
 
@@ -186,6 +199,8 @@ pub struct Renderer {
     shape_indices: Vec<std::ops::Range<u32>>,
     /// Each shape's far model, drawn in its place once it is small on screen.
     far_indices: Vec<std::ops::Range<u32>>,
+    /// Each shape's middle-distance model, without its fine parts.
+    mid_indices: Vec<std::ops::Range<u32>>,
     terrain_index_buffer: wgpu::Buffer,
     /// Where each block's triangles begin and end in the terrain's indices, at each level.
     block_layout: BlockLayout,
@@ -219,6 +234,8 @@ pub struct Renderer {
     shape_instances: Vec<std::ops::Range<u32>>,
     /// Where each shape's instances small enough for its far model begin and end.
     far_instances: Vec<std::ops::Range<u32>>,
+    /// Where each shape's instances drawn from its middle-distance model begin and end.
+    mid_instances: Vec<std::ops::Range<u32>>,
     samples_per_side: i32,
     /// Samples a side in the terrain grid: the whole map, unless it is larger than the grid.
     grid_size: u32,
@@ -739,6 +756,7 @@ impl Renderer {
             mesh_indices,
             shape_indices: meshes.ranges,
             far_indices: meshes.far_ranges,
+            mid_indices: meshes.mid_ranges,
             terrain_index_buffer,
             block_plan: BlockPlan::default(),
             block_layout,
@@ -762,6 +780,7 @@ impl Renderer {
             flat_instances: Vec::new(),
             shape_instances: Vec::with_capacity(Shape::COUNT),
             far_instances: Vec::with_capacity(Shape::COUNT),
+            mid_instances: Vec::with_capacity(Shape::COUNT),
             samples_per_side: heights.samples() as i32,
             grid_size,
             cell_units: heights.cell_units(),
@@ -916,6 +935,7 @@ impl Renderer {
         let ground = |x: f32, y: f32| (heights.height_at(f64::from(x) + eye[0], f64::from(y) + eye[1]).max(water) - eye[2]) as f32;
         self.flat_instances.clear();
         self.shape_instances.clear();
+        self.mid_instances.clear();
         self.far_instances.clear();
         for shape in Shape::ALL {
             let presence = match shape {
@@ -926,14 +946,24 @@ impl Renderer {
             // Those small on screen are drawn from the shape's far model, if it has one: a few
             // boxes in place of hundreds of triangles that would each cover less than a pixel.
             // (Scars, smoke, and domes are drawn their own ways, and never as dots.)
-            let has_far = self.far_indices[shape as usize] != self.shape_indices[shape as usize] && !matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke);
+            // Farther than a few dozen pixels across, the shape's fine parts are left out.
+            let drawn_own_way = matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke);
+            let has_far = self.far_indices[shape as usize] != self.shape_indices[shape as usize] && !drawn_own_way;
+            let has_mid = self.mid_indices[shape as usize] != self.shape_indices[shape as usize] && !drawn_own_way;
+            let far = |part: &UnitInstanceRaw| has_far && is_small(part);
+            let mid = |part: &UnitInstanceRaw| has_mid && !far(part) && is_middling(part);
             let seen = || scene.instances.shape(shape).iter().filter(|part| sight.sees(part, presence, ground));
             let start = self.flat_instances.len() as u32;
-            self.flat_instances.extend(seen().filter(|part| !(has_far && is_small(part))));
+            self.flat_instances.extend(seen().filter(|part| !far(part) && !mid(part)));
+            let mid_start = self.flat_instances.len() as u32;
+            self.shape_instances.push(start..mid_start);
+            if has_mid {
+                self.flat_instances.extend(seen().filter(|part| mid(part)));
+            }
             let far_start = self.flat_instances.len() as u32;
-            self.shape_instances.push(start..far_start);
+            self.mid_instances.push(mid_start..far_start);
             if has_far {
-                self.flat_instances.extend(seen().filter(|part| is_small(part)));
+                self.flat_instances.extend(seen().filter(|part| far(part)));
             }
             self.far_instances.push(far_start..self.flat_instances.len() as u32);
         }
@@ -1015,7 +1045,8 @@ impl Renderer {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
         }
-        for ((indices, instances), shape) in self.far_indices.iter().zip(&self.far_instances).zip(Shape::ALL) {
+        let distant = self.mid_indices.iter().zip(&self.mid_instances).chain(self.far_indices.iter().zip(&self.far_instances));
+        for ((indices, instances), shape) in distant.zip(Shape::ALL.into_iter().cycle()) {
             if !instances.is_empty() && shape.casts_shadow() {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
@@ -1026,7 +1057,7 @@ impl Renderer {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
         }
-        for (indices, instances) in self.far_indices.iter().zip(&self.far_instances) {
+        for (indices, instances) in self.mid_indices.iter().zip(&self.mid_instances).chain(self.far_indices.iter().zip(&self.far_instances)) {
             if !instances.is_empty() {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
