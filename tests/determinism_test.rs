@@ -527,7 +527,7 @@ fn entity_handles_do_not_affect_results() {
         remapped.push((id, moved));
     }
     remapped.reverse();
-    world.ecs = fresh;
+    world.ecs = sim_engine::sim::ecs_copy::Ecs(fresh);
     world.units = remapped;
 
     let (reordered, _) = run(shuffled, 200, 200);

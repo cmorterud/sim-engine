@@ -176,10 +176,14 @@
 
     /* Play and Watch: forms. */
     .view-head { padding: 34px 0 6px; }
+    /* The heading takes focus when a view opens, for screen readers, without a ring. */
+    .view-head h1:focus { outline: none; }
     .crumb { display: inline-block; margin-bottom: 10px; font-size: 14px; color: var(--muted); text-decoration: none; }
     .crumb:hover { color: var(--text-strong); }
     .view-head p { margin: 8px 0 0; max-width: 66ch; color: var(--muted); }
     .setup-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; padding: 18px 0 40px; }
+    .step.replay { margin: 0 0 40px; max-width: calc(100% - 328px); box-sizing: border-box; }
+    .step.replay > .hint { margin: 0 0 14px; max-width: 70ch; }
     .step { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 20px 22px; margin: 0 0 16px; min-width: 0; }
     .step > h2, .step legend, .step > .step-head h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; font-size: 17px; color: var(--text-strong); padding: 0; }
     .step h2 .n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--panel-raised); border: 1px solid var(--rim); color: var(--brass-strong); font-size: 13px; flex: none; }
@@ -225,6 +229,7 @@
 
     @media (max-width: 860px) {
       .setup-layout { grid-template-columns: minmax(0, 1fr); }
+      .step.replay { max-width: none; }
       /* Room under the footer for the bar along the bottom. */
       #landing:has(#view-play:not([hidden]), #view-watch:not([hidden])) footer { padding-bottom: 120px; }
       .summary { position: fixed; z-index: 20; top: auto; left: 0; right: 0; bottom: 0; border-radius: 0; border-left: 0; border-right: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 14px; background: rgb(21 25 22 / 0.97); backdrop-filter: blur(8px); }
@@ -301,8 +306,8 @@
             </a>
             <a class="way" href="#watch">
               <span class="kicker">Spectate</span>
-              <strong>Watch an AI match</strong>
-              <span class="about">Two AIs play each other. Speed it up to 16x, and see everything or only one side's sight.</span>
+              <strong>Watch an AI match or a replay</strong>
+              <span class="about">Two AIs play each other, or a saved match plays again. Speed it up to 16x, and see everything or only one side's sight.</span>
               <span class="go">Pick a match &rarr;</span>
             </a>
             <a class="way" href="?battle">
@@ -692,7 +697,7 @@
     </main>
 
     <!-- Watch: an AI match, the same one the soak test plays for a map and seed. -->
-    <main id="view-watch" data-view="watch" data-title="Watch an AI match: sim-engine" hidden>
+    <main id="view-watch" data-view="watch" data-title="Watch a match: sim-engine" hidden>
       <div class="wrap">
         <div class="view-head">
           <a class="crumb" href="#">&larr; Home</a>
@@ -770,6 +775,19 @@
             <button class="button primary big" type="submit">Watch</button>
           </aside>
         </form>
+
+        <!-- A saved replay (src/main.rs, web_replay): picking one starts it at once. -->
+        <section class="step replay" id="replay" aria-labelledby="replay-heading">
+          <h2 id="replay-heading">Or watch a replay</h2>
+          <p class="hint">A saved match plays again exactly as it went. <kbd>Ctrl</kbd>+<kbd>S</kbd> in a match or a watched AI match saves one as a <code>.simreplay</code> file. A replay on the web plays from its address too: add <code>?replay=</code> and the file's address to this page's.</p>
+          <form id="replay-form" class="row">
+            <div class="field">
+              <label for="replay-file">Replay file</label>
+              <input id="replay-file" type="file" accept=".simreplay,application/gzip,application/json" aria-describedby="replay-hint">
+              <span class="hint" id="replay-hint">Watch it as an AI match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> the speed.</span>
+            </div>
+          </form>
+        </section>
       </div>
     </main>
 
@@ -791,7 +809,7 @@
     // and the AI match to watch (#watch). A # never starts the game.
     const playing = location.search.length > 1;
     document.getElementById(playing ? 'status' : 'landing').hidden = false;
-    const loadingLines = { units: 'Loading the unit database', tutorial: 'Loading the tutorial', scenarios: 'Loading the playtest scenarios' };
+    const loadingLines = { units: 'Loading the unit database', replay: 'Loading the replay', tutorial: 'Loading the tutorial', scenarios: 'Loading the playtest scenarios' };
     for (const [param, line] of Object.entries(loadingLines)) {
       if (new URLSearchParams(location.search).has(param)) document.querySelector('#status p').firstChild.textContent = `${line}…`;
     }
@@ -889,6 +907,52 @@
       link.download = `${id}.toml`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+
+    // Replays (src/main.rs, web_replay): a chosen file is kept in the browser's IndexedDB and
+    // the game started with ?replay=upload, which reads it back; any other ?replay= is fetched.
+    const replayStore = () => new Promise((resolve, reject) => {
+      const open = indexedDB.open('sim-engine', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('replays');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(String(open.error));
+    });
+    window.simLoadReplay = async (which) => {
+      if (which === 'upload') {
+        const store = await replayStore();
+        return new Promise((resolve, reject) => {
+          const get = store.transaction('replays').objectStore('replays').get('upload');
+          get.onsuccess = () => get.result ? resolve(new Uint8Array(get.result)) : reject('the replay file is no longer here: choose it again on the first page');
+          get.onerror = () => reject(String(get.error));
+        });
+      }
+      let response;
+      try {
+        response = await fetch(which);
+      } catch (error) {
+        throw `cannot fetch the replay at ${which}: ${error}`;
+      }
+      if (!response.ok) throw `cannot fetch the replay at ${which}: ${response.status} ${response.statusText}`;
+      return new Uint8Array(await response.arrayBuffer());
+    };
+    window.simSaveReplay = (name, bytes) => {
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+    document.getElementById('replay-file').addEventListener('change', async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const bytes = await file.arrayBuffer();
+      const store = await replayStore();
+      const put = store.transaction('replays', 'readwrite').objectStore('replays').put(bytes, 'upload');
+      put.onsuccess = () => { location.search = '?replay=upload'; };
+      put.onerror = () => { document.getElementById('replay-hint').textContent = `This browser would not keep the file: ${put.error}`; };
     });
 
     const setup = document.getElementById('setup');

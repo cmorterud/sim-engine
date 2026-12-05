@@ -930,8 +930,11 @@ struct MissileShot {
     inner_damage: Fp,
 }
 
+#[derive(Clone)]
 pub struct SimWorld {
-    pub ecs: hecs::World,
+    /// Every unit, projectile and wreck's components. A copy of the world copies them too
+    /// (`ecs_copy::Ecs`).
+    pub ecs: super::ecs_copy::Ecs,
     pub terrain: Terrain,
     pub spatial_grid: SpatialGrid,
     pub flow_field: FlowField,
@@ -1154,7 +1157,7 @@ impl SimWorld {
         let flow_field = FlowField::new(&terrain);
         let visibility = Visibility::new(config.map_units);
         Self {
-            ecs: hecs::World::new(),
+            ecs: super::ecs_copy::Ecs::default(),
             terrain,
             spatial_grid,
             flow_field,

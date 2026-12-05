@@ -24,6 +24,7 @@ const OBSTACLE_HEIGHT_UNITS: i32 = 12;
 
 const CELL_RAW: i64 = (TERRAIN_CELL_UNITS as i64) << FP_FRAC_BITS;
 
+#[derive(Clone)]
 pub struct Terrain {
     map_units: i32,
     cells: usize,
