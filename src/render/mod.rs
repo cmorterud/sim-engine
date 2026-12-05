@@ -22,6 +22,7 @@ pub mod ride;
 pub mod scene;
 pub mod shore;
 mod sight;
+pub mod sun;
 pub mod tiles;
 pub mod waves;
 pub mod wrecks;
