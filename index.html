@@ -35,6 +35,8 @@
   <link data-trunk rel="copy-dir" href="assets/web/maps" />
   <!-- The units' portraits, for the unit database (?units), which the game writes itself. -->
   <link data-trunk rel="copy-file" href="assets/portraits.png" />
+  <!-- The named maps' files, to download and start a map file of one's own from. -->
+  <link data-trunk rel="copy-dir" href="data/maps" data-target-path="map-files" />
   <!-- Social preview and thumbnail images for web and link previews. -->
   <link data-trunk rel="copy-file" href="assets/web/social-preview.png" />
   <link data-trunk rel="copy-file" href="assets/web/thumbnail.png" />
@@ -93,6 +95,7 @@
     button.play:hover { background: var(--accent-strong); }
     button.play.secondary { background: var(--panel-raised); border: 1px solid var(--accent); }
     button.play.secondary:hover { background: #1f2638; }
+    button.link { font: inherit; color: var(--accent-strong); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline; }
     .lede { margin: 0 0 14px; max-width: 70ch; }
     kbd { font: 12px ui-monospace, monospace; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
     #watch { margin-top: 8px; }
@@ -177,6 +180,30 @@
               <p class="about">A new map of a kind you choose: mountain passes, a central lake, or islands. The same settings and map seed always make the same map, fair to every start.</p>
             </span>
           </label>
+          <label class="map">
+            <input type="radio" name="map" value="file" id="map-file" data-teams="1v1">
+            <img src="maps/generate.png" alt="Three kinds of map side by side, as a map file can ask for: passes, a central lake, or islands">
+            <span class="text">
+              <strong>Your own map file</strong>
+              <span class="facts" id="map-file-facts">A .toml file from your computer</span>
+              <p class="about">A map file names a kind of map and its settings, as the generator's are. Save one from <em>Generate a map</em>, or start from one of the game's own.</p>
+            </span>
+          </label>
+        </fieldset>
+
+        <fieldset id="file-options" class="generate" hidden disabled aria-labelledby="file-heading">
+          <h2 id="file-heading">The map file</h2>
+          <div class="row">
+            <div class="field">
+              <label for="map-file-input">File</label>
+              <input id="map-file-input" type="file" accept=".toml,text/plain" aria-describedby="map-file-hint">
+              <span class="hint" id="map-file-hint" role="status">Pick a map file. It stays in this browser, so a reload plays it again.</span>
+            </div>
+            <div class="field">
+              <span>Start from one of the game's own</span>
+              <span class="hint"><a href="map-files/saddleback.toml" download>saddleback.toml</a> (passes), <a href="map-files/stillwater.toml" download>stillwater.toml</a> (central lake), <a href="map-files/scattered_isles.toml" download>scattered_isles.toml</a> (islands). Each line says what it sets.</span>
+            </div>
+          </div>
         </fieldset>
 
         <fieldset id="generate-options" class="generate" hidden disabled aria-labelledby="generate-heading">
@@ -244,6 +271,11 @@
               <label for="mapseed">Map seed</label>
               <input id="mapseed" name="mapseed" type="number" min="0" step="1" inputmode="numeric" value="1" required>
               <span class="hint">Another seed makes another map of the same kind.</span>
+            </div>
+            <div class="field">
+              <span>Keep it</span>
+              <button type="button" id="save-map-file" class="link">Save as a map file</button>
+              <span class="hint">To play it again from <em>Your own map file</em>, or change it by hand.</span>
             </div>
           </div>
         </fieldset>
@@ -423,8 +455,90 @@
       }
       document.getElementById('deployed').hidden = false;
     }
+    // A picked map file stays in the browser's storage, where the game reads it (?map=file).
+    const mapFileKey = 'sim-engine-map-file';
+    const storedMapFile = () => { try { return localStorage.getItem(mapFileKey); } catch { return null; } };
+    // Enough of a map file to describe it and offer the matches it has starts for; the game
+    // reads the whole file, and says what is wrong with one it cannot make.
+    const readMapFile = (text) => {
+      const value = (key) => (text.match(new RegExp(`^\\s*${key}\\s*=\\s*"?([^"\\n#]*)"?`, 'm')) || [])[1]?.trim();
+      const players = Number(value('players')) || 2;
+      return { name: value('name') || value('id') || 'Your map', size: value('size_km'), players, kind: value('kind') };
+    };
+    const kindNames = { passes: 'Passes', central_lake: 'Central Lake', islands: 'Islands' };
+    const showMapFile = () => {
+      const text = storedMapFile();
+      const radio = document.getElementById('map-file');
+      if (!text) {
+        radio.dataset.teams = '1v1';
+        return;
+      }
+      const file = readMapFile(text);
+      radio.dataset.teams = ['1v1', '2v2', ...(file.players === 6 ? ['3v3'] : []), '4v4'].filter((match) => Number(match.split('v')[0]) * 2 <= file.players).join(' ') || '1v1';
+      mapNames.file = file.name;
+      document.getElementById('map-file-facts').textContent = `${file.name} \u00b7 ${kindNames[file.kind] || file.kind || '?'} \u00b7 ${file.size || '?'} km \u00b7 up to ${file.players} players`;
+      document.getElementById('map-file-hint').textContent = `Playing ${file.name}. Pick another file to change it.`;
+    };
+    document.getElementById('map-file-input').addEventListener('change', async (event) => {
+      const [file] = event.target.files;
+      if (!file) return;
+      const hint = document.getElementById('map-file-hint');
+      if (file.size > 64 * 1024) {
+        hint.textContent = `${file.name} is too large for a map file.`;
+        return;
+      }
+      try {
+        localStorage.setItem(mapFileKey, await file.text());
+      } catch {
+        hint.textContent = 'This browser will not keep the file (is storage turned off?).';
+        return;
+      }
+      showMapFile();
+      syncPlayers();
+    });
+    // The generator's settings, as a map file to keep.
+    document.getElementById('save-map-file').addEventListener('click', () => {
+      const get = (id) => document.getElementById(id).value;
+      const kind = get('kind');
+      const size = Number(get('size'));
+      const id = `${kind}_${size}km_${get('mapseed') || 1}`;
+      const lines = [
+        '# A map file for sim-engine: a kind of map and its settings, from which the game generates',
+        '# the map, the same on every machine. Play it from "Your own map file" on the setup page, or',
+        '# with --map <this file> on the command line. See docs/map-files.md.',
+        `id = "${id}"`,
+        `name = "${kindNames[kind]} ${size} km, seed ${get('mapseed') || 1}"`,
+        '# passes, central_lake, or islands.',
+        `kind = "${kind}"`,
+        '# 5, 10, 15, or 20.',
+        `size_km = ${size}`,
+        '# Starts: 2, 4 (10 km and up), or 8 (20 km); a passes map of 10 km or more also 6.',
+        `players = ${get('map-players')}`,
+        `seed = ${get('mapseed') || 1}`,
+        '# sparse, normal, or rich: deposits and vents.',
+        `resources = "${get('resources')}"`,
+        '# none, some, or lots: rock fields and woods.',
+        `reclaim = "${get('reclaim')}"`,
+        '# flat, hilly, or rugged.',
+        `terrain = "${get('terrain')}"`,
+        ...(kind === 'passes'
+          ? ['# How many valleys cross the range: 1, 3, or 5 (1 or 3 at 5 km).', `valleys = ${size <= 5 ? 1 : 3}`]
+          : ['# some or lots.', `water = "${get('water')}"`]),
+      ];
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/plain' }));
+      link.download = `${id}.toml`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
     // Leave out empty fields, so that a blank seed means the default one.
     document.getElementById('setup').addEventListener('submit', (event) => {
+      if (document.getElementById('map-file').checked && !storedMapFile()) {
+        event.preventDefault();
+        document.getElementById('map-file-hint').textContent = 'Pick a map file first.';
+        document.getElementById('map-file-input').focus();
+        return;
+      }
       for (const field of event.target.elements) {
         if (field.name && field.value === '') field.disabled = true;
       }
@@ -437,6 +551,9 @@
       islands: 'A home island each, and a sea of small islands between. No land route.',
     };
     const syncGenerate = () => {
+      const fromFile = document.getElementById('map-file').checked;
+      document.getElementById('file-options').hidden = !fromFile;
+      document.getElementById('file-options').disabled = !fromFile;
       const wanted = document.getElementById('map-generate').checked;
       generateOptions.hidden = !wanted;
       generateOptions.disabled = !wanted;
@@ -458,8 +575,9 @@
     // cannot hold steps down to the largest it can.
     const mapNames = {
       skirmish: 'Skirmish', highland: 'Highland', twin_passes: 'Twin Passes', saddleback: 'Saddleback',
-      stillwater: 'Stillwater', scattered_isles: 'Scattered Isles',
+      stillwater: 'Stillwater', scattered_isles: 'Scattered Isles', file: 'Your map file',
     };
+    showMapFile();
     const fitPlayers = (select, hint, name, teams) => {
       const allowed = [...select.options].filter((option) => teams.includes(option.value));
       for (const option of select.options) {

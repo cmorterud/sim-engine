@@ -142,6 +142,45 @@ impl MapSettings {
             water,
         })
     }
+
+    /// A map file's settings: a TOML file laid out as the named maps' are in data/maps, which a
+    /// player wrote or saved from the generator. Checked as a generated map's choices are, so
+    /// that a file the generator cannot make says what is wrong with it instead of failing
+    /// partway. Its `id` names it in the game, and `name` is what it is called.
+    pub fn from_file(text: &str) -> Result<Self, String> {
+        let given: Self = toml::from_str(text).map_err(|error| format!("the map file cannot be read: {}", error.message()))?;
+        // A Passes map of 10 km or more also holds six, three a side, as Saddleback does.
+        let six = given.players == 6 && given.kind == "passes" && given.size_km >= 10;
+        let usual = Self::chosen(&Choices {
+            kind: given.kind.clone(),
+            size_km: Some(given.size_km),
+            players: Some(if six { 4 } else { given.players }),
+            resources: Some(given.resources.clone()),
+            reclaim: Some(given.reclaim.clone()),
+            terrain: Some(given.terrain.clone()),
+            water: (!given.water.is_empty()).then(|| given.water.clone()),
+            seed: Some(given.seed),
+        })?;
+        let id = given.id.trim();
+        if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            return Err("a map file's id is a short name of letters, digits, _ and -".into());
+        }
+        // A Passes map's valleys: odd, so that one is in the center, and few enough to be wide.
+        let most_valleys = if usual.size_km <= 5 { 3 } else { 5 };
+        let valleys = if usual.kind == "passes" {
+            let valleys = if given.valleys == 0 { usual.valleys } else { given.valleys };
+            if valleys % 2 == 0 || valleys > most_valleys {
+                return Err(format!("a {} km Passes map has 1{} valleys, not {valleys}", usual.size_km, if most_valleys >= 5 { ", 3, or 5" } else { " or 3" }));
+            }
+            valleys
+        } else if given.valleys != 0 {
+            return Err(format!("only a Passes map has valleys, not a {} map", usual.kind));
+        } else {
+            0
+        };
+        let name = given.name.trim();
+        Ok(Self { id: id.to_string(), name: if name.is_empty() { id.to_string() } else { name.chars().take(64).collect() }, valleys, players: given.players, ..usual })
+    }
 }
 
 /// The named maps' settings files, by id.
@@ -1380,6 +1419,48 @@ fn quarter_turn(map: MapData) -> MapData {
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+
+    /// The named maps' own files read as map files, to the same settings.
+    #[test]
+    fn named_map_files_read_as_map_files() {
+        for (id, text) in NAMED {
+            assert_eq!(MapSettings::from_file(text).as_ref(), Ok(&settings(id).expect("named")), "{id}");
+        }
+    }
+
+    /// A map file the generator cannot make says why, and never panics.
+    #[test]
+    fn map_files_that_cannot_be_made_say_why() {
+        let file = |body: &str| MapSettings::from_file(&format!("id = \"mine\"\nname = \"Mine\"\nseed = 3\nresources = \"rich\"\nreclaim = \"lots\"\nterrain = \"flat\"\n{body}"));
+        assert!(file("kind = \"passes\"\nsize_km = 10\nplayers = 4\nvalleys = 5").is_ok());
+        assert_eq!(file("kind = \"passes\"\nsize_km = 10\nplayers = 4").map(|settings| settings.valleys), Ok(3));
+        let lake = file("kind = \"central_lake\"\nsize_km = 15\nplayers = 4\nwater = \"lots\"").expect("a lake");
+        assert_eq!((lake.id.as_str(), lake.name.as_str(), lake.seed, lake.water.as_str()), ("mine", "Mine", 3, "lots"));
+        for (body, says) in [
+            ("kind = \"volcano\"\nsize_km = 10\nplayers = 4", "kind"),
+            ("kind = \"islands\"\nsize_km = 12\nplayers = 4", "km"),
+            ("kind = \"islands\"\nsize_km = 5\nplayers = 4", "players"),
+            ("kind = \"passes\"\nsize_km = 10\nplayers = 4\nvalleys = 2", "valleys"),
+            ("kind = \"passes\"\nsize_km = 10\nplayers = 4\nwater = \"lots\"", "water"),
+            ("kind = \"islands\"\nsize_km = 10\nplayers = 4\nvalleys = 3", "valleys"),
+            ("kind = \"islands\"\nsize_km = 10\nplayers = 4\nmountains = 3", "cannot be read"),
+            ("kind = \"islands\"\nsize_km = 10", "cannot be read"),
+        ] {
+            let problem = file(body).expect_err(body);
+            assert!(problem.contains(says), "{body}: {problem}");
+        }
+        assert!(MapSettings::from_file("id = \"a b\"\nname = \"\"\nkind = \"islands\"\nsize_km = 10\nplayers = 4\nseed = 1\nresources = \"rich\"\nreclaim = \"lots\"\nterrain = \"flat\"").is_err());
+    }
+
+    /// The most valleys a map file may ask for still leave every start joined to every other.
+    #[test]
+    fn five_valleys_join_every_start() {
+        let text = "id = \"five\"\nname = \"Five\"\nkind = \"passes\"\nsize_km = 10\nplayers = 4\nseed = 9\nresources = \"normal\"\nreclaim = \"some\"\nterrain = \"hilly\"\nvalleys = 5";
+        let map = generate(&MapSettings::from_file(text).expect("five valleys"));
+        assert_eq!(map.name, "five");
+        check(&map);
+        check_four(&map);
+    }
 
     /// Every cell that can be reached from one, over cells that are `open`.
     fn reached(cells: usize, open: impl Fn(usize) -> bool, from: (usize, usize)) -> Vec<bool> {
