@@ -18,6 +18,7 @@ pub mod replay;
 pub mod scenario_page;
 pub mod set_pieces;
 pub mod sim;
+pub mod sim_worker;
 pub mod soak;
 pub mod stat_sources;
 pub mod tutorial;

@@ -233,7 +233,7 @@ struct DischargeImpact {
 }
 
 /// Read-only unit state for the renderer. Values are raw `Fp` bits.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UnitView {
     pub id: SimId,
     pub team: Team,
@@ -279,7 +279,7 @@ pub struct UnitView {
 }
 
 /// A factory's production state, for the build menu. Only for the viewer's team.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FactoryView {
     pub id: SimId,
     pub queue: Vec<u16>,
@@ -290,7 +290,7 @@ pub struct FactoryView {
 }
 
 /// What a step in a unit's plan is.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlanStepKind {
     Move,
     AttackMove,
@@ -303,7 +303,7 @@ pub enum PlanStepKind {
 }
 
 /// One place a unit intends to go or work, as raw `Fp` bits.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanStep {
     pub kind: PlanStepKind,
     pub x: i32,
@@ -314,21 +314,21 @@ pub struct PlanStep {
 }
 
 /// A unit's pending orders, in the order it will carry them out. Only for the viewer's team.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UnitPlanView {
     pub id: SimId,
     pub steps: Vec<PlanStep>,
 }
 
 /// A builder's orders, in the order it will carry them out. Only for the viewer's team.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BuildQueueView {
     pub id: SimId,
     pub tasks: Vec<BuildTask>,
 }
 
 /// Where one unit's order that can still be moved will take it. Only for the viewer's team.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OrderStopView {
     pub unit: SimId,
     pub task: BuildTask,
@@ -337,7 +337,7 @@ pub struct OrderStopView {
 }
 
 /// What a structure or commander makes and spends, in tenths per second. Only for the viewer's team.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UnitRatesView {
     pub id: SimId,
     pub mass_income: i32,
@@ -349,7 +349,7 @@ pub struct UnitRatesView {
 
 /// What one of the viewer's units would spend at full speed, in tenths per second: its share of
 /// the work it is putting build power into, and its upkeep. Only for the viewer's team.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UnitSpendingView {
     pub id: SimId,
     pub mass: i32,
@@ -358,7 +358,7 @@ pub struct UnitSpendingView {
 
 /// A builder that is doing work this tick, and where. Only present while work is really
 /// happening, so not while walking to a site, waiting, or out of resources.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WorkLinkView {
     pub builder: SimId,
     /// Where the work is being done, as raw `Fp` bits.
@@ -368,7 +368,7 @@ pub struct WorkLinkView {
 }
 
 /// Read-only wreck state. Values are raw `Fp` bits.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WreckView {
     pub id: SimId,
     pub x: i32,
@@ -385,7 +385,7 @@ pub struct WreckView {
 
 /// Whether a wreck is falling through the air, sinking through the water, or at rest
 /// (`Settling`).
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WreckMotion {
     #[default]
     Still,
@@ -396,7 +396,7 @@ pub enum WreckMotion {
 /// A player as the score panel shows them (GAME_SPECIFICATION.md §17.2): what the viewer can see
 /// of their units, and, for a player of the viewer's team or a viewer who sees everything, their
 /// income and where they started. An enemy's income and base stay hidden behind the fog.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlayerView {
     pub team: Team,
     /// Out of the match: their commander has fallen.
@@ -434,7 +434,7 @@ impl EconomyView {
 }
 
 /// The viewer's economy, in whole units and per-second rates.
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EconomyView {
     pub mass: i64,
     pub energy: i64,
@@ -479,7 +479,7 @@ pub struct KnownStructure {
 /// An enemy contact on radar that the viewer cannot see. Values are raw `Fp` bits. A decoy has
 /// no unit; the interface shows it like any other, and an attack on it goes there and finds
 /// nothing.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ContactView {
     pub unit: Option<SimId>,
     pub x: i32,
@@ -492,7 +492,7 @@ pub struct ContactView {
 }
 
 /// Read-only projectile state for the renderer. Values are raw `Fp` bits.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectileView {
     pub id: SimId,
     pub team: Team,
@@ -511,7 +511,7 @@ pub struct ProjectileView {
 }
 
 /// A projectile stopped at a shield's surface, for effects. Positions are raw Fp bits.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShieldImpactView {
     pub projectile: SimId,
     pub team: Team,
@@ -523,7 +523,7 @@ pub struct ShieldImpactView {
 
 /// A unit's blast as it is destroyed, where it was and how far it reaches, as raw `Fp` bits: for
 /// drawing an explosion as wide as the damage it does.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BlastView {
     pub team: Team,
     pub x: i32,
@@ -533,7 +533,7 @@ pub struct BlastView {
 
 /// A detonation heard across the whole map, seen or not: a strategic missile striking, or a
 /// commander blowing up as it dies. For the sound, which plays it wherever the camera is.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Detonation {
     pub kind: DetonationKind,
     /// Where, as raw `Fp` bits.
@@ -541,14 +541,14 @@ pub struct Detonation {
     pub y: i32,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DetonationKind {
     StrategicMissile,
     Commander,
 }
 
 /// What a projectile is, for drawing it.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ProjectileKind {
     Shell,
     /// Drawn larger and brighter.
@@ -563,7 +563,7 @@ pub enum ProjectileKind {
 }
 
 /// A shield generator's dome, for drawing and for the command panel. Values are raw `Fp` bits.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShieldView {
     /// The generator.
     pub id: SimId,
@@ -581,7 +581,7 @@ pub struct ShieldView {
 }
 
 /// One of the viewer's working sensors, for drawing what they cover. Values are raw `Fp` bits.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SensorRangeView {
     pub center: [i32; 2],
     /// Zero for none.
@@ -614,7 +614,7 @@ struct Dome {
 }
 
 /// A copy of the state the renderer needs from one tick, sorted by `SimId`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct SimSnapshot {
     pub tick: u32,
     pub units: Vec<UnitView>,
@@ -727,7 +727,7 @@ pub struct SimSnapshot {
 }
 
 /// A roaming storm, for drawing.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StormView {
     pub x: i32,
     pub y: i32,

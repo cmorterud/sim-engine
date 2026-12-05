@@ -1128,7 +1128,7 @@ pub struct Patrol {
 }
 
 /// What builders can reclaim: battlefield debris, or the trees and rocks that come with the map.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum WreckKind {
     Debris,
