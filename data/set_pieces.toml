@@ -1,0 +1,78 @@
+# Set pieces (`--set-pieces <dir>`, src/set_pieces.rs): short, staged moments of the game for the
+# README's animations (the first one at the top, the rest in a gallery), made by scripts/set_pieces.sh and the Set pieces workflow. Each plays a
+# playtest scenario from data/scenarios.toml, ticked in-process, so it looks the same every run.
+#
+#   name          its folder of frames and its animation's file name
+#   title         what it shows, for the README's alt text
+#   scenario      the playtest scenario it stages
+#   blue_attacks  Blue attack-moves at Red from the first tick (scenarios leave Blue idle)
+#   launch        strategic launches: Blue's launchers fire at `at` on `tick`
+#   start, end    the first and last tick filmed (10 ticks a second)
+#   speed         how fast it plays: 1 as the game runs, 0.5 half as fast (1 if not given)
+#   camera        keys in tick order; between them the camera eases from one to the next.
+#                 look_at = [x, y, altitude] in world units; yaw = degrees clockwise from
+#                 north, seen from above (0 looks north); pitch = degrees down (the game's
+#                 tilt for the altitude if not given)
+
+[[piece]]
+name = "torpedo_swarm"
+title = "Hundreds of torpedo bombers dive on an escorted T3 fleet"
+scenario = "navy_t3_fleet_against_torpedo_bombers"
+blue_attacks = true
+start = 70
+end = 130
+speed = 0.5
+camera = [
+    { tick = 60, look_at = [2550, 2560, 450], yaw = 290, pitch = 30 },
+    { tick = 160, look_at = [3050, 2560, 320], yaw = 260, pitch = 30 },
+]
+
+[[piece]]
+name = "fleet_against_air"
+title = "A T3 fleet under its escorts' anti-air fights off a wave of gunships and fighters"
+scenario = "navy_t3_fleet_against_air"
+blue_attacks = true
+start = 50
+end = 120
+speed = 0.5
+camera = [
+    { tick = 20, look_at = [2700, 2380, 320], yaw = 300, pitch = 32 },
+    { tick = 130, look_at = [3150, 2520, 240], yaw = 280, pitch = 28 },
+]
+
+[[piece]]
+name = "walkers_hold_the_line"
+title = "Heavy Walkers hold a charge of ninety tanks while T3 artillery shells land among them"
+scenario = "t3_combined_arms"
+start = 250
+end = 330
+speed = 0.5
+camera = [
+    { tick = 230, look_at = [1800, 2560, 150], yaw = 300, pitch = 28 },
+    { tick = 330, look_at = [1620, 2560, 120], yaw = 330, pitch = 26 },
+]
+
+[[piece]]
+name = "strategic_strike"
+title = "A strategic missile crosses the map and flattens a T3 base under its shield"
+scenario = "nuke_against_a_base"
+launch = [{ tick = 5, at = [3680, 2540] }]
+start = 250
+end = 400
+camera = [
+    { tick = 250, look_at = [3400, 2540, 900], yaw = 20, pitch = 40 },
+    { tick = 336, look_at = [3680, 2540, 1300], yaw = 0, pitch = 36 },
+    { tick = 400, look_at = [3680, 2540, 1700], yaw = 350, pitch = 36 },
+]
+
+[[piece]]
+name = "coastal_raid"
+title = "Ships and strike aircraft hit a coastal base defended by shore batteries and flak"
+scenario = "coastal_base_under_attack"
+start = 90
+end = 190
+speed = 0.5
+camera = [
+    { tick = 80, look_at = [2200, 2420, 300], yaw = 60, pitch = 30 },
+    { tick = 220, look_at = [2420, 2540, 260], yaw = 100, pitch = 30 },
+]

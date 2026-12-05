@@ -24,7 +24,7 @@ Build an economy, out-produce your opponent across land, sea and air, and destro
 </p>
 
 <p align="center">
-  <img src="docs/media/fleet-against-air.gif" width="720" alt="A T3 fleet under a shield dome fights off a wave of gunships and fighters">
+  <img src="docs/media/torpedo_swarm.webp" width="720" alt="Hundreds of torpedo bombers dive on an escorted T3 fleet">
 </p>
 
 ## What makes it different
@@ -40,9 +40,13 @@ Build an economy, out-produce your opponent across land, sea and air, and destro
 **By the numbers:** about 62,000 lines of Rust · 1,131 tests · 96 units and structures · 37 playable balance scenarios · 5 maps plus a map generator
 
 <p align="center">
-  <img src="docs/media/land-battle.jpg" width="49%" alt="Heavy Walkers hold the line while T3 artillery shells land on a charge of tanks">
-  <img src="docs/media/base.jpg" width="49%" alt="Engineers building a base in a skirmish against the AI">
+  <img src="docs/media/fleet_against_air.webp" width="49%" alt="A T3 fleet under its escorts' anti-air fights off a wave of gunships and fighters">
+  <img src="docs/media/walkers_hold_the_line.webp" width="49%" alt="Heavy Walkers hold a charge of ninety tanks while T3 artillery shells land among them">
+  <img src="docs/media/strategic_strike.webp" width="49%" alt="A strategic missile crosses the map and flattens a T3 base under its shield">
+  <img src="docs/media/coastal_raid.webp" width="49%" alt="Ships and strike aircraft hit a coastal base defended by shore batteries and flak">
 </p>
+
+<sub>The animations are staged set pieces ([`data/set_pieces.toml`](data/set_pieces.toml)), played by the engine and filmed along fixed camera paths, and rendered again by the [Set pieces](.github/workflows/set-pieces.yml) workflow.</sub>
 
 ## More
 

@@ -199,6 +199,12 @@ Usage: sim-engine [options]
                        units and effects but no interface, for comparing how the game looks
                        before and after a change (scripts/polish_pairs.py), then exit
   --polish-only <names>  With --polish, only these views, comma-separated
+  --set-pieces <dir>   Save the frames of the set pieces in data/set_pieces.toml: staged
+                       fights filmed along a fixed camera path, the same every run, for the
+                       README's animations (scripts/set_pieces.sh), then exit
+  --set-pieces-only <names>  With --set-pieces, only these, comma-separated
+  --set-pieces-fps <n> With --set-pieces, frames a second of animation (20 if not given); a
+                       low number gives a few stills along the path
   --scenario <id>      Play a playtest scenario from data/scenarios.toml: a balance fight,
                        with Blue's units yours and Red's scripted (README, Playtest scenarios)
 
@@ -322,6 +328,14 @@ struct Options {
     polish_dir: Option<PathBuf>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     polish_only: Option<Vec<String>>,
+    /// Where to save the set pieces' frames (`run_set_pieces`), which of them, and how many
+    /// frames a second.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    set_pieces_dir: Option<PathBuf>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    set_pieces_only: Option<Vec<String>>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    set_pieces_fps: Option<f64>,
 }
 
 /// On or off, for --fog and ?fog=.
@@ -505,6 +519,9 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--landscape" => options.landscape_dir = Some(PathBuf::from(value("--landscape")?)),
             "--polish" => options.polish_dir = Some(PathBuf::from(value("--polish")?)),
             "--polish-only" => options.polish_only = Some(value("--polish-only")?.split(',').map(str::to_string).collect()),
+            "--set-pieces" => options.set_pieces_dir = Some(PathBuf::from(value("--set-pieces")?)),
+            "--set-pieces-only" => options.set_pieces_only = Some(value("--set-pieces-only")?.split(',').map(str::to_string).collect()),
+            "--set-pieces-fps" => options.set_pieces_fps = Some(value("--set-pieces-fps")?.parse::<f64>().ok().filter(|fps| *fps > 0.0).ok_or("--set-pieces-fps needs a number above 0")?),
             "--landscape-frames" => options.landscape_frames = number("--landscape-frames", value("--landscape-frames")?)? as u32,
             "--quality" => options.quality = Some(Quality::parse(&value("--quality")?).ok_or("--quality needs low or high")?),
             "--scenario" => options.scenario = Some(value("--scenario")?),
@@ -692,6 +709,11 @@ fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(directory) = &options.polish_dir {
         run_polish(&options, directory);
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(directory) = &options.set_pieces_dir {
+        run_set_pieces(&options, directory);
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -1522,6 +1544,126 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
         if taken < view.frames {
             println!("polish: {} took {taken} of {} pictures: the match ended at tick {}", view.name, view.frames, world.current_tick);
         }
+    }
+}
+
+/// Saves the set pieces' frames (data/set_pieces.toml, `sim_engine::set_pieces`): each plays its
+/// scenario with both sides fighting if it says, fires its launches on their ticks, and draws the
+/// world as the game does from the camera on its path, at fixed fractions of a tick, with no
+/// interface, so that every run gives the same frames. Frames are `frame_00000.bmp` and on, in
+/// `<dir>/<name>/`.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_set_pieces(options: &Options, directory: &std::path::Path) {
+    use sim_engine::render::scene::{FrameInputs, WorldScene};
+    use sim_engine::set_pieces::{self, TICKS_PER_SECOND};
+    use sim_engine::sim::commands::SimCommand;
+    use sim_engine::sim::components::Team;
+    /// As the polish views: effects are followed from a minute before the first frame.
+    const LEAD_TICKS: u32 = 600;
+    let pieces = set_pieces::all();
+    if let Some(problem) = pieces.iter().flat_map(set_pieces::SetPiece::problems).next() {
+        return cannot_start(&format!("data/set_pieces.toml: {problem}"));
+    }
+    let wanted = |name: &str| options.set_pieces_only.as_ref().is_none_or(|only| only.iter().any(|one| one == name));
+    if let Some(only) = &options.set_pieces_only {
+        if let Some(unknown) = only.iter().find(|name| pieces.iter().all(|piece| &piece.name != *name)) {
+            return cannot_start(&format!("no set piece named {unknown}"));
+        }
+    }
+    let fps = options.set_pieces_fps.unwrap_or(20.0);
+    let event_loop = EventLoop::new().expect("event loop starts");
+    let window = Arc::new(WindowBuilder::new().with_title("sim-engine set pieces").with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
+    let size = window.inner_size();
+    for piece in pieces.iter().filter(|piece| wanted(&piece.name)) {
+        let source = MapSource::Scenario(Arc::new(sim_engine::sim::playtest_scenarios::find(&piece.scenario).expect("checked above")));
+        let scenario = make_scenario(DEFAULT_SEED, false, &source, false);
+        let map = read_map(&scenario);
+        let opening = scenario.opening_commands;
+        let mut world = scenario.world;
+        let step = |world: &mut sim_engine::sim::world::SimWorld| {
+            let tick = world.current_tick;
+            let mut pending = if tick == 0 { opening.clone() } else { Vec::new() };
+            let blue = |world: &sim_engine::sim::world::SimWorld, structures: bool| -> Vec<_> { world.snapshot().units.iter().filter(|unit| unit.team == Team::Blue && unit.is_structure == structures).map(|unit| unit.id).collect() };
+            if tick == 0 && piece.blue_attacks {
+                pending.push(SimCommand::AttackMove { units: blue(world, false), goal: world.starts[1] });
+            }
+            for launch in piece.launch.iter().filter(|launch| launch.tick == tick) {
+                let point = Vec2Fp::new(Fp::from_num(launch.at[0]), Fp::from_num(launch.at[1]));
+                pending.push(SimCommand::AttackGround { units: blue(world, true), point });
+            }
+            world.advance_tick(&pending);
+        };
+        let lead = piece.start.saturating_sub(LEAD_TICKS);
+        while world.current_tick < lead && world.match_result.is_none() {
+            step(&mut world);
+        }
+        let colors = PlayerColors::assign(&world.players);
+        let palette = colors.shown(AllyColors::default());
+        let mut renderer = Renderer::new(Arc::clone(&window), &map.heights, None);
+        renderer.set_water_level(map.water_level);
+        renderer.set_climate(&climate_of(&source));
+        if let Some(quality) = options.quality {
+            renderer.set_quality(quality);
+        }
+        if options.bloom {
+            renderer.set_bloom(true);
+        }
+        let mut camera = Camera::new(map.map_units, [f64::from(size.width.max(1)), f64::from(size.height.max(1))]);
+        let place = |camera: &mut Camera, tick: f64| {
+            let key = piece.camera_at(tick);
+            camera.look_at(key.look_at[0], key.look_at[1], key.look_at[2]);
+            camera.set_view(key.yaw, key.pitch);
+        };
+        place(&mut camera, f64::from(piece.start));
+        // The camera eases onto the ground's height under it.
+        for _ in 0..100 {
+            camera.update(0.1, &map.heights);
+        }
+        let out = directory.join(&piece.name);
+        if let Err(error) = std::fs::create_dir_all(&out) {
+            return cannot_start(&format!("cannot make {}: {error}", out.display()));
+        }
+        let features = map.features(flora_of(&source));
+        let mut scene = WorldScene::new(instances::unit_looks(&map.blueprints), &map.heights);
+        let mut instances = InstanceBatches::default();
+        let mut previous = world.snapshot();
+        let mut current = previous.clone();
+        let mut saved = 0usize;
+        let seconds = |time: f64| time / TICKS_PER_SECOND;
+        'frames: for time in piece.frame_ticks(fps) {
+            // A frame at `time` is drawn between the ticks either side of it. The ticks before
+            // it that no frame falls between are drawn too, unseen, so that smoke, craters and
+            // wrecks carry on as they do in the game.
+            let wanted_tick = (time.ceil() as u32).max(1);
+            while current.tick < wanted_tick {
+                if world.match_result.is_some() {
+                    break 'frames;
+                }
+                step(&mut world);
+                previous = std::mem::replace(&mut current, world.snapshot());
+                if current.tick < wanted_tick {
+                    let at = f64::from(current.tick);
+                    place(&mut camera, at);
+                    camera.update(TICKS_PER_SECOND.recip(), &map.heights);
+                    instances.clear();
+                    let frame = FrameInputs { previous: &previous, current: &current, alpha: 1.0, eye: camera.eye(), selected: &[], palette: &palette, shown: &current, beams: Some(links::work_beams(&previous, &current, 1.0)), beam_time: seconds(at), wave_time: seconds(at) };
+                    scene.build(&frame, &features, &mut instances);
+                }
+            }
+            let alpha = (time - f64::from(previous.tick)).clamp(0.0, 1.0);
+            place(&mut camera, time);
+            camera.update(piece.speed / fps, &map.heights);
+            instances.clear();
+            let frame = FrameInputs { previous: &previous, current: &current, alpha, eye: camera.eye(), selected: &[], palette: &palette, shown: &current, beams: Some(links::work_beams(&previous, &current, alpha)), beam_time: seconds(time), wave_time: seconds(time) };
+            scene.build(&frame, &features, &mut instances);
+            let drawn = FrameScene { camera: &camera, instances: &instances, selection_box: None, time: seconds(time) as f32 };
+            let path = out.join(format!("frame_{saved:05}.bmp"));
+            if let Err(error) = capture(&mut renderer, &drawn, None, &path, false) {
+                println!("set piece: {} failed: {error}", path.display());
+            }
+            saved += 1;
+        }
+        println!("set piece: {} saved {saved} frames in {} (ticks {} to {}, {} units at the end)", piece.name, out.display(), piece.start, current.tick, current.units.len());
     }
 }
 
