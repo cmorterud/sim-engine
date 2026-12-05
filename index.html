@@ -440,6 +440,18 @@
         </div>
       </form>
 
+      <form id="replay-form">
+        <h2>Watch a replay</h2>
+        <p class="lede">A saved match plays again exactly as it went. <kbd>Ctrl</kbd>+<kbd>S</kbd> in a match or a watched AI match saves one as a <code>.simreplay</code> file. A replay on the web plays from its address too: add <code>?replay=</code> and the file's address to this page's.</p>
+        <div class="row">
+          <div class="field">
+            <label for="replay-file">Replay file</label>
+            <input id="replay-file" type="file" accept=".simreplay,application/gzip,application/json" aria-describedby="replay-hint">
+            <span class="hint" id="replay-hint">Watch it as an AI match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> the speed.</span>
+          </div>
+        </div>
+      </form>
+
       <h2>Controls</h2>
       <dl class="keys">
         <dt>Space</dt><dd>Select your commander, then pick a structure from the bottom bar and left-click to place it</dd>
@@ -465,6 +477,9 @@
     // The unit database is written by the game, from the numbers it plays with, once it loads.
     if (new URLSearchParams(location.search).has('units')) {
       document.querySelector('#status p').firstChild.textContent = 'Loading the unit database\u2026';
+    }
+    if (new URLSearchParams(location.search).has('replay')) {
+      document.querySelector('#status p').firstChild.textContent = 'Loading the replay\u2026';
     }
     if (new URLSearchParams(location.search).has('tutorial')) {
       document.querySelector('#status p').firstChild.textContent = 'Loading the tutorial\u2026';
@@ -560,6 +575,51 @@
       link.download = `${id}.toml`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    // Replays (src/main.rs, web_replay): a chosen file is kept in the browser's IndexedDB and
+    // the game started with ?replay=upload, which reads it back; any other ?replay= is fetched.
+    const replayStore = () => new Promise((resolve, reject) => {
+      const open = indexedDB.open('sim-engine', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('replays');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(String(open.error));
+    });
+    window.simLoadReplay = async (which) => {
+      if (which === 'upload') {
+        const store = await replayStore();
+        return new Promise((resolve, reject) => {
+          const get = store.transaction('replays').objectStore('replays').get('upload');
+          get.onsuccess = () => get.result ? resolve(new Uint8Array(get.result)) : reject('the replay file is no longer here: choose it again on the first page');
+          get.onerror = () => reject(String(get.error));
+        });
+      }
+      let response;
+      try {
+        response = await fetch(which);
+      } catch (error) {
+        throw `cannot fetch the replay at ${which}: ${error}`;
+      }
+      if (!response.ok) throw `cannot fetch the replay at ${which}: ${response.status} ${response.statusText}`;
+      return new Uint8Array(await response.arrayBuffer());
+    };
+    window.simSaveReplay = (name, bytes) => {
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+    document.getElementById('replay-file').addEventListener('change', async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const bytes = await file.arrayBuffer();
+      const store = await replayStore();
+      const put = store.transaction('replays', 'readwrite').objectStore('replays').put(bytes, 'upload');
+      put.onsuccess = () => { location.search = '?replay=upload'; };
+      put.onerror = () => { document.getElementById('replay-hint').textContent = `This browser would not keep the file: ${put.error}`; };
     });
     // Leave out empty fields, so that a blank seed means the default one.
     document.getElementById('setup').addEventListener('submit', (event) => {
