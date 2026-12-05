@@ -1779,6 +1779,7 @@ fn run_set_pieces(options: &Options, directory: &std::path::Path) {
 /// enemy within `FIGHT_REACH`, or before any are, halfway between the closest two. Aircraft count
 /// only where nothing on the ground or at sea is fighting yet, so that a few planes deep over
 /// the enemy do not pull the camera off the battle line.
+#[cfg(not(target_arch = "wasm32"))]
 fn fight_focus(snapshot: &sim_engine::sim::world::SimSnapshot, blueprints: &BlueprintDb) -> Option<[f64; 2]> {
     const FIGHT_REACH: f64 = 700.0;
     let surface = |unit: &&sim_engine::sim::world::UnitView| unit.blueprint == u16::MAX || !blueprints.get(BlueprintId(unit.blueprint)).is_air();
