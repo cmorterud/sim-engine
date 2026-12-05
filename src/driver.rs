@@ -11,15 +11,18 @@ use std::time::Duration;
 use std::{
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
     sync::mpsc::{self, Receiver, Sender},
+    sync::Mutex,
     thread::{self, JoinHandle},
 };
 
 use web_time::Instant;
 
-use crate::ai::{advance_ai_vs_ai, AiBrain, Difficulty};
+use crate::ai::{ai_commands, AiBrain, Difficulty};
 use crate::ai_strategy::Strategy;
 use crate::campaign::Director;
-use crate::sim::commands::SimCommand;
+use crate::replay::{Replay, ReplayHeader, Timeline};
+use crate::sim::commands::{PlayerCommand, SimCommand};
+use crate::sim::components::PlayerId;
 use crate::sim::components::Team;
 use crate::sim::scenario::{advance_scripted, Scenario};
 use crate::sim::world::{SimSnapshot, SimWorld};
@@ -28,6 +31,25 @@ pub const TICK_DURATION: Duration = Duration::from_millis(100);
 
 /// The fastest a watched match can play, in ticks per tick of real time.
 pub const MAX_SPEED: u32 = 16;
+
+/// Copies of a replay's world its timeline keeps for seeking (`replay::Timeline`): fewer in
+/// the browser, where memory is tighter. A copy of a large team match takes about 11 MB.
+#[cfg(not(target_arch = "wasm32"))]
+const TIMELINE_COPIES: usize = 20;
+#[cfg(target_arch = "wasm32")]
+const TIMELINE_COPIES: usize = 10;
+
+/// Ticks a seek plays between looks for a newer seek and the stop signal.
+#[cfg(not(target_arch = "wasm32"))]
+const SEEK_CHUNK: u32 = 20;
+
+/// How often a long seek shows where it has got to.
+#[cfg(not(target_arch = "wasm32"))]
+const SEEK_VIEW_INTERVAL: Duration = Duration::from_millis(250);
+
+/// No seek asked for.
+#[cfg(not(target_arch = "wasm32"))]
+const NO_SEEK: u32 = u32::MAX;
 
 /// A viewer as one number, for sharing between threads: 0 for everything, 1 Blue, 2 Red.
 #[cfg(not(target_arch = "wasm32"))]
@@ -66,6 +88,8 @@ pub enum CommandSource {
     /// Two scripted opponents, stopping after a fixed number of ticks or at the end of the match.
     /// The same match the soak plays for the seed, so watching one replays it.
     AiVsAi { seed: u64, ticks: u32 },
+    /// A saved match, played back to where its recording ends.
+    Replay(&'static Replay),
     /// The player commands Blue through `SimDriver::send`, against the script of the campaign
     /// level at this position in `sim::campaign::all()` (`campaign::Director`). Its world must be
     /// that level's.
@@ -101,6 +125,7 @@ pub struct SimDriver {
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     controls: Arc<Controls>,
+    recording: Arc<Mutex<Option<Replay>>>,
     thread: Option<JoinHandle<DriverResult>>,
 }
 
@@ -110,6 +135,10 @@ pub struct SimDriver {
 struct Controls {
     viewer: std::sync::atomic::AtomicU8,
     speed: AtomicU32,
+    /// A tick of a replay to go to, or `NO_SEEK`.
+    seek_target: AtomicU32,
+    /// Whether a seek is asked for or under way.
+    seeking: AtomicBool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -120,6 +149,14 @@ impl SimDriver {
     }
 
     pub fn start_with(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions) -> Self {
+        Self::start_recorded(scenario, source, paced, options, None)
+    }
+
+    /// `start_with`, recording every command applied into a replay with this header, when
+    /// there is one (`SimDriver::replay`).
+    pub fn start_recorded(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions, record: Option<ReplayHeader>) -> Self {
+        let recording = Arc::new(Mutex::new(record.map(Replay::new)));
+        let thread_recording = Arc::clone(&recording);
         let (command_sender, command_receiver) = mpsc::channel();
         let (snapshot_sender, snapshot_receiver) = mpsc::channel();
         let tick_micros = Arc::new(AtomicU32::new(0));
@@ -128,12 +165,12 @@ impl SimDriver {
         let thread_stop = Arc::clone(&stop);
         let paused = Arc::new(AtomicBool::new(options.start_paused));
         let thread_paused = Arc::clone(&paused);
-        let controls = Arc::new(Controls { viewer: std::sync::atomic::AtomicU8::new(viewer_code(options.viewer)), speed: AtomicU32::new(1) });
+        let controls = Arc::new(Controls { viewer: std::sync::atomic::AtomicU8::new(viewer_code(options.viewer)), speed: AtomicU32::new(1), seek_target: AtomicU32::new(NO_SEEK), seeking: AtomicBool::new(false) });
         let thread_controls = Arc::clone(&controls);
         let thread = thread::Builder::new()
             .name("simulation".into())
             .spawn(move || {
-                run(scenario, source, paced, options, &command_receiver, &snapshot_sender, &thread_micros, &thread_stop, &thread_paused, &thread_controls)
+                run(scenario, source, paced, options, &command_receiver, &snapshot_sender, &thread_micros, &thread_stop, &thread_paused, &thread_controls, &thread_recording)
             })
             .expect("simulation thread starts");
         Self {
@@ -143,8 +180,14 @@ impl SimDriver {
             stop,
             paused,
             controls,
+            recording,
             thread: Some(thread),
         }
+    }
+
+    /// The match so far, as a replay, if it is being recorded.
+    pub fn replay(&self) -> Option<Replay> {
+        self.recording.lock().expect("the simulation thread does not panic holding it").clone()
     }
 
     pub fn send(&self, command: SimCommand) {
@@ -185,6 +228,19 @@ impl SimDriver {
         self.controls.speed.load(Ordering::Relaxed)
     }
 
+    /// Goes to a tick of a replay, before or after the one shown, as fast as it can, keeping
+    /// the clock paused or running as it is. A newer seek replaces one under way. Only a
+    /// replay seeks; for any other source this does nothing.
+    pub fn seek(&self, tick: u32) {
+        self.controls.seeking.store(true, Ordering::Relaxed);
+        self.controls.seek_target.store(tick.min(NO_SEEK - 1), Ordering::Relaxed);
+    }
+
+    /// Whether a seek is under way.
+    pub fn seeking(&self) -> bool {
+        self.controls.seeking.load(Ordering::Relaxed)
+    }
+
     pub fn last_tick_micros(&self) -> u32 {
         self.tick_micros.load(Ordering::Relaxed)
     }
@@ -220,24 +276,60 @@ fn run(
     stop: &AtomicBool,
     paused: &AtomicBool,
     controls: &Controls,
+    recording: &Mutex<Option<Replay>>,
 ) -> DriverResult {
     let Scenario { mut world, opening_commands } = scenario;
     let mut brains = brains_for(&world, source);
     let mut director = director_for(&world, source);
+    let mut timeline = match source {
+        CommandSource::Replay(replay) => Some(Timeline::new(replay, &world, TIMELINE_COPIES)),
+        _ => None,
+    };
     for _ in 0..options.fast_forward_ticks {
         if world.match_result.is_some() {
             break;
         }
-        step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
+        let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
+        record(&mut recording.lock().expect("only this thread writes it"), &world, &given);
+        if let Some(timeline) = &mut timeline {
+            timeline.note(&world);
+        }
     }
     let mut viewer = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
     let _ = snapshots.send(snapshot_of(&world, viewer, director.as_ref()));
     let mut next_tick = Instant::now();
+    // The tick a seek is playing to, and when it last showed where it had got to.
+    let mut seek_to: Option<u32> = None;
+    let mut seek_shown = Instant::now();
     loop {
         if stop.load(Ordering::Relaxed) {
             break;
         }
         let wanted = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
+        if let Some(timeline) = &mut timeline {
+            let asked = controls.seek_target.swap(NO_SEEK, Ordering::Relaxed);
+            if asked != NO_SEEK {
+                seek_to = Some(timeline.begin_seek(&mut world, asked));
+            }
+            if let Some(target) = seek_to {
+                let arrived = timeline.advance_towards(&mut world, target, SEEK_CHUNK);
+                if arrived || seek_shown.elapsed() >= SEEK_VIEW_INTERVAL {
+                    viewer = wanted;
+                    if snapshots.send(snapshot_of(&world, viewer, director.as_ref())).is_err() {
+                        break;
+                    }
+                    seek_shown = Instant::now();
+                }
+                if arrived {
+                    seek_to = None;
+                    if controls.seek_target.load(Ordering::Relaxed) == NO_SEEK {
+                        controls.seeking.store(false, Ordering::Relaxed);
+                    }
+                    next_tick = Instant::now();
+                }
+                continue;
+            }
+        }
         if paused.load(Ordering::Relaxed) || source_done(&world, source) {
             // Nothing changes, so no snapshot is sent and the last one stays on screen, unless
             // the watcher asks for another side's view of it.
@@ -258,7 +350,11 @@ fn run(
         let started = Instant::now();
         // A finished match stays on screen until the player leaves it.
         if world.match_result.is_none() {
-            step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
+            let given = step(&mut world, source, &opening_commands, commands.try_iter().collect(), &mut brains, &mut director);
+            record(&mut recording.lock().expect("only this thread writes it"), &world, &given);
+            if let Some(timeline) = &mut timeline {
+                timeline.note(&world);
+            }
         }
         tick_micros.store(started.elapsed().as_micros() as u32, Ordering::Relaxed);
         if snapshots.send(snapshot_of(&world, viewer, director.as_ref())).is_err() {
@@ -278,41 +374,52 @@ fn run(
     DriverResult { tick: world.current_tick, checksum: world.compute_checksum() }
 }
 
-/// Advances one tick from the command source, with the player's commands since the last tick.
-/// Everything that reaches the simulation goes through here.
-fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], commands: Vec<SimCommand>, brains: &mut [AiBrain], director: &mut Option<Director>) {
-    match source {
+/// Advances one tick from the command source, with the player's commands since the last tick,
+/// and returns the commands applied, each with its player. Everything that reaches the
+/// simulation goes through here.
+fn step(world: &mut SimWorld, source: CommandSource, opening: &[SimCommand], commands: Vec<SimCommand>, brains: &mut [AiBrain], director: &mut Option<Director>) -> Vec<PlayerCommand> {
+    // The one human player is player 0.
+    let human = |commands: Vec<SimCommand>| commands.into_iter().map(|command| PlayerCommand { player: PlayerId(0), command });
+    let given: Vec<PlayerCommand> = match source {
         CommandSource::Player => {
             let mut pending = if world.current_tick == 0 { opening.to_vec() } else { Vec::new() };
             pending.extend(commands);
-            world.advance_tick(&pending);
+            human(pending).collect()
         }
-        CommandSource::Script { seed, .. } => advance_scripted(world, opening, seed),
+        CommandSource::Script { seed, .. } => {
+            advance_scripted(world, opening, seed);
+            return Vec::new();
+        }
         CommandSource::PlayerVsAi { .. } => {
-            let mut pending = commands;
-            // The player is player 0; every other player is an AI, allies and enemies alike.
-            for brain in brains.iter_mut().skip(1) {
-                pending.extend(brain.think(world));
-            }
-            world.advance_tick(&pending);
+            // Every other player is an AI, allies and enemies alike.
+            let mut pending: Vec<PlayerCommand> = human(commands).collect();
+            pending.extend(ai_commands(world, brains.get_mut(1..).unwrap_or_default()));
+            pending
         }
-        CommandSource::AiVsAi { .. } => {
-            advance_ai_vs_ai(world, brains);
-        }
+        // The same commands, in the same order, as `ai::advance_ai_vs_ai`.
+        CommandSource::AiVsAi { .. } => ai_commands(world, brains),
+        CommandSource::Replay(replay) => replay.commands_at(world.current_tick).to_vec(),
+        // The level's script plays the enemy, its first player.
         CommandSource::Campaign(_) => {
-            let mut pending = commands;
+            let mut pending: Vec<PlayerCommand> = human(commands).collect();
             if let Some(director) = director.as_mut() {
-                pending.extend(director.think(world));
+                let enemy = world.first_player(crate::sim::components::Team::Red);
+                pending.extend(director.think(world).into_iter().map(|command| PlayerCommand { player: enemy, command }));
             }
-            world.advance_tick(&pending);
-            if let Some(director) = director.as_mut() {
-                director.update(world);
-            }
+            pending
         }
+    };
+    let bare: Vec<SimCommand> = given.iter().map(|given| given.command.clone()).collect();
+    world.advance_tick(&bare);
+    if let Some(director) = director.as_mut() {
+        director.update(world);
     }
+    given
 }
 
-/// The campaign level's script, for a campaign source.
+/// The campaign level's script, for a campaign source. A replay of a level plays back the
+/// script's commands from its recording, and shows no objectives: a seek back in time would
+/// leave them where they had got to.
 fn director_for(world: &SimWorld, source: CommandSource) -> Option<Director> {
     match source {
         CommandSource::Campaign(level) => Some(Director::new(level, world)),
@@ -327,12 +434,20 @@ fn snapshot_of(world: &SimWorld, viewer: Option<Team>, director: Option<&Directo
     Arc::new(snapshot)
 }
 
+/// Adds a tick's commands to the recording, if there is one. Call after the tick.
+fn record(recording: &mut Option<Replay>, world: &SimWorld, given: &[PlayerCommand]) {
+    if let Some(replay) = recording {
+        replay.record(world.current_tick - 1, given);
+        replay.after_tick(world);
+    }
+}
+
 /// The two AI opponents, for sources that have them.
 fn brains_for(world: &SimWorld, source: CommandSource) -> Vec<AiBrain> {
     let (seed, difficulty, strategy) = match source {
         CommandSource::PlayerVsAi { seed, difficulty, strategy } => (seed, difficulty, strategy),
         CommandSource::AiVsAi { seed, .. } => (seed, Difficulty::Normal, Strategy::balanced()),
-        CommandSource::Player | CommandSource::Script { .. } | CommandSource::Campaign(_) => (0, Difficulty::Normal, Strategy::balanced()),
+        CommandSource::Player | CommandSource::Script { .. } | CommandSource::Replay(_) | CommandSource::Campaign(_) => return Vec::new(),
     };
     (0..world.players.len()).map(|player| AiBrain::for_player(world, crate::sim::components::PlayerId(player as u8), seed, difficulty, strategy)).collect()
 }
@@ -341,6 +456,7 @@ fn brains_for(world: &SimWorld, source: CommandSource) -> Vec<AiBrain> {
 fn source_done(world: &SimWorld, source: CommandSource) -> bool {
     match source {
         CommandSource::Script { ticks, .. } | CommandSource::AiVsAi { ticks, .. } => world.current_tick >= ticks || world.match_result.is_some(),
+        CommandSource::Replay(replay) => world.current_tick >= replay.end.tick || world.match_result.is_some(),
         CommandSource::Player | CommandSource::PlayerVsAi { .. } | CommandSource::Campaign(_) => false,
     }
 }
@@ -369,6 +485,11 @@ struct Inline {
     snapshots: std::collections::VecDeque<Arc<SimSnapshot>>,
     next_tick: Instant,
     tick_micros: u32,
+    recording: Option<Replay>,
+    /// A replay's copies for seeking, and the seek asked for and the one under way.
+    timeline: Option<Timeline>,
+    seek_asked: Option<u32>,
+    seek_to: Option<u32>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -379,14 +500,29 @@ impl SimDriver {
     }
 
     pub fn start_with(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions) -> Self {
+        Self::start_recorded(scenario, source, paced, options, None)
+    }
+
+    /// `start_with`, recording every command applied into a replay with this header, when
+    /// there is one (`SimDriver::replay`).
+    pub fn start_recorded(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions, record_header: Option<ReplayHeader>) -> Self {
         let Scenario { mut world, opening_commands } = scenario;
         let mut brains = brains_for(&world, source);
         let mut director = director_for(&world, source);
+        let mut recording = record_header.map(Replay::new);
+        let mut timeline = match source {
+            CommandSource::Replay(replay) => Some(Timeline::new(replay, &world, TIMELINE_COPIES)),
+            _ => None,
+        };
         for _ in 0..options.fast_forward_ticks {
             if world.match_result.is_some() {
                 break;
             }
-            step(&mut world, source, &opening_commands, Vec::new(), &mut brains, &mut director);
+            let given = step(&mut world, source, &opening_commands, Vec::new(), &mut brains, &mut director);
+            record(&mut recording, &world, &given);
+            if let Some(timeline) = &mut timeline {
+                timeline.note(&world);
+            }
         }
         let first = snapshot_of(&world, options.viewer, director.as_ref());
         Self {
@@ -406,8 +542,17 @@ impl SimDriver {
                 snapshots: std::collections::VecDeque::from([first]),
                 next_tick: Instant::now(),
                 tick_micros: 0,
+                recording,
+                timeline,
+                seek_asked: None,
+                seek_to: None,
             }),
         }
+    }
+
+    /// The match so far, as a replay, if it is being recorded.
+    pub fn replay(&self) -> Option<Replay> {
+        self.state.borrow().recording.clone()
     }
 
     pub fn send(&self, command: SimCommand) {
@@ -453,6 +598,21 @@ impl SimDriver {
         self.state.borrow().speed
     }
 
+    /// Goes to a tick of a replay, a frame's worth of work at a time. A newer seek replaces
+    /// one under way. Only a replay seeks.
+    pub fn seek(&self, tick: u32) {
+        let mut state = self.state.borrow_mut();
+        if state.timeline.is_some() {
+            state.seek_asked = Some(tick);
+        }
+    }
+
+    /// Whether a seek is under way.
+    pub fn seeking(&self) -> bool {
+        let state = self.state.borrow();
+        state.seek_asked.is_some() || state.seek_to.is_some()
+    }
+
     pub fn last_tick_micros(&self) -> u32 {
         self.state.borrow().tick_micros
     }
@@ -476,6 +636,24 @@ impl Inline {
     fn advance(&mut self) {
         const FRAME_TICK_BUDGET: Duration = Duration::from_millis(12);
         let started = Instant::now();
+        if let Some(timeline) = &mut self.timeline {
+            if let Some(asked) = self.seek_asked.take() {
+                self.seek_to = Some(timeline.begin_seek(&mut self.world, asked));
+            }
+            if let Some(target) = self.seek_to {
+                let mut arrived = false;
+                while !arrived && started.elapsed() < FRAME_TICK_BUDGET {
+                    arrived = timeline.advance_towards(&mut self.world, target, 5);
+                }
+                self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));
+                if arrived {
+                    self.seek_to = None;
+                    self.finished = false;
+                    self.next_tick = Instant::now();
+                }
+                return;
+            }
+        }
         for _ in 0..self.speed {
             if !self.advance_one() || started.elapsed() > FRAME_TICK_BUDGET {
                 break;
@@ -501,7 +679,11 @@ impl Inline {
         // A finished match stays on screen until the player leaves it.
         if self.world.match_result.is_none() {
             let commands = std::mem::take(&mut self.pending);
-            step(&mut self.world, self.source, &self.opening, commands, &mut self.brains, &mut self.director);
+            let given = step(&mut self.world, self.source, &self.opening, commands, &mut self.brains, &mut self.director);
+            record(&mut self.recording, &self.world, &given);
+            if let Some(timeline) = &mut self.timeline {
+                timeline.note(&self.world);
+            }
         }
         self.tick_micros = started.elapsed().as_micros() as u32;
         self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));

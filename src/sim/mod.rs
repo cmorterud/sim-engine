@@ -9,6 +9,7 @@ pub mod combat;
 pub mod commands;
 pub mod components;
 pub mod config;
+pub mod ecs_copy;
 pub mod enhancements;
 pub mod exotic;
 pub mod flowfield;

@@ -633,7 +633,8 @@ fn debris_at(world: &mut SimWorld, kind: &str, at: Vec2Fp) -> SimId {
     shoot(world, from, at, fp_int(20), source, Team::Blue);
     run_until_projectiles_gone(world, 40);
     assert!(world.unit_entity(victim).is_none(), "the victim should be destroyed");
-    world.ecs.despawn(world.unit_entity(source).unwrap()).unwrap();
+    let entity = world.unit_entity(source).unwrap();
+    world.ecs.despawn(entity).unwrap();
     world.units.retain(|unit| unit.0 != source);
     world.wrecks.last().expect("it left debris").0
 }

@@ -100,6 +100,7 @@ struct PortalEdge {
 }
 
 /// Reusable Dijkstra state for one sector.
+#[derive(Clone)]
 struct SectorSearch {
     values: Vec<u32>,
     directions: Vec<u8>,
@@ -187,6 +188,7 @@ impl SectorSearch {
 }
 
 /// A built sector flow field: one direction code per cell.
+#[derive(Clone)]
 struct Field {
     directions: Box<[u8]>,
     route: u32,
@@ -195,6 +197,7 @@ struct Field {
     last_used: u32,
 }
 
+#[derive(Clone)]
 struct Route {
     goal: Vec2Fp,
     goal_cell: (usize, usize),
@@ -337,6 +340,7 @@ fn enqueue(queues: &mut Vec<VecDeque<(u32, u32)>>, owner: usize, id: u32, sector
     queues[owner].push_back((id, sector));
 }
 
+#[derive(Clone)]
 pub struct FlowField {
     /// Whose ground this field paths over: land, or water for ships.
     class: MoveClass,
