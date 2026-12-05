@@ -34,8 +34,8 @@ after(() => dev && process.kill(-dev.pid, "SIGTERM"));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A client that queues every message it receives and can wait for the next of a kind. */
-function client(id, token) {
-  const socket = new WebSocket(`ws://127.0.0.1:${PORT}/api/matches/${id}/ws`);
+function client(id, token, url = `ws://127.0.0.1:${PORT}/api/matches/${id}/ws`) {
+  const socket = new WebSocket(url);
   const inbox = [];
   const waiters = [];
   socket.addEventListener("message", (event) => {
@@ -174,4 +174,21 @@ test("a client on another build is refused", async () => {
   const reply = new Promise((resolve) => socket.addEventListener("message", (e) => resolve(JSON.parse(e.data))));
   socket.send(JSON.stringify({ t: "hello", protocol: 1, version: "other-build", name: "Old" }));
   assert.match((await reply).message, /build test-build/);
+});
+
+test("a host creates and joins a match in one WebSocket", async () => {
+  const settings = { seed: 3, map: "Skirmish", per_team: 1, fog: true, version: VERSION };
+  const hostUrl = `ws://127.0.0.1:${PORT}/api/host?name=Hosted&settings=${encodeURIComponent(JSON.stringify(settings))}`;
+  const a = client(null, undefined, hostUrl);
+  await a.hello("Ann");
+  const welcome = await a.next((m) => m.t === "welcome");
+  assert.equal(welcome.slot, 0);
+  assert.match(welcome.match_id, /^[a-z0-9]{10}$/);
+  const listed = await (await fetch(`${BASE}/api/matches`)).json();
+  assert.equal(listed.find((m) => m.id === welcome.match_id)?.name, "Hosted");
+  const b = client(welcome.match_id);
+  await b.hello("Ben");
+  assert.equal((await b.next((m) => m.t === "start")).settings.seed, 3);
+  a.send({ t: "leave" });
+  b.send({ t: "leave" });
 });

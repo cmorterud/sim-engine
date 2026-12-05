@@ -43,7 +43,7 @@ export type ClientMessage =
   | { t: "ping"; id: number };
 
 export type ServerMessage =
-  | { t: "welcome"; slot: number; token: string; settings: MatchSettings; players: PlayerInfo[] }
+  | { t: "welcome"; match_id: string; slot: number; token: string; settings: MatchSettings; players: PlayerInfo[] }
   | { t: "players"; players: PlayerInfo[] }
   | { t: "start"; settings: MatchSettings; players: PlayerInfo[]; turn_ms: number; hash_every: number }
   | { t: "turn"; turn: number; commands: PlayerCommand[] }

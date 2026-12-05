@@ -158,7 +158,7 @@ export class Match extends DurableObject<Env> {
       }
     }
     this.sockets.set(socket, seat.slot);
-    this.send(socket, { t: "welcome", slot: seat.slot, token: seat.token, settings: meta.settings, players: this.players() });
+    this.send(socket, { t: "welcome", match_id: meta.id, slot: seat.slot, token: seat.token, settings: meta.settings, players: this.players() });
     if (meta.phase === "running") {
       this.send(socket, this.startMessage());
       this.send(socket, { t: "catchup", turns: this.log(), next_turn: meta.nextTurn });
