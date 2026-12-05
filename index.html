@@ -545,6 +545,7 @@
       link.download = `${id}.toml`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
     // Replays (src/main.rs, web_replay): a chosen file is kept in the browser's IndexedDB and
     // the game started with ?replay=upload, which reads it back; any other ?replay= is fetched.
     const replayStore = () => new Promise((resolve, reject) => {
