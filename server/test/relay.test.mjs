@@ -1,0 +1,194 @@
+// Plays two fake clients through the relay under `wrangler dev`: create a match, both join, the
+// match starts, orders land in turns in slot order, a checksum mismatch is reported, and a
+// player who drops comes back to the whole log. Run with `npm test`.
+
+import { spawn } from "node:child_process";
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+
+// RELAY_PORT runs against a `wrangler dev` you started yourself.
+const PORT = Number(process.env.RELAY_PORT) || 8790 + Math.floor(Math.random() * 100);
+const BASE = `http://127.0.0.1:${PORT}`;
+const VERSION = "test-build";
+let dev;
+
+before(async () => {
+  if (process.env.RELAY_PORT) return;
+  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", `.wrangler/test-${PORT}`], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
+  let log = "";
+  dev.stdout.on("data", (d) => (log += d));
+  dev.stderr.on("data", (d) => (log += d));
+  for (let i = 0; i < 120; i++) {
+    try {
+      const response = await fetch(`${BASE}/api/health`);
+      if (response.ok) return;
+    } catch {}
+    await sleep(500);
+  }
+  throw new Error(`wrangler dev did not start:\n${log}`);
+});
+
+// wrangler starts its own children, so stop the whole process group.
+after(() => dev && process.kill(-dev.pid, "SIGTERM"));
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A client that queues every message it receives and can wait for the next of a kind. */
+function client(id, token, url = `ws://127.0.0.1:${PORT}/api/matches/${id}/ws`) {
+  const socket = new WebSocket(url);
+  const inbox = [];
+  const waiters = [];
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data);
+    inbox.push(message);
+    for (const waiter of [...waiters]) waiter();
+  });
+  const opened = new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve);
+    socket.addEventListener("error", reject);
+  });
+  return {
+    socket,
+    inbox,
+    async hello(name) {
+      await opened;
+      socket.send(JSON.stringify({ t: "hello", protocol: 1, version: VERSION, name, token }));
+    },
+    send(message) {
+      socket.send(JSON.stringify(message));
+    },
+    /** The next message matching, taken out of the inbox. */
+    next(match, timeout = 5000) {
+      return new Promise((resolve, reject) => {
+        const look = () => {
+          const index = inbox.findIndex(match);
+          if (index >= 0) {
+            waiters.splice(waiters.indexOf(look), 1);
+            clearTimeout(timer);
+            resolve(inbox.splice(index, 1)[0]);
+          }
+        };
+        const timer = setTimeout(() => {
+          waiters.splice(waiters.indexOf(look), 1);
+          reject(new Error(`timed out; inbox: ${JSON.stringify(inbox.slice(-5))}`));
+        }, timeout);
+        waiters.push(look);
+        look();
+      });
+    },
+  };
+}
+
+async function createMatch() {
+  const response = await fetch(`${BASE}/api/matches`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "test", settings: { seed: 7, map: "Skirmish", per_team: 1, fog: true, version: VERSION } }),
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+test("two players play through a match", async () => {
+  const match = await createMatch();
+  assert.equal(match.phase, "waiting");
+  const listed = await (await fetch(`${BASE}/api/matches`)).json();
+  assert.ok(listed.some((m) => m.id === match.id), "a new match is listed");
+
+  const a = client(match.id);
+  await a.hello("Ann");
+  const welcomeA = await a.next((m) => m.t === "welcome");
+  assert.equal(welcomeA.slot, 0);
+
+  const b = client(match.id);
+  await b.hello("Ben");
+  const welcomeB = await b.next((m) => m.t === "welcome");
+  assert.equal(welcomeB.slot, 1);
+
+  const startA = await a.next((m) => m.t === "start");
+  await b.next((m) => m.t === "start");
+  assert.equal(startA.settings.seed, 7);
+  assert.equal(startA.turn_ms, 100);
+  const after = await (await fetch(`${BASE}/api/matches`)).json();
+  assert.ok(!after.some((m) => m.id === match.id), "a full match leaves the list");
+
+  // Turns arrive in order, about every 100 ms.
+  const first = await a.next((m) => m.t === "turn");
+  assert.equal(first.turn, 0);
+  const t0 = Date.now();
+  await a.next((m) => m.t === "turn" && m.turn === 10);
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed > 700 && elapsed < 1600, `ten turns took ${elapsed} ms`);
+
+  // Ben's order sent first still lands after Ann's in the same turn: slot order.
+  b.send({ t: "orders", commands: [{ Stop: { units: [2] } }] });
+  a.send({ t: "orders", commands: [{ Stop: { units: [1] } }, { Stop: { units: [3] } }] });
+  const withOrders = await a.next((m) => m.t === "turn" && m.commands.length > 0);
+  const sameOnB = await b.next((m) => m.t === "turn" && m.turn === withOrders.turn);
+  assert.deepEqual(withOrders.commands.map((c) => c.player), [0, 0, 1]);
+  assert.deepEqual(sameOnB.commands, withOrders.commands);
+
+  // Matching checksums pass quietly; a mismatch is reported to both.
+  a.send({ t: "hash", tick: 100, checksum: "123" });
+  b.send({ t: "hash", tick: 100, checksum: "123" });
+  a.send({ t: "hash", tick: 200, checksum: "123" });
+  b.send({ t: "hash", tick: 200, checksum: "999" });
+  const desync = await a.next((m) => m.t === "desync");
+  assert.equal(desync.tick, 200);
+  assert.ok(!a.inbox.some((m) => m.t === "desync" && m.tick === 100));
+
+  // Ben drops and comes back with his token: same seat, and the whole log to catch up on.
+  b.socket.close();
+  await a.next((m) => m.t === "players" && m.players.some((p) => p.slot === 1 && !p.connected));
+  const back = client(match.id, welcomeB.token);
+  await back.hello("Ben");
+  const rewelcome = await back.next((m) => m.t === "welcome");
+  assert.equal(rewelcome.slot, 1);
+  await back.next((m) => m.t === "start");
+  const catchup = await back.next((m) => m.t === "catchup");
+  assert.ok(catchup.turns.some((t) => t.turn === withOrders.turn), "the log holds the turn with orders");
+  assert.ok(catchup.next_turn > withOrders.turn);
+  const live = await back.next((m) => m.t === "turn");
+  assert.ok(live.turn >= catchup.next_turn);
+
+  // The replay holds the same orders.
+  const replay = await (await fetch(`${BASE}/api/matches/${match.id}/replay`)).json();
+  assert.deepEqual(replay.ticks.find((t) => t.tick === withOrders.turn).commands, withOrders.commands);
+
+  // A third player is turned away, and so is a client on another build.
+  const late = client(match.id);
+  await late.hello("Cat");
+  assert.match((await late.next((m) => m.t === "error")).message, /full/);
+
+  a.send({ t: "leave" });
+  back.send({ t: "leave" });
+  await sleep(300);
+  const ended = await (await fetch(`${BASE}/api/matches/${match.id}`)).json();
+  assert.equal(ended.phase, "ended");
+});
+
+test("a client on another build is refused", async () => {
+  const match = await createMatch();
+  const socket = new WebSocket(`ws://127.0.0.1:${PORT}/api/matches/${match.id}/ws`);
+  await new Promise((resolve) => socket.addEventListener("open", resolve));
+  const reply = new Promise((resolve) => socket.addEventListener("message", (e) => resolve(JSON.parse(e.data))));
+  socket.send(JSON.stringify({ t: "hello", protocol: 1, version: "other-build", name: "Old" }));
+  assert.match((await reply).message, /build test-build/);
+});
+
+test("a host creates and joins a match in one WebSocket", async () => {
+  const settings = { seed: 3, map: "Skirmish", per_team: 1, fog: true, version: VERSION };
+  const hostUrl = `ws://127.0.0.1:${PORT}/api/host?name=Hosted&settings=${encodeURIComponent(JSON.stringify(settings))}`;
+  const a = client(null, undefined, hostUrl);
+  await a.hello("Ann");
+  const welcome = await a.next((m) => m.t === "welcome");
+  assert.equal(welcome.slot, 0);
+  assert.match(welcome.match_id, /^[a-z0-9]{10}$/);
+  const listed = await (await fetch(`${BASE}/api/matches`)).json();
+  assert.equal(listed.find((m) => m.id === welcome.match_id)?.name, "Hosted");
+  const b = client(welcome.match_id);
+  await b.hello("Ben");
+  assert.equal((await b.next((m) => m.t === "start")).settings.seed, 3);
+  a.send({ t: "leave" });
+  b.send({ t: "leave" });
+});

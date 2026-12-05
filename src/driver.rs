@@ -19,6 +19,7 @@ use web_time::Instant;
 
 use crate::ai::{ai_commands, AiBrain, Difficulty};
 use crate::ai_strategy::Strategy;
+use crate::net::OnlineMatch;
 use crate::replay::{Replay, ReplayHeader, Timeline};
 use crate::sim::commands::{PlayerCommand, SimCommand};
 use crate::sim::components::PlayerId;
@@ -176,6 +177,33 @@ impl SimDriver {
             paused,
             controls,
             recording,
+            thread: Some(thread),
+        }
+    }
+
+    /// Starts an online match: ticks run as their turns arrive from the relay, not on a clock,
+    /// and commands sent go to the relay, coming back as part of a turn. Pausing, speed and
+    /// seeking do nothing online.
+    pub fn start_online(scenario: Scenario, online: OnlineMatch, viewer: Option<Team>) -> Self {
+        let (command_sender, command_receiver) = mpsc::channel();
+        let (snapshot_sender, snapshot_receiver) = mpsc::channel();
+        let tick_micros = Arc::new(AtomicU32::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (thread_micros, thread_stop) = (Arc::clone(&tick_micros), Arc::clone(&stop));
+        let controls = Arc::new(Controls { viewer: std::sync::atomic::AtomicU8::new(viewer_code(viewer)), speed: AtomicU32::new(1), seek_target: AtomicU32::new(NO_SEEK), seeking: AtomicBool::new(false) });
+        let thread_controls = Arc::clone(&controls);
+        let thread = thread::Builder::new()
+            .name("simulation".into())
+            .spawn(move || run_online(scenario, online, &command_receiver, &snapshot_sender, &thread_micros, &thread_stop, &thread_controls))
+            .expect("simulation thread starts");
+        Self {
+            commands: command_sender,
+            snapshots: snapshot_receiver,
+            tick_micros,
+            stop,
+            paused: Arc::new(AtomicBool::new(false)),
+            controls,
+            recording: Arc::new(Mutex::new(None)),
             thread: Some(thread),
         }
     }
@@ -368,6 +396,60 @@ fn run(
     DriverResult { tick: world.current_tick, checksum: world.compute_checksum() }
 }
 
+/// The most ticks run back to back before a snapshot goes out, when catching up on turns.
+const CATCH_UP_TICKS: u32 = 50;
+
+/// How many of the turns waiting to run to run now. One at a time keeps pace with the relay;
+/// with more than a couple waiting, this machine has fallen behind (or is catching up from the
+/// start), and runs more to close the gap.
+fn ticks_to_run(backlog: u32) -> u32 {
+    match backlog {
+        0 => 0,
+        1 | 2 => 1,
+        _ => (backlog - 1).min(CATCH_UP_TICKS),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_online(
+    scenario: Scenario,
+    mut online: OnlineMatch,
+    commands: &Receiver<SimCommand>,
+    snapshots: &Sender<Arc<SimSnapshot>>,
+    tick_micros: &AtomicU32,
+    stop: &AtomicBool,
+    controls: &Controls,
+) -> DriverResult {
+    let Scenario { mut world, opening_commands } = scenario;
+    let mut viewer = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
+    let _ = snapshots.send(Arc::new(world.snapshot_for(viewer)));
+    while !stop.load(Ordering::Relaxed) {
+        online.send(commands.try_iter().collect());
+        online.poll(world.current_tick);
+        let wanted = viewer_from_code(controls.viewer.load(Ordering::Relaxed));
+        let mut ran = false;
+        for _ in 0..ticks_to_run(online.backlog(world.current_tick)) {
+            let Some(tick_commands) = online.next_tick(&world, &opening_commands) else { break };
+            let started = Instant::now();
+            world.advance_tick(&tick_commands);
+            tick_micros.store(started.elapsed().as_micros() as u32, Ordering::Relaxed);
+            online.ran(&world);
+            ran = true;
+        }
+        if ran || wanted != viewer {
+            viewer = wanted;
+            if snapshots.send(Arc::new(world.snapshot_for(viewer))).is_err() {
+                break;
+            }
+        } else {
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+    online.leave();
+    online.poll(world.current_tick);
+    DriverResult { tick: world.current_tick, checksum: world.compute_checksum() }
+}
+
 /// Advances one tick from the command source, with the player's commands since the last tick,
 /// and returns the commands applied, each with its player. Everything that reaches the
 /// simulation goes through here.
@@ -454,6 +536,8 @@ struct Inline {
     timeline: Option<Timeline>,
     seek_asked: Option<u32>,
     seek_to: Option<u32>,
+    /// An online match's connection, which then decides when ticks run.
+    online: Option<OnlineMatch>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -508,8 +592,17 @@ impl SimDriver {
                 timeline,
                 seek_asked: None,
                 seek_to: None,
+                online: None,
             }),
         }
+    }
+
+    /// Starts an online match: ticks run as their turns arrive from the relay, and commands
+    /// sent go to the relay. Pausing and speed do nothing online.
+    pub fn start_online(scenario: Scenario, online: OnlineMatch, viewer: Option<Team>) -> Self {
+        let driver = Self::start_with(scenario, CommandSource::Player, true, DriverOptions { viewer, ..DriverOptions::default() });
+        driver.state.borrow_mut().online = Some(online);
+        driver
     }
 
     /// The match so far, as a replay, if it is being recorded.
@@ -598,6 +691,26 @@ impl Inline {
     fn advance(&mut self) {
         const FRAME_TICK_BUDGET: Duration = Duration::from_millis(12);
         let started = Instant::now();
+        if let Some(online) = self.online.as_mut() {
+            online.send(std::mem::take(&mut self.pending));
+            online.poll(self.world.current_tick);
+            let mut ran = false;
+            for _ in 0..ticks_to_run(online.backlog(self.world.current_tick)) {
+                let Some(commands) = online.next_tick(&self.world, &self.opening) else { break };
+                let tick_started = Instant::now();
+                self.world.advance_tick(&commands);
+                self.tick_micros = tick_started.elapsed().as_micros() as u32;
+                online.ran(&self.world);
+                ran = true;
+                if started.elapsed() > FRAME_TICK_BUDGET {
+                    break;
+                }
+            }
+            if ran {
+                self.snapshots.push_back(Arc::new(self.world.snapshot_for(self.viewer)));
+            }
+            return;
+        }
         if let Some(timeline) = &mut self.timeline {
             if let Some(asked) = self.seek_asked.take() {
                 self.seek_to = Some(timeline.begin_seek(&mut self.world, asked));

@@ -1,0 +1,58 @@
+// The messages between the game and the relay, as JSON text over one WebSocket per player.
+// The Rust side is src/net/protocol.rs; keep the two in step and bump PROTOCOL when they change.
+//
+// Orders are opaque here: the relay never reads a command, it only stamps it with the slot of the
+// player who sent it and the turn it lands in. Every client applies a turn's commands in the
+// order given, which is slot order and then the order each player sent them.
+
+export const PROTOCOL = 1;
+
+/** How long a turn lasts: one simulation tick. */
+export const TURN_MS = 100;
+
+/** How often clients report a world checksum, in ticks, matching the replay file's cadence. */
+export const HASH_EVERY = 100;
+
+/** What a match is played on, chosen by whoever creates it. `map` is the replay format's MapRef. */
+export interface MatchSettings {
+  seed: number;
+  map: unknown;
+  per_team: number;
+  fog: boolean;
+  /** The build both players must run: the units data hash and the engine's version. */
+  version: string;
+}
+
+export interface PlayerInfo {
+  slot: number;
+  name: string;
+  connected: boolean;
+}
+
+/** A command from one player, as the replay file stores it. */
+export interface PlayerCommand {
+  player: number;
+  command: unknown;
+}
+
+export type ClientMessage =
+  | { t: "hello"; protocol: number; version: string; name: string; token?: string }
+  | { t: "orders"; commands: unknown[] }
+  | { t: "hash"; tick: number; checksum: string }
+  | { t: "leave" }
+  | { t: "ping"; id: number };
+
+export type ServerMessage =
+  | { t: "welcome"; match_id: string; slot: number; token: string; settings: MatchSettings; players: PlayerInfo[] }
+  | { t: "players"; players: PlayerInfo[] }
+  | { t: "start"; settings: MatchSettings; players: PlayerInfo[]; turn_ms: number; hash_every: number }
+  | { t: "turn"; turn: number; commands: PlayerCommand[] }
+  | { t: "catchup"; turns: { turn: number; commands: PlayerCommand[] }[]; next_turn: number }
+  | { t: "desync"; tick: number; checksums: { slot: number; checksum: string }[] }
+  | { t: "ended"; reason: string }
+  | { t: "error"; message: string }
+  | { t: "pong"; id: number };
+
+/** The most commands one player may send in a turn, and the largest message accepted. */
+export const MAX_COMMANDS_PER_TURN = 256;
+export const MAX_MESSAGE_BYTES = 64 * 1024;
