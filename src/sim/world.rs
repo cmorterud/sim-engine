@@ -1799,6 +1799,31 @@ impl SimWorld {
             }
             return orders;
         }
+        // Units wider than the widest ship path with room round them (`clearance_for_radius`),
+        // so a group with some gets a route for each width, narrowest first, and no unit is held
+        // to a wider unit's way round.
+        let clearance_of = |world: &Self, id: SimId| {
+            world.find_unit(id).map_or(0, |(_, entity)| {
+                world.ecs.get::<&UnitStats>(entity).map_or(0, |stats| {
+                    if stats.move_class == MoveClass::Air || stats.is_structure {
+                        0
+                    } else {
+                        crate::sim::flowfield::clearance_for_radius(stats.radius)
+                    }
+                })
+            })
+        };
+        let clearances: Vec<u8> = units.iter().map(|&id| clearance_of(self, id)).collect();
+        let clearance = clearances.first().copied().unwrap_or(0);
+        if clearances.iter().any(|&other| other != clearance) {
+            let widths: BTreeSet<u8> = clearances.iter().copied().collect();
+            let mut orders = Vec::new();
+            for wanted in widths {
+                let group: Vec<SimId> = units.iter().zip(&clearances).filter(|&(_, &found)| found == wanted).map(|(&id, _)| id).collect();
+                orders.extend(self.plan_orders(&group, kind, goal, follow, from_planned_end, travel));
+            }
+            return orders;
+        }
         // Keeps the order given, because units take their orders in that order.
         let mut seen = BTreeSet::new();
         let mut members = Vec::with_capacity(units.len());
@@ -1871,7 +1896,7 @@ impl SimWorld {
                 slots.push((id, slot, 0));
             }
         }
-        let route = self.flow_field.create_route_for(class, &self.terrain, self.current_tick, goal, members.len() as u32, arrive_radius, follow, owner).or_else(|| {
+        let route = self.flow_field.create_route_for(class, clearance, &self.terrain, self.current_tick, goal, members.len() as u32, arrive_radius, follow, owner).or_else(|| {
             // Aircraft alone fly straight to the goal, so they go even where no land unit could
             // route to it, over a sea with no land at all (2026-11-24: they once ignored orders
             // there, on the balance harness's open sea).
@@ -1928,7 +1953,7 @@ impl SimWorld {
         // the spot is, with room to spare, as a member of a group order does.
         let spacing = Fp::from_bits(radius.to_bits() * RALLY_SPACING_RADII / 2);
         let arrive_radius = sqrt_wide(rally.distance_squared(&slot)) + spacing * 4;
-        let route = self.flow_field.create_route_for(class, &self.terrain, self.current_tick, rally, 1, arrive_radius, None, owner.index());
+        let route = self.flow_field.create_route_for(class, crate::sim::flowfield::clearance_for_radius(radius), &self.terrain, self.current_tick, rally, 1, arrive_radius, None, owner.index());
         let Some(route) = route else {
             return;
         };

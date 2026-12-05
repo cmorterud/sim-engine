@@ -2,6 +2,11 @@
 
 /// Terrain and cost grid resolution. Maps must be a multiple of `SECTOR_UNITS`.
 pub const TERRAIN_CELL_UNITS: i32 = 20;
+/// Units wider than this path with a clearance round them (`flowfield::clearance_for_radius`),
+/// on cost grids with every cell too near a wall for them closed. It is the battleship's and
+/// battlecruiser's 46, the widest units before the experimentals, so every unit up to them paths
+/// by its center alone as it always has (Large Footprints, GAME_SPECIFICATION.md).
+pub const WIDE_UNIT_RADIUS: i32 = 46;
 /// Flow field sector width in terrain cells.
 pub const SECTOR_CELLS: usize = 64;
 pub const SECTOR_UNITS: i32 = SECTOR_CELLS as i32 * TERRAIN_CELL_UNITS;
