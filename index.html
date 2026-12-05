@@ -262,6 +262,7 @@
         <nav aria-label="Main">
           <a href="#play" data-view-link="play">Play</a>
           <a href="?tutorial">Tutorial</a>
+          <a href="?campaign">Campaign</a>
           <a href="#watch" data-view-link="watch">Watch</a>
           <a href="?units">Unit database</a>
           <a href="https://github.com/cmorterud/sim-engine">Source</a>
@@ -290,7 +291,7 @@
       <section class="block" aria-labelledby="ways-heading">
         <div class="wrap">
           <h2 id="ways-heading">Ways to play</h2>
-          <p class="section-lede">Fight the AI, learn the ropes, watch two AIs fight it out, or dig into the numbers.</p>
+          <p class="section-lede">Fight the AI, learn the ropes, play a scripted mission, watch two AIs fight it out, or dig into the numbers.</p>
           <div class="ways">
             <a class="way main" href="#play">
               <span class="kicker">Skirmish</span>
@@ -303,6 +304,12 @@
               <strong>Tutorial</strong>
               <span class="about">Six short lessons: the controls, building an economy, what things cost and why, and which units beat which.</span>
               <span class="go">Start lesson one &rarr;</span>
+            </a>
+            <a class="way" href="?campaign">
+              <span class="kicker">Campaign</span>
+              <strong>Mission 1: The Narrows</strong>
+              <span class="about">A scripted mission with both bases already standing. Hold the crossings against the Accord's waves, take the far bank, and break their garrison, guided objective by objective.</span>
+              <span class="go">Start the mission &rarr;</span>
             </a>
             <a class="way" href="#watch">
               <span class="kicker">Spectate</span>
@@ -427,7 +434,7 @@
         <div class="view-head">
           <a class="crumb" href="#">&larr; Home</a>
           <h1 tabindex="-1">Set up a match</h1>
-          <p>Pick a map and who you play against, then start. New to the game? <a href="?tutorial">The tutorial</a> teaches it in six short lessons.</p>
+          <p>Pick a map and who you play against, then start. New to the game? <a href="?tutorial">The tutorial</a> teaches it in six short lessons, and <a href="?campaign">the campaign</a> puts it to work in a scripted mission.</p>
         </div>
 
         <form id="setup" method="get" class="setup-layout">
@@ -809,7 +816,7 @@
     // and the AI match to watch (#watch). A # never starts the game.
     const playing = location.search.length > 1;
     document.getElementById(playing ? 'status' : 'landing').hidden = false;
-    const loadingLines = { units: 'Loading the unit database', replay: 'Loading the replay', tutorial: 'Loading the tutorial', scenarios: 'Loading the playtest scenarios' };
+    const loadingLines = { units: 'Loading the unit database', replay: 'Loading the replay', tutorial: 'Loading the tutorial', campaign: 'Loading the campaign', scenarios: 'Loading the playtest scenarios' };
     for (const [param, line] of Object.entries(loadingLines)) {
       if (new URLSearchParams(location.search).has(param)) document.querySelector('#status p').firstChild.textContent = `${line}…`;
     }
