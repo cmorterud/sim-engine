@@ -21,6 +21,82 @@ pub struct ShoreField {
     distances: Vec<f32>,
 }
 
+/// How far from the water's edge the coast is rounded off, in samples: fully within the first
+/// number, not at all from the second on.
+const COAST_SMOOTH: [f64; 2] = [1.0, 3.0];
+/// How far above and below the water the ground right at its edge is drawn, at most, in world
+/// units: a low lip of beach or shallows, wherever the map's bank is steep.
+const COAST_LIP: f64 = 4.0;
+
+/// The heights the terrain is drawn from: the map's, but rounded off along the coast, so that
+/// the water's edge curves instead of stepping along the 20-unit grid wherever the ground
+/// climbs out of the water within a cell. Samples near the edge (`COAST_SMOOTH`) take a blur of
+/// those around them; the rest keep their own. Drawing only: the simulation keeps the map's.
+pub fn smooth_coast(heights: &HeightField, water_level: f64) -> HeightField {
+    let n = heights.samples();
+    let raw = heights.heights();
+    let level = water_level / heights.units_per_step();
+    let wet = |index: usize| f64::from(raw[index]) < level;
+    // How many samples away the other side of the water's edge is, up to a few.
+    let far = COAST_SMOOTH[1].ceil() as u8 + 1;
+    let mut reach = vec![far; n * n];
+    for y in 0..n {
+        for x in 0..n {
+            let here = wet(y * n + x);
+            let neighbours = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)];
+            if neighbours.iter().any(|&(nx, ny)| nx < n && ny < n && wet(ny * n + nx) != here) {
+                reach[y * n + x] = 0;
+            }
+        }
+    }
+    for _ in 0..far {
+        let before = reach.clone();
+        for y in 0..n {
+            for x in 0..n {
+                let mut best = before[y * n + x];
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                    let (nx, ny) = (x as isize + dx, y as isize + dy);
+                    if nx >= 0 && ny >= 0 && (nx as usize) < n && (ny as usize) < n {
+                        best = best.min(before[ny as usize * n + nx as usize].saturating_add(1));
+                    }
+                }
+                reach[y * n + x] = best;
+            }
+        }
+    }
+    // A 5-by-5 binomial blur, across and then along.
+    const WEIGHTS: [f64; 5] = [1.0, 4.0, 6.0, 4.0, 1.0];
+    let blur = |values: &[f64], step: [usize; 2]| -> Vec<f64> {
+        (0..n * n)
+            .map(|index| {
+                let (x, y) = (index % n, index / n);
+                let mut sum = 0.0;
+                for (offset, weight) in (-2_isize..=2).zip(WEIGHTS) {
+                    let nx = (x as isize + offset * step[0] as isize).clamp(0, n as isize - 1) as usize;
+                    let ny = (y as isize + offset * step[1] as isize).clamp(0, n as isize - 1) as usize;
+                    sum += values[ny * n + nx] * weight;
+                }
+                sum / 16.0
+            })
+            .collect()
+    };
+    // What is blurred is the height above or below the water only up to a little either way,
+    // so that deep water off a low shore does not drag the edge inland, nor a high bank push it
+    // out: the edge stays where it was on the whole, and only its steps are rounded off.
+    let lip = COAST_LIP / heights.units_per_step();
+    let values: Vec<f64> = raw.iter().map(|&height| f64::from(height)).collect();
+    let near_level: Vec<f64> = values.iter().map(|value| (value - level).clamp(-lip, lip)).collect();
+    let blurred = blur(&blur(&near_level, [1, 0]), [0, 1]);
+    let smoothed = (0..n * n)
+        .map(|index| {
+            let share = ((COAST_SMOOTH[1] - f64::from(reach[index])) / (COAST_SMOOTH[1] - COAST_SMOOTH[0])).clamp(0.0, 1.0);
+            let rounded = level + blurred[index];
+            (values[index] + (rounded - values[index]) * share).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16
+        })
+        .collect();
+    HeightField::new(n, smoothed, heights.cell_units(), heights.units_per_step())
+}
+
 impl ShoreField {
     /// The field for ground under `water_level`, or `None` if no ground is under it.
     pub fn bake(heights: &HeightField, water_level: f64) -> Option<Self> {
@@ -148,4 +224,27 @@ mod tests {
         assert_eq!(row[side - 1], 0);
         assert!((i32::from(row[30]) - 128).abs() <= 2, "the edge at x = 300 is texel 30: {}", row[30]);
     }
+    #[test]
+    fn a_stepped_coast_is_rounded_off_and_inland_is_left_alone() {
+        // A coast that steps: water west of x = 10 samples in the south half, x = 12 in the north.
+        let samples = 33;
+        let heights = (0..samples * samples)
+            .map(|index| {
+                let (x, y) = (index % samples, index / samples);
+                let edge = if y < 16 { 10 } else { 12 };
+                if x < edge { -20 } else { 20 }
+            })
+            .collect();
+        let field = HeightField::new(samples, heights, 20.0, 1.0);
+        let smoothed = smooth_coast(&field, 0.0);
+        let at = |x: usize, y: usize| smoothed.heights()[y * samples + x];
+        // Far from the edge, unchanged; at it, between the two.
+        assert_eq!(at(0, 5), -20);
+        assert_eq!(at(30, 5), 20);
+        assert!(at(10, 5).abs() < 20 && at(9, 5).abs() < 20, "the edge is softened: {} {}", at(9, 5), at(10, 5));
+        assert!(at(9, 5) < 0 && at(10, 5) > 0, "and stays where it was: {} {}", at(9, 5), at(10, 5));
+        // Where the edge steps, the samples beside the step lean towards each other.
+        assert!(at(11, 15) < 20 && at(11, 16) > -20, "the step is rounded: {} {}", at(11, 15), at(11, 16));
+    }
+
 }

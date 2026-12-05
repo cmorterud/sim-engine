@@ -20,7 +20,7 @@ use super::gpu_timing::GpuTimer;
 use super::climate::Climate;
 use super::detail::detail_levels;
 use super::land::LandField;
-use super::shore::ShoreField;
+use super::shore::{smooth_coast, ShoreField};
 use super::relief::relief_levels;
 use super::tiles::{block_indices, coast_levels, coast_reach, plan_blocks, strays, BlockLayout, BlockPlan, GridPlacement, HeightRanges, Lod, Strays, LOD_ERROR_PIXELS};
 use super::waves::wave_levels;
@@ -220,6 +220,9 @@ pub struct Renderer {
     /// What the shaders read, kept to rebuild their bindings when the shore field changes.
     bind_group_layout: wgpu::BindGroupLayout,
     height_view: wgpu::TextureView,
+    /// The heights the terrain is drawn from: the map's, with the coast rounded off once the
+    /// water level is known (`shore::smooth_coast`).
+    height_texture: wgpu::Texture,
     fog_view: wgpu::TextureView,
     fog_sampler: wgpu::Sampler,
     shore_view: wgpu::TextureView,
@@ -292,8 +295,22 @@ impl Renderer {
         self.water_level = level;
         // How far each point is from the water's edge, for the foam and wet sand. Without
         // water, one texel deep inland.
+        // The coast is drawn rounded off, and the fields that light and color the ground near it
+        // follow the heights as drawn.
         let started = Instant::now();
-        let shore = ShoreField::bake(&self.ground, f64::from(level));
+        let drawn = smooth_coast(&self.ground, f64::from(level));
+        let samples = drawn.samples() as u32;
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture { texture: &self.height_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(drawn.heights()),
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(samples * 2), rows_per_image: Some(samples) },
+            wgpu::Extent3d { width: samples, height: samples, depth_or_array_layers: 1 },
+        );
+        let relief = relief_levels(&drawn);
+        self.relief_view = half_float_texture(&self.device, &self.queue, "relief", &relief.iter().map(|level| (level.side, level.texels.as_slice())).collect::<Vec<_>>());
+        log::info!("coast rounded off in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
+        let started = Instant::now();
+        let shore = ShoreField::bake(&drawn, f64::from(level));
         log::info!("shore field baked in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         // Only a grid of every sample is drawn coarser far away (`prepare`).
         self.coast_levels = shore.as_ref().filter(|_| self.grid_size as i32 >= self.samples_per_side).and_then(|field| coast_levels(field, self.ground.samples(), self.cell_units));
@@ -301,7 +318,7 @@ impl Renderer {
         self.shore_view = r8_texture(&self.device, &self.queue, "shore", side, &bytes);
         // How the sun and sky fall on the ground, and where it is damp.
         let started = Instant::now();
-        let land = LandField::bake(&self.ground, super::land::SUN_DIRECTION, f64::from(level));
+        let land = LandField::bake(&drawn, super::land::SUN_DIRECTION, f64::from(level));
         log::info!("land map baked in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         self.land_view = rgba_texture(&self.device, &self.queue, "land", &[(land.side() as u32, land.texels())]);
         self.bind_group = make_bind_group(&self.device, &self.bind_group_layout, self);
@@ -768,6 +785,7 @@ impl Renderer {
             height_ranges,
             bind_group_layout,
             height_view,
+            height_texture,
             fog_view,
             fog_sampler,
             shore_view,
