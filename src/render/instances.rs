@@ -1266,9 +1266,19 @@ pub fn unit_look(key: &str) -> UnitLook {
         "t1_aa_turret" => UnitLook { base: Some(Shape::AntiAirMount), ..look(Shape::AntiAirGun, Some([0.35, 0.75, 0.95]), 0.9) },
         "t1_mobile_aa" => UnitLook { base: Some(Shape::WheeledHull), length: 19.0, ..look(Shape::TruckAntiAir, Some([0.30, 0.78, 0.98]), 1.0) },
         "t1_point_defense" => UnitLook { base: Some(Shape::PointDefenseBase), ..look(Shape::PointDefense, Some([0.75, 0.25, 0.85]), 0.9) },
-        _ => look(Shape::Cube, None, 0.6),
+        // An experimental is drawn as a placeholder until its designer has a model made for it
+        // (2026-12-05): a walker's body on heavy legs on land, a battleship's hull at sea, in a
+        // warning red, at its own size.
+        _ => match crate::experimentals::spec(key) {
+            Some(spec) if spec.domain == "navy" => look(Shape::Battleship, Some(EXPERIMENTAL_RED), 0.6),
+            Some(_) => UnitLook { base: Some(Shape::HeavyWalkerLegs), ..look(Shape::SiegeWalker, Some(EXPERIMENTAL_RED), 1.0) },
+            None => look(Shape::Cube, None, 0.6),
+        },
     }
 }
+
+/// What a placeholder experimental's glowing parts are tinted.
+const EXPERIMENTAL_RED: [f32; 3] = [0.95, 0.22, 0.12];
 
 /// Per-blueprint looks, indexed by raw blueprint id.
 pub fn unit_looks(blueprints: &BlueprintDb) -> Vec<UnitLook> {
@@ -2493,7 +2503,9 @@ mod tests {
             "t1_medium_tank",
             "t2_combat_engineer",
         ];
-        let shapes: Vec<Shape> = drawn().filter(|unit| !shared.contains(&unit.key.as_str())).map(|unit| unit_look(&unit.key).shape).collect();
+        // An experimental's placeholder borrows a walker's or a battleship's shape until its model
+        // is made.
+        let shapes: Vec<Shape> = drawn().filter(|unit| !shared.contains(&unit.key.as_str()) && !crate::experimentals::is_experimental(&unit.key)).map(|unit| unit_look(&unit.key).shape).collect();
         for (index, shape) in shapes.iter().enumerate() {
             assert!(!shapes[index + 1..].contains(shape), "{shape:?} is used twice");
         }
@@ -2681,7 +2693,8 @@ mod tests {
     fn every_unit_has_a_model_of_its_own() {
         let db = BlueprintDb::standard();
         let looks = unit_looks(&db);
-        let units: Vec<_> = db.iter().filter(|unit| unit.class != crate::sim::blueprints::UnitClass::Ammo).collect();
+        // An experimental's placeholder borrows another's model until its own is made.
+        let units: Vec<_> = db.iter().filter(|unit| unit.class != crate::sim::blueprints::UnitClass::Ammo && !crate::experimentals::is_experimental(&unit.key)).collect();
         for (index, first) in units.iter().enumerate() {
             for second in &units[index + 1..] {
                 let (a, b) = (&looks[usize::from(first.id.0)], &looks[usize::from(second.id.0)]);
@@ -3519,7 +3532,9 @@ mod tests {
         let db = BlueprintDb::standard();
         let looks = unit_looks(&db);
         let mut bare = Vec::new();
-        for unit in db.iter() {
+        // An experimental's placeholder has no turret of its own for each of its guns; they fire
+        // from its body until its model is made.
+        for unit in db.iter().filter(|unit| !crate::experimentals::is_experimental(&unit.key)) {
             let look = &looks[usize::from(unit.id.0)];
             for (index, gun) in look.guns.iter().enumerate() {
                 let Some(gun) = gun else { continue };

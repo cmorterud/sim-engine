@@ -925,6 +925,11 @@ pub fn unit_report(db: &BlueprintDb, key: &str) {
 
 /// Why a unit's cost is not the list's, if something else holds it (`[price_list.held]`).
 pub fn held_reason(key: &str) -> Option<String> {
+    // An experimental's cost is its designer's, and its strength is solved from its target, so the
+    // list only says what its size and spread fire are worth (2026-12-05).
+    if crate::experimentals::is_experimental(key) {
+        return Some("an experimental: its designer's cost, its strength solved from its target (experimentals::derive)".into());
+    }
     table()["price_list"]["held"].get(key).and_then(toml::Value::as_str).map(str::to_string)
 }
 

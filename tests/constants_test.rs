@@ -202,7 +202,8 @@ fn every_unit_has_its_tier_lines_radius() {
     let db = BlueprintDb::standard();
     let roles: Vec<&str> = [sim_engine::balance::t1_land_roles(), sim_engine::balance::t2_land_roles(), sim_engine::balance::t3_land_roles()].into_iter().flatten().map(|role| role.unit).collect();
     let mut checked = 0;
-    for unit in db.iter().filter(|unit| !unit.is_structure() && unit.radius.to_num::<f64>() > 0.0 && !roles.contains(&unit.key.as_str())) {
+    // An experimental takes the ground its cost of its T3 line stands on (tests/experimentals_test.rs).
+    for unit in db.iter().filter(|unit| !unit.is_structure() && unit.radius.to_num::<f64>() > 0.0 && !roles.contains(&unit.key.as_str()) && !sim_engine::experimentals::is_experimental(&unit.key)) {
         let line = if matches!(unit.class, UnitClass::Commander | UnitClass::FieldRig) {
             "rig"
         } else if unit.move_class() == MoveClass::Submarine {

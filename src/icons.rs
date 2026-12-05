@@ -335,7 +335,16 @@ impl Icon {
             "tactical_missile" => Self::TacticalMissile,
             "strategic_missile" => Self::StrategicMissile,
             "strategic_interceptor" => Self::StrategicInterceptor,
-            _ => Self::Unknown,
+            // An experimental takes its kind's icon by what it does; its four bars say T4.
+            _ => match crate::experimentals::spec(key) {
+                Some(spec) => match (spec.domain.as_str(), spec.role.as_str()) {
+                    ("navy", "artillery") => Self::for_key("t3_battleship"),
+                    ("navy", _) => Self::Warship,
+                    (_, "artillery") => Self::Artillery,
+                    _ => Self::Walker,
+                },
+                None => Self::Unknown,
+            },
         }
     }
 
@@ -604,7 +613,7 @@ pub fn ground_shapes(rect: Rect, ground: Ground) -> Vec<Shape> {
 }
 
 /// The colors of the rank bars, T1 to T3.
-pub const TIER_COLORS: [Color32; 3] = [Color32::WHITE, Color32::from_rgb(255, 212, 72), Color32::from_rgb(255, 138, 61)];
+pub const TIER_COLORS: [Color32; 4] = [Color32::WHITE, Color32::from_rgb(255, 212, 72), Color32::from_rgb(255, 138, 61), Color32::from_rgb(235, 52, 40)];
 
 /// Draws an icon to fill a build bar button: its frame and mark, large, in its role's color. The
 /// bar's tech toggle says the level, so no tab is drawn. The top left corner is left for the
@@ -858,7 +867,7 @@ pub fn shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32) -> 
 /// The tech tab: a dark tab hanging from `top`, edged in `color`, with one upright bar for each
 /// level, in the level's color.
 fn rank_tab(out: &mut Vec<Shape>, top: Pos2, half: f32, tier: u8, color: Color32) {
-    let tier = tier.min(3);
+    let tier = tier.min(4);
     let (width, height, gap, margin) = (half * BAR_WIDTH, half * BAR_HEIGHT, half * BAR_GAP, half * TAB_MARGIN);
     let bars = f32::from(tier);
     let tab = Rect::from_min_size(Pos2::new(top.x - (bars * width + (bars - 1.0) * gap) * 0.5 - margin, top.y), Vec2::new(bars * width + (bars - 1.0) * gap + margin * 2.0, height + margin * 2.0));
@@ -1103,7 +1112,7 @@ mod tests {
         // One bar more for each level, in the level's own color.
         let drawn = |tier: u8| shapes(Pos2::ZERO, 10.0, Icon::Scout, tier, Color32::WHITE);
         assert_eq!(drawn(3).len() - drawn(1).len(), 2);
-        for tier in 1..=3_u8 {
+        for tier in 1..=4_u8 {
             let bars = drawn(tier).into_iter().filter(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == TIER_COLORS[usize::from(tier - 1)])).count();
             assert_eq!(bars, usize::from(tier), "T{tier}");
         }
@@ -1181,7 +1190,7 @@ mod tests {
     #[test]
     fn every_icon_lies_within_its_click_area() {
         for icon in Icon::ALL {
-            for tier in 0..=3 {
+            for tier in 0..=4 {
                 let mut bounds = Rect::NOTHING;
                 for shape in shapes(Pos2::ZERO, map_half(icon), icon, tier, Color32::WHITE) {
                     bounds = bounds.union(shape.visual_bounding_rect());

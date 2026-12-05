@@ -9,6 +9,7 @@ use sim_engine::stat_sources::{cited_code, cited_targets, derived, stat_source, 
 const TARGETS: &str = include_str!("../data/balance_targets.toml");
 const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
+const EXPERIMENTALS: &str = include_str!("../src/experimentals.rs");
 
 /// Unit families not derived yet. A pass that derives some lowers this; nothing raises it.
 const NOT_DERIVED_YET: usize = 0;
@@ -97,7 +98,8 @@ fn every_citation_resolves() {
                 let code = match module.as_str() {
                     "balance" => BALANCE,
                     "price_list" => PRICE_LIST,
-                    other => panic!("{}'s {} cites {other}::{function}: only balance and price_list are cited", unit.key, family.key()),
+                    "experimentals" => EXPERIMENTALS,
+                    other => panic!("{}'s {} cites {other}::{function}: only balance, price_list and experimentals are cited", unit.key, family.key()),
                 };
                 assert!(code.contains(&format!("fn {function}(")), "{}'s {} cites {module}::{function}, which does not exist", unit.key, family.key());
             }

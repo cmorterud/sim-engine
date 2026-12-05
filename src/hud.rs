@@ -645,7 +645,9 @@ mod tests {
         let db = crate::sim::blueprints::BlueprintDb::standard();
         let (tile, columns, keys) = portrait_index();
         assert_eq!((tile, columns), (96, 12));
-        for unit in db.iter().filter(|unit| unit.class != crate::sim::blueprints::UnitClass::Ammo) {
+        // An experimental's placeholder has no portrait until its model is made; its button shows
+        // its symbol, as every button does without the sheet.
+        for unit in db.iter().filter(|unit| unit.class != crate::sim::blueprints::UnitClass::Ammo && !crate::experimentals::is_experimental(&unit.key)) {
             assert!(keys.contains(&unit.key.as_str()), "{} has no portrait: run `cargo run --release --example portrait_sheet`", unit.key);
         }
         let decoder = png::Decoder::new(PORTRAIT_SHEET);

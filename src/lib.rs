@@ -5,6 +5,7 @@ pub mod ai_strategy;
 pub mod audio;
 pub mod balance;
 pub mod driver;
+pub mod experimentals;
 pub mod hud;
 pub mod icons;
 pub mod input;

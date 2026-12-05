@@ -997,7 +997,7 @@ pub fn apply(db: &BlueprintDb, anchor: &Anchor, role: &Role, strength: f64) -> B
 /// `measure` rises with strength if `rising`, and falls otherwise. It rises or falls in steps,
 /// where a shot just becomes enough to kill in one fewer hit, so this keeps the nearest measured,
 /// not the middle of the last step.
-fn nearest_strength(target: f64, rising: bool, mut measure: impl FnMut(f64) -> f64) -> f64 {
+pub fn nearest_strength(target: f64, rising: bool, mut measure: impl FnMut(f64) -> f64) -> f64 {
     let (mut low, mut high) = (-3.0f64, 3.0f64);
     let mut nearest = (f64::INFINITY, 1.0);
     for _ in 0..12 {

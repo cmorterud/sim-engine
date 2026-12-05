@@ -553,6 +553,7 @@ impl SimWorld {
                     aimed: false,
                     due: false,
                     lobbed: weapon.lobbed,
+                    spreads: unit.tier >= super::world::SPREAD_FIRE_TIER,
                 })
                 .collect();
             self.ecs.insert_one(entity, super::components::ExtraWeapons(extras)).expect("entity was just spawned");
