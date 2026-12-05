@@ -542,9 +542,9 @@ impl Renderer {
             .copied()
             .find(wgpu::TextureFormat::is_srgb)
             .unwrap_or(capabilities.formats[0]);
-        // Everything draws in linear light into an sRGB target, which encodes it for the screen.
-        // A WebGPU canvas offers only plain formats, so it is drawn through an sRGB view of one;
-        // drawn into the plain format itself, every color came out too dark.
+        // Everything draws into an sRGB target, as on the desktop. A WebGPU canvas offers only
+        // plain formats, so it is drawn through an sRGB view of one; drawn into the plain format
+        // itself, the interface's pictures, such as the minimap, came out darker than elsewhere.
         let format = surface_format.add_srgb_suffix();
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
