@@ -177,7 +177,8 @@ Usage: sim-engine [options]
                        stillwater, or scattered_isles,
                        for any of the modes above, or playtest: a sandbox with 5 of every
                        unit and no commander, against two coastal bases that a turtling
-                       AI holds
+                       AI holds; or a map file of your own, a path ending in .toml laid
+                       out as data/maps' files are (docs/map-files.md)
   --generate <kind>    Play on a map made for the match: passes (a mountain range crossed by
                        valleys), central_lake (a lake ringed by land), or islands (a home
                        island each, and no land route). The same settings and map seed
@@ -579,6 +580,30 @@ fn parse_options() -> Result<Option<Options>, String> {
     Ok(Some(options))
 }
 
+/// The text of a map file (`MapSettings::from_file`), where `--map` names one: a path ending
+/// in `.toml`. Nothing where it names a map that comes with the game.
+#[cfg(not(target_arch = "wasm32"))]
+fn map_file_text(name: &std::path::Path) -> Option<Result<String, String>> {
+    let is_file = name.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("toml"));
+    is_file.then(|| std::fs::read_to_string(name).map_err(|error| format!("the map file {} cannot be read: {error}", name.display())))
+}
+
+/// The storage key the page keeps a picked map file under.
+#[cfg(target_arch = "wasm32")]
+const MAP_FILE_KEY: &str = "sim-engine-map-file";
+
+/// In the browser, `?map=file` plays the map file the player picked on the page, which keeps
+/// it in the browser's storage (index.html), so that reloading plays it again.
+#[cfg(target_arch = "wasm32")]
+fn map_file_text(name: &std::path::Path) -> Option<Result<String, String>> {
+    (name.to_str() == Some("file")).then(|| {
+        web_sys::window()
+            .and_then(|window| window.local_storage().ok().flatten())
+            .and_then(|storage| storage.get_item(MAP_FILE_KEY).ok().flatten())
+            .ok_or_else(|| "no map file was picked: pick one on the setup page".to_string())
+    })
+}
+
 /// Why a match cannot start, from options that ask for one that cannot be: a map or scenario
 /// that does not exist, or a map that cannot be generated. In a terminal it is printed, and the
 /// program exits failing. In the browser, where the page has already put up its loading line
@@ -687,6 +712,16 @@ fn main() {
         }
         None => MapSource::Skirmish,
         Some(name) if name.to_str() == Some("playtest") => MapSource::Playtest,
+        Some(name) if map_file_text(name).is_some() => {
+            let settings = match map_file_text(name).expect("just checked").and_then(|text| sim_engine::sim::maps::MapSettings::from_file(&text)) {
+                Ok(settings) => settings,
+                Err(problem) => return cannot_start(&problem),
+            };
+            println!("map file: {} ({}), a {} map of {} km for {} players, map seed {}", settings.name, settings.id, settings.kind, settings.size_km, settings.players, settings.seed);
+            let map = sim_engine::sim::maps::generate(&settings);
+            describe(&map);
+            MapSource::Map(Arc::new(map))
+        }
         Some(_) if bundled.is_some() => {
             let map = bundled.expect("just checked");
             describe(&map);
