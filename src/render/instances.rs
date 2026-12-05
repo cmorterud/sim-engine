@@ -6,7 +6,8 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use super::meshes::Shape;
 use super::pipeline::LOD_DOT_RATIO;
 use crate::sim::blueprints::{BlueprintDb, Targets, WeaponDef, WeaponKind};
-use crate::sim::components::{SimId, Team, WreckKind};
+use crate::sim::components::{MoveClass, SimId, Team, WreckKind};
+use super::ride::{self, Footing, Ride};
 use crate::player_colors::Palette;
 use crate::sim::world::{ProjectileKind, ProjectileView, ShieldView, UnitView, WorkLinkView};
 
@@ -293,6 +294,8 @@ pub struct Motion {
     pub time: f64,
     headings: Headings,
     strides: BTreeMap<SimId, Stride>,
+    /// How each vehicle's hull is riding its tracks or wheels.
+    rides: BTreeMap<SimId, Ride>,
     shots: BTreeMap<SimId, Shot>,
     /// Each laser turret's latest beam, by its unit and its weapon: a turret flashes as it
     /// fires, and its unit's other turrets do not.
@@ -355,6 +358,7 @@ impl Motion {
     pub fn retain(&mut self, keep: impl Fn(&SimId) -> bool) {
         self.headings.retain(|id, _| keep(id));
         self.strides.retain(|id, _| keep(id));
+        self.rides.retain(|id, _| keep(id));
         self.shots.retain(|id, _| keep(id));
         self.beam_shots.retain(|(id, _), _| keep(id));
         self.guns.retain(|(id, _), _| keep(id));
@@ -717,6 +721,25 @@ impl Motion {
         }
         (stride.walked / length).rem_euclid(1.0) as f32
     }
+
+    /// How a vehicle's hull sits this frame, at `center` facing `heading`, `length` long: the
+    /// turn that lays it on the ground and rocks it, about the middle of its underside, and
+    /// how far its tracks have crawled.
+    fn ride(&mut self, unit: &UnitView, look: &UnitLook, center: [f64; 3], heading: [f32; 2], length: f32) -> (Tilt, [f32; 2]) {
+        let ground = self.ground.as_ref().map(|ground| ride::ground_points(center, heading, length).map(|[x, y]| ground.height_at(x, y)));
+        let bottom = center[2] - f64::from(length) * 0.5;
+        let shot = self.shots.get(&unit.id).map(|shot| {
+            let aim = unit_vector(unit.aim).unwrap_or(heading);
+            (shot.at, aim, look.shot_scale)
+        });
+        let footing = Footing { at: center, heading, length, ground, bottom, shot };
+        let time = self.time;
+        let seat = self.rides.entry(unit.id).or_insert_with(|| Ride::new(&footing, time)).update(&footing, time);
+        let pivot = [center[0], center[1], bottom];
+        let [x, y] = heading;
+        let tilt = Tilt::about(pivot, [y, -x, 0.0], seat.pitch).then(&Tilt::about(pivot, [x, y, 0.0], -seat.roll));
+        (tilt, seat.treads)
+    }
 }
 
 /// Each id in either of two ticks' lists of shares in thousandths, with its share at each, from
@@ -811,6 +834,26 @@ pub struct UnitLook {
     /// Whether it flies: its guns are fixed to its airframe, and are not raised to aim, but
     /// for those on turrets of their own. False from `unit_look`; `unit_looks` sets it.
     pub flies: bool,
+    /// How it gets about, which decides how it is drawn moving. `Stands` from `unit_look`;
+    /// `unit_looks` sets it.
+    pub moves: Moves,
+}
+
+/// How a unit gets about, for drawing it moving: a vehicle's hull rides its tracks or wheels
+/// over the ground (`render::ride`).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Moves {
+    /// A structure, or a unit drawn without moving parts of its own.
+    #[default]
+    Stands,
+    /// On tracks or wheels, over land.
+    Drives,
+    /// On legs.
+    Walks,
+    Hovers,
+    Sails,
+    Dives,
+    Flies,
 }
 
 /// The most turrets drawn on their own on one unit: the battleship's three, and its four
@@ -1003,6 +1046,7 @@ pub fn unit_look(key: &str) -> UnitLook {
         shot_scale: 1.0,
         guns: [None; 4],
         flies: false,
+        moves: Moves::Stands,
     };
     let turret = |weapon, at, aft| {
         Some(TurretMount {
@@ -1300,8 +1344,24 @@ pub fn unit_looks(blueprints: &BlueprintDb) -> Vec<UnitLook> {
             ) {
                 *gun = weapon.and_then(GunLook::of);
             }
+            let moves = if unit.is_structure() {
+                Moves::Stands
+            } else if unit.flight.is_some() {
+                Moves::Flies
+            } else {
+                match unit.movement {
+                    _ if look.base.is_some_and(Shape::walks) => Moves::Walks,
+                    MoveClass::Land => Moves::Drives,
+                    MoveClass::Seabed => Moves::Walks,
+                    MoveClass::Hover => Moves::Hovers,
+                    MoveClass::Naval => Moves::Sails,
+                    MoveClass::Submarine => Moves::Dives,
+                    MoveClass::Air => Moves::Flies,
+                }
+            };
             UnitLook {
                 guns,
+                moves,
                 flies: unit.flight.is_some(),
                 size: if look.length > 0.0 {
                     look.length
@@ -1874,8 +1934,17 @@ pub fn build_unit_instances(
                     .map(|look| look.length)
                     .filter(|&length| length > 0.0)
                     .unwrap_or(size);
+                // A vehicle's hull lies along the ground under it and rocks on its tracks or
+                // wheels, and everything on it with it.
+                let riding = look.filter(|look| look.moves == Moves::Drives).map(|look| motion.ride(unit, look, center, body, drawn));
+                let tilted = |mut part: UnitInstanceRaw| {
+                    if let Some((tilt, _)) = &riding {
+                        tilt.apply(&mut part, eye);
+                    }
+                    part
+                };
                 // Far off, where it is only a dot, one box draws all of it: hull, body, and turrets.
-                let mut top = animated(
+                let mut top = tilted(animated(
                     painted(
                         center,
                         [drawn; 3],
@@ -1887,7 +1956,7 @@ pub fn build_unit_instances(
                         eye,
                     ),
                     spin,
-                );
+                ));
                 // An engineer's arms reach out as it starts work and fold away after.
                 let reach = if folds_arms(shape) { motion.reach(unit.id, alpha) } else { 1.0 };
                 top.model_matrix[1][3] = if folds_arms(shape) { reach } else { 0.0 };
@@ -1899,7 +1968,8 @@ pub fn build_unit_instances(
                             let [across, forward, up] = [across, forward, up].map(|axis| f64::from(axis) * scale);
                             [center[0] + across * y + forward * x, center[1] - across * x + forward * y, center[2] + up]
                         };
-                        motion.tool_tips.insert(unit.id, tips.into_iter().map(world).collect());
+                        let tip = |at: [f64; 3]| riding.as_ref().map_or(at, |(tilt, _)| tilt.point(at));
+                        motion.tool_tips.insert(unit.id, tips.into_iter().map(world).map(tip).collect());
                     }
                 }
                 if is_dot(&top) {
@@ -1911,22 +1981,24 @@ pub fn build_unit_instances(
                         } else {
                             0
                         };
-                        out.push(
-                            base,
-                            animated(
-                                painted(
-                                    center,
-                                    [drawn; 3],
-                                    body,
-                                    color,
-                                    hull,
-                                    glow,
-                                    UNIT_ICON_PX,
-                                    eye,
-                                ),
-                                stride,
+                        let mut part = tilted(animated(
+                            painted(
+                                center,
+                                [drawn; 3],
+                                body,
+                                color,
+                                hull,
+                                glow,
+                                UNIT_ICON_PX,
+                                eye,
                             ),
-                        );
+                            stride,
+                        ));
+                        // Its tracks crawl as it drives.
+                        if let Some((_, treads)) = riding {
+                            part.model_matrix[2][3] = ride::pack_treads(treads);
+                        }
+                        out.push(base, part);
                     }
                     if let Some(look) = look {
                         let mut muzzles = Vec::new();
@@ -1973,10 +2045,10 @@ pub fn build_unit_instances(
                             .zip(look.turrets.into_iter().flatten())
                             .collect();
                         for ((turret, at, facing, extent), mount) in parts {
-                            let mut part = animated(
+                            let mut part = tilted(animated(
                                 painted(at, extent, facing, color, hull, glow, UNIT_ICON_PX, eye),
                                 0,
-                            );
+                            ));
                             // A laser turret flashes as it fires itself, not as the ship's other one
                             // does, and a gun on a turret of its own kicks back as it fires itself.
                             part.glow[3] = byte(if turret == Shape::LaserTurret {
@@ -2301,6 +2373,13 @@ impl Tilt {
         let (a, b) = (after.rotation, self.rotation);
         let rotation = std::array::from_fn(|row| std::array::from_fn(|column| (0..3).map(|k| a[row][k] * b[k][column]).sum()));
         Self { pivot: self.pivot, rotation }
+    }
+
+    /// Where a point in the world is turned to.
+    pub fn point(&self, at: [f64; 3]) -> [f64; 3] {
+        let offset: [f32; 3] = std::array::from_fn(|axis| (at[axis] - self.pivot[axis]) as f32);
+        let turned = self.turn(offset);
+        std::array::from_fn(|axis| self.pivot[axis] + f64::from(turned[axis]))
     }
 
     pub fn turn(&self, vector: [f32; 3]) -> [f32; 3] {
