@@ -411,6 +411,39 @@ pub fn queued_commands(commands: Vec<SimCommand>) -> Vec<SimCommand> {
         .collect()
 }
 
+/// The same orders, with the aircraft of each attack-move flying it as a spread attack
+/// (`SimCommand::SpreadAttack`): they fan out on the way in and strike across a front rather
+/// than arriving as one stack, and every weapon still fires at whatever comes in reach, as both
+/// legs are attack-moves. Ground and naval units keep the plain attack-move, which holds them
+/// together through chokepoints. Queued attack-moves stay queued.
+pub fn spread_aircraft(commands: Vec<SimCommand>, units: &[UnitView], blueprints: &BlueprintDb) -> Vec<SimCommand> {
+    let is_air = |id: &SimId| {
+        units.binary_search_by_key(id, |unit| unit.id).ok().is_some_and(|index| {
+            let unit = &units[index];
+            unit.blueprint != u16::MAX && blueprints.get(BlueprintId(unit.blueprint)).is_air()
+        })
+    };
+    let mut out = Vec::with_capacity(commands.len() + 1);
+    for command in commands {
+        let (units, goal, queued) = match command {
+            SimCommand::AttackMove { units, goal } => (units, goal, false),
+            SimCommand::QueueMove { units, goal, attack: true } => (units, goal, true),
+            other => {
+                out.push(other);
+                continue;
+            }
+        };
+        let (aircraft, rest): (Vec<SimId>, Vec<SimId>) = units.into_iter().partition(is_air);
+        if !aircraft.is_empty() {
+            out.push(SimCommand::SpreadAttack { units: aircraft, goal, queued });
+        }
+        if !rest.is_empty() {
+            out.push(if queued { SimCommand::QueueMove { units: rest, goal, attack: true } } else { SimCommand::AttackMove { units: rest, goal } });
+        }
+    }
+    out
+}
+
 /// The same moves, made formation moves: the group travels at the pace of its slowest unit and
 /// keeps its shape on the way. Anything that is not a move stays as it is.
 pub fn formation_commands(commands: Vec<SimCommand>) -> Vec<SimCommand> {
@@ -931,6 +964,39 @@ mod tests {
                 SimCommand::QueueTask { units: ids(), task: BuildTask::Reclaim { target } },
             ]
         );
+    }
+
+    #[test]
+    fn an_attack_move_sends_its_aircraft_on_a_spread_attack_and_the_rest_as_before() {
+        let db = db();
+        let units = vec![
+            view(1, Team::Blue, db.id("t1_medium_tank"), &db, 100.0, 100.0),
+            view(2, Team::Blue, db.id("t1_interceptor"), &db, 110.0, 100.0),
+            view(3, Team::Blue, db.id("t1_frigate"), &db, 120.0, 100.0),
+            view(4, Team::Blue, db.id("t1_bomber"), &db, 130.0, 100.0),
+        ];
+        let goal = Vec2Fp::new(Fp::from_num(900.0), Fp::from_num(900.0));
+        let all = vec![SimId(1), SimId(2), SimId(3), SimId(4)];
+        let move_order = SimCommand::Move { units: all.clone(), goal };
+        let orders = spread_aircraft(vec![SimCommand::AttackMove { units: all.clone(), goal }, move_order.clone()], &units, &db);
+        assert_eq!(
+            orders,
+            [
+                SimCommand::SpreadAttack { units: vec![SimId(2), SimId(4)], goal, queued: false },
+                SimCommand::AttackMove { units: vec![SimId(1), SimId(3)], goal },
+                move_order,
+            ]
+        );
+        let queued = spread_aircraft(vec![SimCommand::QueueMove { units: all, goal, attack: true }], &units, &db);
+        assert_eq!(
+            queued,
+            [SimCommand::SpreadAttack { units: vec![SimId(2), SimId(4)], goal, queued: true }, SimCommand::QueueMove { units: vec![SimId(1), SimId(3)], goal, attack: true }]
+        );
+        // All aircraft, or none: one order, as before or all spread.
+        let planes = spread_aircraft(vec![SimCommand::AttackMove { units: vec![SimId(2)], goal }], &units, &db);
+        assert_eq!(planes, [SimCommand::SpreadAttack { units: vec![SimId(2)], goal, queued: false }]);
+        let tanks = vec![SimCommand::AttackMove { units: vec![SimId(1)], goal }];
+        assert_eq!(spread_aircraft(tanks.clone(), &units, &db), tanks);
     }
 
     #[test]

@@ -126,7 +126,7 @@ impl ArmedOrder {
     const fn description(self) -> &'static str {
         match self {
             Self::Move => "Walk there, ignoring what is under the cursor. Units still fire at what comes into range.",
-            Self::AttackMove => "Walk there, stopping to fire when enemies are in range.",
+            Self::AttackMove => "Walk there, stopping to fire when enemies are in range. Aircraft fan out on the way in and strike across a front, as on a spread attack.",
             Self::Formation => "Travel together at the pace of the slowest unit, keeping the formation all the way. Hold Alt to attack-move, which stops the whole group to fight. Also Ctrl+right-click.",
             Self::AttackGround => "Keep firing at a spot, even out of sight, until given another order. Shells that land on debris destroy it, so the enemy cannot reclaim it.",
             Self::Patrol => "Repeat a route. Combat units fight along it, and engineers also reclaim and repair.",
