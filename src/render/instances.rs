@@ -169,7 +169,7 @@ pub(super) fn marks(unit: &UnitView) -> u32 {
         return 0;
     }
     let scattered = unit.id.0.wrapping_mul(2_654_435_761) >> 16;
-    10 + scattered % 90 | MARKS_MOBILE
+    (10 + scattered % 90) | MARKS_MOBILE
 }
 
 /// The bit of a part's marks that says it is a vehicle's or ship's, which wears its number.
