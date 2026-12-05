@@ -92,6 +92,54 @@ struct Globals {
     post: [f32; 4],
     /// From clip space back to camera-relative directions, for the sky.
     inverse_view_proj: [[f32; 4]; 4],
+    /// Light thrown by explosions (`blast_lights`): each one's camera-relative position and
+    /// reach, then its color; as many as `post`'s third component says.
+    lights: [[f32; 4]; MAX_LIGHTS],
+    light_colors: [[f32; 4]; MAX_LIGHTS],
+}
+
+/// How many explosions light the ground and units around them at once: each costs every pixel
+/// of ground and units a few sums.
+const MAX_LIGHTS: usize = 8;
+/// How far an explosion's light reaches, over its glow's size, and how bright it is.
+const LIGHT_REACH: f32 = 3.0;
+const LIGHT_GAIN: f32 = 4.5;
+/// Firelight is warmer on what it falls on than the glow itself looks, which is mostly white hot.
+const LIGHT_TINT: [f32; 3] = [1.0, 0.68, 0.38];
+/// Glows smaller than this, in world units, light nothing: shots, embers, sparks.
+const LIGHT_SMALLEST: f32 = 5.0;
+/// Glows farther than this from the eye light nothing, where it would not show.
+const LIGHT_FARTHEST: f32 = 2500.0;
+
+/// The explosions that light their surroundings, from the glows drawn (`Shape::Flare`): only
+/// round ones (flat ground flashes and long streaks are left out) big enough to matter, the
+/// brightest first. Returns how many, their positions and reaches, and their colors.
+fn blast_lights(flares: &[UnitInstanceRaw]) -> (usize, [[f32; 4]; MAX_LIGHTS], [[f32; 4]; MAX_LIGHTS]) {
+    let length = |[x, y, z, _]: [f32; 4]| (x * x + y * y + z * z).sqrt();
+    let mut found: Vec<(f32, [f32; 4], [f32; 4])> = flares
+        .iter()
+        .filter_map(|flare| {
+            let [a, b, c, at] = flare.model_matrix;
+            // The ball's mesh is half a unit round, so its scale is its diameter.
+            let size = length(a).min(length(b)).min(length(c));
+            let strength = f32::from(flare.hull[3]) / 255.0;
+            if size < LIGHT_SMALLEST || strength <= 0.0 || length(at) > LIGHT_FARTHEST {
+                return None;
+            }
+            let color: [f32; 3] = std::array::from_fn(|channel| f32::from(flare.glow[channel]) / 255.0 * LIGHT_TINT[channel] * strength * LIGHT_GAIN);
+            let reach = size * LIGHT_REACH;
+            Some((strength * size, [at[0], at[1], at[2], reach], [color[0], color[1], color[2], 0.0]))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut lights = [[0.0; 4]; MAX_LIGHTS];
+    let mut colors = [[0.0; 4]; MAX_LIGHTS];
+    let count = found.len().min(MAX_LIGHTS);
+    for (slot, (_, light, color)) in found.into_iter().take(MAX_LIGHTS).enumerate() {
+        lights[slot] = light;
+        colors[slot] = color;
+    }
+    (count, lights, colors)
 }
 
 /// How much the land and sea shaders draw. `Low` is for weak graphics, such as a laptop's
@@ -943,6 +991,7 @@ impl Renderer {
         });
         self.draw_box = scene.selection_box.is_some();
 
+        let (light_count, lights, light_colors) = blast_lights(scene.instances.shape(Shape::Flare));
         let globals = Globals {
             view_proj: camera.view_projection().to_cols_array_2d(),
             viewport_lod: [viewport[0] as f32, viewport[1] as f32, LOD_DOT_RATIO, LOD_CUBE_RATIO],
@@ -957,8 +1006,10 @@ impl Renderer {
             terrain_scale: [self.height_scale, self.icon_scale, self.fog_scale, self.water_level],
             water: [scene.time, self.grid_size as f32, strategic_share(camera.zoom_from_closest()), self.quality.shader_value()],
             lod: [screen_per_error as f32, coast_margin as f32, coast_step as f32, if self.coast_levels.is_some() { 1.0 } else { 0.0 }],
-            post: if self.bloom_on { [1.0, bloom::EMISSIVE_GAIN, 0.0, 0.0] } else { [0.0, 1.0, 0.0, 0.0] },
+            post: [if self.bloom_on { 1.0 } else { 0.0 }, if self.bloom_on { bloom::EMISSIVE_GAIN } else { 1.0 }, light_count as f32, 0.0],
             inverse_view_proj: camera.view_projection().inverse().to_cols_array_2d(),
+            lights,
+            light_colors,
         };
         self.queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
         let placement = GridPlacement { first, step, size: self.grid_size, cell_units: self.cell_units, height_scale: f64::from(self.height_scale) };
@@ -1914,6 +1965,33 @@ fn encode_bmp(pixels: &[u8], width: u32, height: u32, stride: u32, rgba_input: b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Big round glows light their surroundings, the brightest first; shots, embers and flat
+    /// flashes do not.
+    #[test]
+    fn explosions_light_their_surroundings() {
+        let glow = |at: [f32; 3], size: [f32; 3], strength: u8| UnitInstanceRaw {
+            model_matrix: [[size[0], 0.0, 0.0, 0.0], [0.0, size[1], 0.0, 0.0], [0.0, 0.0, size[2], 0.0], [at[0], at[1], at[2], 1.0]],
+            color: [1.0; 4],
+            hull: [255, 200, 100, strength],
+            glow: [255, 200, 100, 0],
+            marks: 0,
+        };
+        let flares = [
+            glow([10.0, 0.0, 0.0], [12.0; 3], 100),
+            glow([20.0, 0.0, 0.0], [1.0, 1.0, 4.0], 255),
+            glow([30.0, 0.0, 0.0], [30.0, 30.0, 1.2], 255),
+            glow([40.0, 0.0, 0.0], [20.0; 3], 255),
+            glow([5000.0, 0.0, 0.0], [20.0; 3], 255),
+        ];
+        let (count, lights, colors) = blast_lights(&flares);
+        assert_eq!(count, 2, "only the two big round glows near the eye");
+        assert_eq!(lights[0][0], 40.0, "the brighter first");
+        assert!((lights[0][3] - 20.0 * LIGHT_REACH).abs() < 1e-3);
+        assert!(colors[0][0] > colors[1][0], "dimmer as it fades");
+        let many = vec![glow([0.0; 3], [10.0; 3], 255); 20];
+        assert_eq!(blast_lights(&many).0, MAX_LIGHTS);
+    }
 
     /// The shaders compile, as the graphics device would compile them, so that a mistake in them
     /// fails here rather than only when the game starts.

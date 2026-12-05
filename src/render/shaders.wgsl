@@ -25,7 +25,29 @@ struct Globals {
     post: vec4<f32>,
     // From clip space back to camera-relative directions, for the sky.
     inverse_view_proj: mat4x4<f32>,
+    // Light thrown by explosions: each one's camera-relative position and reach, then its
+    // color; as many as post.z says (blast_light).
+    lights: array<vec4<f32>, 8>,
+    light_colors: array<vec4<f32>, 8>,
 };
+
+// The light explosions throw on a surface at a camera-relative point facing `normal`: bright
+// close by, gone at each one's reach, and some even on faces turned a little away, as a blast's
+// fireball is broad.
+fn blast_light(relative: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var total = vec3<f32>(0.0);
+    let count = u32(globals.post.z);
+    for (var index = 0u; index < count; index = index + 1u) {
+        let light = globals.lights[index];
+        let toward = light.xyz - relative;
+        let near = max(1.0 - dot(toward, toward) / (light.w * light.w), 0.0);
+        if (near > 0.0) {
+            let facing = clamp(dot(normal, normalize(toward)) * 0.75 + 0.25, 0.0, 1.0);
+            total = total + globals.light_colors[index].rgb * (near * near * near * facing);
+        }
+    }
+    return total;
+}
 
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var heights: texture_2d<i32>;
@@ -762,6 +784,7 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     let diffuse = albedo * (
         ambient * open * mix(1.0, 0.80, play_contrast)
         + climate.sun.rgb * sun * mix(1.0, open, SUN_OCCLUSION) * mix(1.0, 1.06, play_contrast)
+        + blast_light(input.relative, normal)
     );
     // Metal shines sharply, matte paint softly, and glass mirrors the sky.
     var shininess = 14.0;
@@ -1667,7 +1690,8 @@ fn shade_terrain(input: TerrainOutput, surface: vec4<f32>, height: f32) -> vec4<
     // sun's where no hill stands in its way.
     let land = land_at(input.world);
     let ambient = mix(climate.ground_bounce.rgb, climate.sky.rgb, normal.z * 0.5 + 0.5) * mix(0.35, 1.0, land.g) * GROUND_AMBIENT;
-    let light = ambient + climate.sun.rgb * max(dot(normal, LIGHT), 0.0) * land.r * cloud_light(input.world) * GROUND_SUN;
+    let light = ambient + climate.sun.rgb * max(dot(normal, LIGHT), 0.0) * land.r * cloud_light(input.world) * GROUND_SUN
+        + blast_light(input.relative, normal);
 
     // Grass, darker in the lows and drier on the heights, in soft patches with bare dirt here
     // and there, speckled with lighter and darker grass and small stones up close.
@@ -1927,6 +1951,9 @@ fn chop_slope(at: vec2<f32>, time: f32) -> vec2<f32> {
     return slope;
 }
 
+// How much of an explosion's light the water's body scatters back up, before foam.
+const WATER_BLAST_LIT: f32 = 0.14;
+
 @fragment
 fn fs_water(input: WaterOutput) -> @location(0) vec4<f32> {
     let time = globals.water.x;
@@ -1990,6 +2017,10 @@ fn fs_water(input: WaterOutput) -> @location(0) vec4<f32> {
     var alpha = 1.0 - (1.0 - cover) * (1.0 - fresnel);
     color = mix(color, FOAM_COLOR, foam);
     alpha = mix(alpha, 1.0, foam);
+    // Explosions light the water about them a little, and its foam fully.
+    if (globals.post.z > 0.0) {
+        color = color + blast_light(input.relative, normal) * (cover * WATER_BLAST_LIT + foam * 0.8);
+    }
 
     // Sight and the film curve work on the color as it looks, before it is multiplied again.
     let sight = 0.18 + 0.82 * fog;
