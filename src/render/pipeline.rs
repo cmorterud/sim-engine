@@ -17,6 +17,10 @@ use super::instances::{InstanceBatches, UnitInstanceRaw};
 use super::meshes::{MeshSet, MeshVertex, Shape};
 use super::bloom::{self, Bloom};
 use super::gpu_timing::GpuTimer;
+
+mod profile;
+pub use profile::{Profile, FEATURES as PROFILE_FEATURES, PARTS as PROFILE_PARTS};
+use profile::Skip;
 use super::climate::Climate;
 use super::detail::detail_levels;
 use super::land::LandField;
@@ -264,6 +268,8 @@ pub struct Renderer {
     quality: Quality,
     /// Timing of the scene's parts on the graphics card, once asked for and if it can.
     gpu_timer: Option<GpuTimer>,
+    /// Parts of the scene left out, while profiling (`profile_scene`) only.
+    skip: Skip,
 }
 
 /// What the scene draws into before it lands in the window: depth, and with more than one
@@ -834,6 +840,7 @@ impl Renderer {
             last_acquire: Duration::ZERO,
             quality: Quality::default_for_platform(),
             gpu_timer: None,
+            skip: Skip::NONE,
         }
     }
 
@@ -1052,13 +1059,14 @@ impl Renderer {
             }
         };
 
+        let skip = self.skip;
         stamp(&mut pass, 0);
         pass.set_pipeline(&pipelines.terrain);
         pass.set_index_buffer(self.terrain_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        for run in &self.block_plan.terrain {
+        for run in self.block_plan.terrain.iter().filter(|_| !skip.has(Skip::TERRAIN)) {
             pass.draw_indexed(run.clone(), 0, 0..1);
         }
-        if !self.block_plan.far_terrain.is_empty() {
+        if !self.block_plan.far_terrain.is_empty() && !skip.has(Skip::TERRAIN) {
             pass.set_pipeline(&pipelines.far_terrain);
             for run in &self.block_plan.far_terrain {
                 pass.draw_indexed(run.clone(), 0, 0..1);
@@ -1074,7 +1082,7 @@ impl Renderer {
         pass.set_index_buffer(self.mesh_indices.slice(..), wgpu::IndexFormat::Uint32);
         // Battle scars go on the bare ground, under the shadows.
         let scars = &self.shape_instances[Shape::Scar as usize];
-        if !scars.is_empty() {
+        if !scars.is_empty() && !skip.has(Skip::SHADOWS) {
             pass.set_pipeline(&pipelines.scar);
             pass.draw_indexed(self.shape_indices[Shape::Scar as usize].clone(), 0, scars.clone());
         }
@@ -1082,31 +1090,32 @@ impl Renderer {
         pass.set_pipeline(&pipelines.shadow);
         pass.set_stencil_reference(0);
         for ((indices, instances), shape) in self.shape_indices.iter().zip(&self.shape_instances).zip(Shape::ALL) {
-            if !instances.is_empty() && shape.casts_shadow() {
+            if !instances.is_empty() && shape.casts_shadow() && !skip.has(Skip::SHADOWS) && skip.draws(shape) {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
         }
         let distant = self.mid_indices.iter().zip(&self.mid_instances).chain(self.far_indices.iter().zip(&self.far_instances));
         for ((indices, instances), shape) in distant.zip(Shape::ALL.into_iter().cycle()) {
-            if !instances.is_empty() && shape.casts_shadow() {
+            if !instances.is_empty() && shape.casts_shadow() && !skip.has(Skip::SHADOWS) && skip.draws(shape) {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
         }
         pass.set_pipeline(&pipelines.unit);
         for ((indices, instances), shape) in self.shape_indices.iter().zip(&self.shape_instances).zip(Shape::ALL) {
-            if !instances.is_empty() && !matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke) {
+            if !instances.is_empty() && !matches!(shape, Shape::Dome | Shape::Scar | Shape::Smoke) && !skip.has(Skip::NEAR) && skip.draws(shape) {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
         }
-        for (indices, instances) in self.mid_indices.iter().zip(&self.mid_instances).chain(self.far_indices.iter().zip(&self.far_instances)) {
-            if !instances.is_empty() {
+        let distant = self.mid_indices.iter().zip(&self.mid_instances).chain(self.far_indices.iter().zip(&self.far_instances));
+        for ((indices, instances), shape) in distant.zip(Shape::ALL.into_iter().cycle()) {
+            if !instances.is_empty() && !skip.has(Skip::DISTANT) && skip.draws(shape) {
                 pass.draw_indexed(indices.clone(), 0, instances.clone());
             }
         }
         stamp(&mut pass, 2);
         // Water over the units, so that what is under it shows through, tinted by its depth.
         // Only over the blocks in the picture with ground under the water.
-        if !self.block_plan.water.is_empty() {
+        if !self.block_plan.water.is_empty() && !skip.has(Skip::WATER) {
             pass.set_pipeline(&pipelines.water);
             pass.set_index_buffer(self.terrain_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             for run in &self.block_plan.water {
@@ -1118,17 +1127,17 @@ impl Renderer {
         // Ships' wakes, on the water just drawn: the scars' instances again, of which the wake
         // shader keeps only the wakes.
         let scars = &self.shape_instances[Shape::Scar as usize];
-        if !scars.is_empty() && !self.block_plan.water.is_empty() {
+        if !scars.is_empty() && !self.block_plan.water.is_empty() && !skip.has(Skip::WAKES) {
             pass.set_pipeline(&pipelines.wake);
             pass.draw_indexed(self.shape_indices[Shape::Scar as usize].clone(), 0, scars.clone());
         }
         let smoke = &self.shape_instances[Shape::Smoke as usize];
-        if !smoke.is_empty() {
+        if !smoke.is_empty() && !skip.has(Skip::SMOKE) {
             pass.set_pipeline(&pipelines.smoke);
             pass.draw_indexed(self.shape_indices[Shape::Smoke as usize].clone(), 0, smoke.clone());
         }
         let domes = &self.shape_instances[Shape::Dome as usize];
-        if !domes.is_empty() {
+        if !domes.is_empty() && !skip.has(Skip::DOMES) {
             pass.set_pipeline(&pipelines.dome);
             pass.draw_indexed(self.shape_indices[Shape::Dome as usize].clone(), 0, domes.clone());
         }

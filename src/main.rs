@@ -199,6 +199,10 @@ Usage: sim-engine [options]
                        units and effects but no interface, for comparing how the game looks
                        before and after a change (scripts/polish_pairs.py), then exit
   --polish-only <names>  With --polish, only these views, comma-separated
+  --profile            With --polish, also time each view's parts (terrain, shadows, units,
+                       water, wakes, smoke, domes) and costly features by the clock, on any graphics
+                       card, and print one table at the end (docs/frame-budget.md); draws
+                       each way --landscape-frames times, 20 if not given
   --scenario <id>      Play a playtest scenario from data/scenarios.toml: a balance fight,
                        with Blue's units yours and Red's scripted (README, Playtest scenarios)
 
@@ -322,6 +326,10 @@ struct Options {
     polish_dir: Option<PathBuf>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     polish_only: Option<Vec<String>>,
+    /// With `polish_dir`, also profile each view: what each part of the scene and each costly
+    /// feature costs, by the clock, in one table at the end.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    profile: bool,
 }
 
 /// On or off, for --fog and ?fog=.
@@ -504,6 +512,7 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--fog" => options.no_fog = !parse_switch(&value("--fog")?).ok_or("--fog needs on or off")?,
             "--landscape" => options.landscape_dir = Some(PathBuf::from(value("--landscape")?)),
             "--polish" => options.polish_dir = Some(PathBuf::from(value("--polish")?)),
+            "--profile" => options.profile = true,
             "--polish-only" => options.polish_only = Some(value("--polish-only")?.split(',').map(str::to_string).collect()),
             "--landscape-frames" => options.landscape_frames = number("--landscape-frames", value("--landscape-frames")?)? as u32,
             "--quality" => options.quality = Some(Quality::parse(&value("--quality")?).ok_or("--quality needs low or high")?),
@@ -1424,6 +1433,7 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
     let event_loop = EventLoop::new().expect("event loop starts");
     let window = Arc::new(WindowBuilder::new().with_title("sim-engine polish").with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
     let size = window.inner_size();
+    let mut profiles = Vec::new();
     for view in views.view.iter().filter(|view| wanted(&view.name)) {
         let source = match (&view.scenario, &view.map) {
             (Some(id), None) => match sim_engine::sim::playtest_scenarios::find(id) {
@@ -1524,6 +1534,11 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
                         (None, wall) => println!("polish: {} whole frame {wall:.2} ms ({:.0} fps at {width}x{height}; budget 16.7 ms; wall-clock, this adapter cannot time each pass on the graphics card)", view.name, 1000.0 / wall.max(0.001)),
                     }
                 }
+                if tick == view.tick && options.profile {
+                    let frames = if options.landscape_frames > 0 { options.landscape_frames } else { 20 };
+                    profiles.push((view.name.clone(), renderer.profile_scene(&drawn, frames)));
+                    println!("polish: {} profiled", view.name);
+                }
             }
             previous = current;
         }
@@ -1531,6 +1546,51 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
             println!("polish: {} took {taken} of {} pictures: the match ended at tick {}", view.name, view.frames, world.current_tick);
         }
     }
+    if !profiles.is_empty() {
+        print!("{}", profile_table(&profiles, [size.width, size.height], options.quality, options.bloom));
+    }
+}
+
+/// The polish views' profiles as one Markdown table, to paste: wall-clock ms a frame, the median
+/// of the frames drawn. `empty` is clearing, submitting and waiting with nothing drawn; each part
+/// after it is what drawing it adds on top of the parts to its left, so that they add up to
+/// `frame`; each `-feature` column is what turning that one feature off saves from `frame`.
+#[cfg(not(target_arch = "wasm32"))]
+fn profile_table(profiles: &[(String, sim_engine::render::pipeline::Profile)], size: [u32; 2], quality: Option<Quality>, bloom: bool) -> String {
+    use sim_engine::render::pipeline::{PROFILE_FEATURES, PROFILE_PARTS};
+    use std::fmt::Write;
+    let mut table = format!(
+        "\nprofile: wall-clock ms a frame at {}x{}, quality {}, bloom {}; parts add up to frame, -x is what turning x off saves\n\n| view | frame | empty |",
+        size[0],
+        size[1],
+        if quality == Some(Quality::Low) { "low" } else { "high" },
+        if bloom { "on" } else { "off" },
+    );
+    for (name, _) in PROFILE_PARTS {
+        let _ = write!(table, " {name} |");
+    }
+    for name in PROFILE_FEATURES {
+        let _ = write!(table, " {name} |");
+    }
+    table.push_str("\n|---|");
+    table.push_str(&"---:|".repeat(2 + PROFILE_PARTS.len() + PROFILE_FEATURES.len()));
+    table.push('\n');
+    for (name, profile) in profiles {
+        let _ = write!(table, "| {name} | {:.1} | {:.1} |", profile.frame, profile.empty);
+        for cost in profile.parts {
+            let _ = write!(table, " {cost:.1} |");
+        }
+        for save in profile.saves {
+            match save {
+                Some(save) => {
+                    let _ = write!(table, " {save:.1} |");
+                }
+                None => table.push_str(" - |"),
+            }
+        }
+        table.push('\n');
+    }
+    table
 }
 
 async fn run_windowed(mut seed: u64, options: Options, map_source: MapSource) {
