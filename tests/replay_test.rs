@@ -176,3 +176,27 @@ fn a_replay_seeks_back_and_forth_while_paused() {
     let past_the_end = seek_and_finish(&[5_000]);
     assert_eq!(past_the_end.tick, 1_200);
 }
+
+/// The observer's figures: every kill is some enemy's loss, and a long enough match has both.
+#[test]
+fn kills_and_losses_are_tallied_for_watchers() {
+    let replay = record_ai_match(MapRef::Bundled { name: "stillwater".into() }, 2, 2, 9_000);
+    let mut world = replay.scenario().unwrap().world;
+    while world.current_tick < replay.end.tick {
+        replay.step(&mut world);
+    }
+    let stats = world.player_stats();
+    assert_eq!(stats.len(), 4);
+    assert_eq!(world.snapshot_for(Some(sim_engine::sim::components::Team::Blue)).player_stats, stats, "the same whoever's sight");
+    for team in [sim_engine::sim::components::Team::Blue, sim_engine::sim::components::Team::Red] {
+        let of = |wanted: sim_engine::sim::components::Team| stats.iter().zip(&world.players).filter(move |(_, &team)| team == wanted).map(|(stats, _)| stats);
+        let kills: u32 = of(team).map(|stats| stats.tally.kills).sum();
+        let enemy_losses: u32 = of(team.enemy()).map(|stats| stats.tally.losses).sum();
+        assert!(kills > 0, "{team:?} destroyed something in 15 minutes");
+        assert!(kills <= enemy_losses, "{team:?}: {kills} kills, but the enemy lost {enemy_losses}");
+        let killed: i64 = of(team).map(|stats| stats.tally.mass_killed).sum();
+        let lost: i64 = of(team.enemy()).map(|stats| stats.tally.mass_lost).sum();
+        assert!(killed <= lost && killed > 0);
+        assert!(of(team).all(|stats| stats.units > 0 && stats.army >= 0));
+    }
+}

@@ -208,6 +208,8 @@ pub enum UiAction {
     SaveReplay,
     /// Go to this tick of the replay being watched.
     Seek(u32),
+    /// Watch through this player's team's eyes, with their economy; `None` for everything.
+    WatchPlayer(Option<usize>),
 }
 
 fn find_unit(snapshot: &SimSnapshot, id: SimId) -> Option<&UnitView> {
@@ -1760,6 +1762,11 @@ const QUICK_SELECT_TOP: f32 = 132.0;
 const BELOW_SCORE: &str = "below score";
 
 /// Remembers where the score panel ends, so that the quick select column sits under it.
+/// Where a panel under the score panel goes, from the top of the screen.
+pub(crate) fn below_score_top(ctx: &egui::Context) -> f32 {
+    ctx.data(|data| data.get_temp::<f32>(egui::Id::new(BELOW_SCORE))).unwrap_or(QUICK_SELECT_TOP)
+}
+
 fn note_score_bottom(ctx: &egui::Context, bottom: f32) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::new(BELOW_SCORE), bottom + 6.0));
 }
@@ -2905,6 +2912,8 @@ pub struct WatchState<'a> {
     pub paused: bool,
     /// Whether this is a saved replay rather than the soak's match for the seed.
     pub replay: bool,
+    /// The player picked in the observer panel, by name, whose economy shows at the top left.
+    pub focus: Option<(usize, &'a str)>,
 }
 
 /// The views a watcher can pick, in the order V steps through them.
@@ -2947,16 +2956,18 @@ pub fn watch_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintDb, 
     let team_name = |team: Team| if team == Team::Blue { "Blue" } else { "Red" };
     let team_text = |team: Team| if team == Team::Blue { BLUE_TEXT } else { RED_TEXT };
     // The economies at the top left: both, or the one seen through.
-    let economies: Vec<(Team, &EconomyView)> = match (state.view, &snapshot.team_economies) {
-        (None, Some(economies)) => vec![(Team::Blue, &economies[0]), (Team::Red, &economies[1])],
-        (Some(team), _) => vec![(team, &snapshot.economy)],
+    let focused = state.focus.and_then(|(index, name)| Some((snapshot.players.get(index)?.team, &snapshot.player_stats.get(index)?.economy, name)));
+    let economies: Vec<(Team, &EconomyView, &str)> = match (focused, state.view, &snapshot.team_economies) {
+        (Some(player), _, _) => vec![player],
+        (None, None, Some(economies)) => vec![(Team::Blue, &economies[0], "Blue"), (Team::Red, &economies[1], "Red")],
+        (None, Some(team), _) => vec![(team, &snapshot.economy, team_name(team))],
         // The first snapshot from another view has not come yet.
-        (None, None) => Vec::new(),
+        (None, None, None) => Vec::new(),
     };
     if !economies.is_empty() {
         let ((), panel) = hud::panel_rect(ctx, "economy", Align2::LEFT_TOP, Vec2::new(4.0, 4.0), |ui| {
-            for (team, economy) in &economies {
-                economy_rows(ui, economy, Some((team_name(*team), team_text(*team))), true);
+            for (team, economy, name) in &economies {
+                economy_rows(ui, economy, Some((name, team_text(*team))), true);
             }
         });
         crate::minimap::note_economy_bottom(ctx, panel.bottom());
