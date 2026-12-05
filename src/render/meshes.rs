@@ -4396,6 +4396,10 @@ pub struct MeshSet {
     /// colors, drawn in its place once it is small on screen (`far_model`). A shape too simple to
     /// gain from one has its own indices here.
     pub far_ranges: Vec<std::ops::Range<u32>>,
+    /// The indices of each shape's middle-distance model, in the same order: the whole shape
+    /// but for its fine parts (`mid_model`), drawn once those would be a pixel or two across. A
+    /// shape with no fine parts has its own indices here.
+    pub mid_ranges: Vec<std::ops::Range<u32>>,
 }
 
 impl MeshSet {
@@ -4442,8 +4446,78 @@ impl MeshSet {
                 start..mesh.indices.len() as u32
             })
             .collect();
-        Self { vertices: mesh.vertices, indices: mesh.indices, ranges, far_ranges }
+        let mid_ranges = ranges
+            .iter()
+            .map(|range| {
+                let kept = mid_model(&mesh.vertices, &mesh.indices[range.start as usize..range.end as usize]);
+                if kept.len() == (range.end - range.start) as usize {
+                    return range.clone();
+                }
+                let start = mesh.indices.len() as u32;
+                mesh.indices.extend(kept);
+                start..mesh.indices.len() as u32
+            })
+            .collect();
+        Self { vertices: mesh.vertices, indices: mesh.indices, ranges, far_ranges, mid_ranges }
     }
+}
+
+/// The longest side, as a share of the shape's box, of a part counted as fine detail: an
+/// aerial, a bolt head, a hatch handle, a lamp. At the middle distance (`LOD_MID_RATIO` in
+/// the pipeline) a shape is a few dozen pixels across, so such a part is a pixel or two.
+pub const FINE_PART: f32 = 0.07;
+
+/// A shape's indices without its fine parts (`FINE_PART`): each part is a run of triangles
+/// sharing vertices, as every builder call makes one, and those whose whole extent is small
+/// are left out. Team colors, glowing parts, and muzzle flashes always stay, as they carry
+/// who owns a unit and what it is doing even when small.
+fn mid_model(vertices: &[MeshVertex], indices: &[u32]) -> Vec<u32> {
+    let Some(&lowest) = indices.iter().min() else {
+        return Vec::new();
+    };
+    let highest = *indices.iter().max().expect("not empty") as usize;
+    let base = lowest as usize;
+    // Parts as sets of joined vertices.
+    let mut parent: Vec<usize> = (0..=highest - base).collect();
+    fn root(parent: &mut [usize], mut at: usize) -> usize {
+        while parent[at] != at {
+            parent[at] = parent[parent[at]];
+            at = parent[at];
+        }
+        at
+    }
+    for triangle in indices.as_chunks::<3>().0 {
+        let a = root(&mut parent, triangle[0] as usize - base);
+        for &other in &triangle[1..] {
+            let b = root(&mut parent, other as usize - base);
+            parent[b] = a;
+        }
+    }
+    let mut bounds: std::collections::BTreeMap<usize, (Vec3, Vec3, bool)> = std::collections::BTreeMap::new();
+    for &index in indices {
+        let part = root(&mut parent, index as usize - base);
+        let vertex = &vertices[index as usize];
+        let at = Vec3::from(vertex.position);
+        let kind = vertex.material & motion::MATERIAL_MASK;
+        let always = kind == Material::Trim as u32 || kind == Material::Glow as u32 || vertex.material & motion::FLASH != 0;
+        let entry = bounds.entry(part).or_insert((at, at, false));
+        entry.0 = entry.0.min(at);
+        entry.1 = entry.1.max(at);
+        entry.2 |= always;
+    }
+    let (low, high) = bounds.values().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(low, high), (min, max, _)| (low.min(*min), high.max(*max)));
+    let fine = (high - low).max_element() * FINE_PART;
+    indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|triangle| {
+            let (min, max, always) = bounds[&root(&mut parent, triangle[0] as usize - base)];
+            always || (max - min).max_element() >= fine
+        })
+        .flatten()
+        .copied()
+        .collect()
 }
 
 /// Every shape's muzzles, in the order of `Shape::ALL`, worked out once from the models.
@@ -4868,6 +4942,35 @@ pub(super) mod tests {
 
     /// A far model is there to save work, so each is a small fraction of its shape, and the
     /// shapes that fill armies and bases all have one.
+    #[test]
+    fn mid_models_drop_only_small_plain_parts() {
+        let set = MeshSet::build();
+        assert_eq!(set.mid_ranges.len(), Shape::COUNT);
+        let triangles = |range: &std::ops::Range<u32>| -> Vec<[u32; 3]> { set.indices[range.start as usize..range.end as usize].as_chunks::<3>().0.to_vec() };
+        let (mut full_total, mut mid_total, mut with_one) = (0, 0, 0);
+        for (index, shape) in Shape::ALL.iter().enumerate() {
+            let (full, mid) = (triangles(&set.ranges[index]), triangles(&set.mid_ranges[index]));
+            full_total += full.len();
+            mid_total += mid.len();
+            if set.mid_ranges[index] == set.ranges[index] {
+                continue;
+            }
+            with_one += 1;
+            assert!(mid.len() < full.len(), "{shape:?}'s mid model is no smaller");
+            assert!(mid.iter().all(|triangle| full.contains(triangle)), "{shape:?}'s mid model has triangles of its own");
+            for triangle in full.iter().filter(|triangle| !mid.contains(triangle)) {
+                let vertex = &set.vertices[triangle[0] as usize];
+                let kind = vertex.material & motion::MATERIAL_MASK;
+                assert!(kind != Material::Trim as u32 && kind != Material::Glow as u32, "{shape:?}'s mid model drops team color or glow");
+                assert!(vertex.material & motion::FLASH == 0, "{shape:?}'s mid model drops a muzzle flash");
+            }
+            // Never the bulk of a shape: a mid model is the same silhouette.
+            assert!(mid.len() * 4 >= full.len(), "{shape:?}'s mid model keeps only {} of {} triangles", mid.len(), full.len());
+        }
+        eprintln!("mid models: {with_one} shapes, {mid_total} of {full_total} triangles");
+        assert!(with_one * 3 > Shape::COUNT, "only {with_one} shapes have mid models");
+    }
+
     #[test]
     fn far_models_are_a_fraction_of_their_shapes() {
         let set = MeshSet::build();

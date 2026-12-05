@@ -36,6 +36,12 @@ tick = 300
 look_at = [1560, 2560, 380]
 
 [[view]]
+name = "army_wide"
+scenario = "t3_combined_arms"
+tick = 300
+look_at = [1560, 2560, 800]
+
+[[view]]
 name = "army_close"
 scenario = "t3_combined_arms"
 tick = 290
