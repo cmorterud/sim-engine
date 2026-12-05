@@ -96,7 +96,7 @@ Destroy the enemy commander to win. Yours explodes if it dies, and your whole te
 | Hold Shift | Show every unit's pending orders, which fade after you let go |
 | Right-click | Attack an enemy, assist or repair a friend, reclaim a wreck, tree, or rock, move, or set a rally point |
 | M, then left-click | Move there, whatever is under the cursor |
-| F, then left-click | Attack-move: stop to fire when enemies are in range |
+| F, then left-click | Attack-move: stop to fire when enemies are in range. Aircraft fly it as a spread attack, fanning out on the way in and striking across a front; ground units and ships keep together |
 | Y, then left-click a friendly unit | Assist: stay with it and protect it, and builders also help it build |
 | P, then left-click | Patrol there; Shift queues it, and each further Shift-click adds a point to the loop |
 | Alt + right-click | Attack-move, as above |
