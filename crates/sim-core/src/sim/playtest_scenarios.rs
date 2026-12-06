@@ -105,7 +105,7 @@ impl Theme {
             Self::Air => "Bombers, gunships and fighters, against armies, anti-air, and each other.",
             Self::Navy => "Fleets on open sea, against submarines, aircraft and each other.",
             Self::Coast => "On a shore: ships against coastal defenses, and a coastal base under attack.",
-            Self::Defense => "Point defenses holding against more than their cost in line units.",
+            Self::Defense => "Point defenses and artillery installations holding against armies, often more than their cost.",
             Self::Nuclear => "Strategic missiles against bases, with and without a missile defense.",
         }
     }

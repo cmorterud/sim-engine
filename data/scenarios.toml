@@ -15,8 +15,8 @@
 # not given), three radii apart, its first row at `at` and the rest behind it, away from the enemy.
 #
 # `theme` files each scenario on the scenarios page, which groups and filters them by it: "land",
-# "air", "navy" (open sea), "coast" (a shore, ships against land), "defense" (point defenses
-# holding), or "nuclear".
+# "air", "navy" (open sea), "coast" (a shore, ships against land), "defense" (point
+# defenses and artillery installations holding), or "nuclear".
 
 [[scenario]]
 id = "t3_siege"
@@ -658,4 +658,192 @@ red = [
     { unit = "t2_cruiser", count = 2, at = [2_120, 2_410], columns = 2, order = "attack" },
     { unit = "t2_fighter_bomber", count = 8, at = [1_820, 2_540], columns = 4, order = "attack" },
     { unit = "t2_gunship", count = 5, at = [1_940, 2_750], columns = 5, order = "attack" },
+]
+
+[[scenario]]
+id = "t3_artillery_installations_against_a_base"
+title = "Heavy Artillery Installations against a large T3 base, one ringed by T3 power"
+theme = "land"
+shows = "Two Heavy Artillery Installations shelling a large T3 base from across the map, beyond the reach of anything in it. The northern one is ringed by four T3 Power Generators, and each gives it adjacency, a tenth off the time between its shots, two-fifths in all (and a little off the energy each shot costs), so it fires every 8 seconds to the bare one's 13. Over a few minutes the northern one fires five shots to the bare one's three."
+try = "With fog of war off, give each installation the same target and count their shots. With it on, send the scout ahead to find the base first, then pull it back: the heavy point defenses outrange it. The glowing cables between the northern installation and its generators mark the adjacency."
+blue = [
+    { unit = "t1_land_scout", count = 1, at = [700, 2_560] },
+    { unit = "t3_artillery", cell = [10, 150] },
+    { unit = "power_generator_t3", cell = [6, 150] },
+    { unit = "power_generator_t3", cell = [10, 153] },
+    { unit = "power_generator_t3", cell = [13, 149] },
+    { unit = "power_generator_t3", cell = [9, 146] },
+    { unit = "t3_artillery", cell = [10, 104] },
+]
+red = [
+    { unit = "land_factory_t3", cell = [173, 126] },
+    { unit = "power_generator_t3", cell = [183, 126] },
+    { unit = "mass_fabricator_t3", cell = [179, 127] },
+    { unit = "t3_heavy_shield", cell = [179, 131] },
+    { unit = "t3_heavy_point_defense", cell = [177, 123] },
+    { unit = "t3_heavy_point_defense", cell = [183, 123] },
+    { unit = "t3_sam", cell = [180, 136] },
+    { unit = "air_factory_t3", cell = [203, 126] },
+    { unit = "power_generator_t3", cell = [213, 126] },
+    { unit = "mass_fabricator_t3", cell = [209, 127] },
+    { unit = "t3_heavy_shield", cell = [209, 131] },
+    { unit = "t3_heavy_point_defense", cell = [207, 123] },
+    { unit = "t3_heavy_point_defense", cell = [213, 123] },
+    { unit = "t3_sam", cell = [210, 136] },
+    { unit = "land_factory_t3", cell = [233, 126] },
+    { unit = "power_generator_t3", cell = [243, 126] },
+    { unit = "mass_fabricator_t3", cell = [239, 127] },
+    { unit = "t3_heavy_shield", cell = [239, 131] },
+    { unit = "t3_heavy_point_defense", cell = [237, 123] },
+    { unit = "t3_heavy_point_defense", cell = [243, 123] },
+    { unit = "t3_sam", cell = [240, 136] },
+    { unit = "air_factory_t3", cell = [203, 186] },
+    { unit = "power_generator_t3", cell = [213, 186] },
+    { unit = "mass_fabricator_t3", cell = [209, 187] },
+    { unit = "t3_heavy_shield", cell = [209, 191] },
+    { unit = "t3_heavy_point_defense", cell = [207, 183] },
+    { unit = "t3_heavy_point_defense", cell = [213, 183] },
+    { unit = "t3_sam", cell = [210, 196] },
+    { unit = "land_factory_t3", cell = [203, 66] },
+    { unit = "power_generator_t3", cell = [213, 66] },
+    { unit = "mass_fabricator_t3", cell = [209, 67] },
+    { unit = "t3_heavy_shield", cell = [209, 71] },
+    { unit = "t3_heavy_point_defense", cell = [207, 63] },
+    { unit = "t3_heavy_point_defense", cell = [213, 63] },
+    { unit = "t3_sam", cell = [210, 76] },
+]
+
+[[scenario]]
+id = "tactical_missiles_against_too_little_defense"
+title = "A bank of Tactical Missile Launchers against a T2 base with two missile defenses"
+theme = "land"
+shows = "Six Tactical Missile Launchers, each with its six missiles built, against a T2 base covered by two Tactical Missile Defenses. Each defense shoots down one missile as it reloads, every 1.8 seconds, while the missile is within its short reach, so a few missiles at a time are stopped, but a volley from the whole bank swamps them and most land. Each missile that lands destroys any T2 structure, factories too. Aimed at a structure behind another, they can strike the nearer one first."
+try = "Select all six launchers and order them to attack the land factory on the base's near side, so the six missiles arrive together, and count how many the defenses stop: two. Then fire one launcher at a time and watch every missile shot down. Aim the first volley at a missile defense, and the rest of the base is open."
+blue = [
+    { unit = "t1_land_scout", count = 1, at = [700, 2_560] },
+    { unit = "tactical_missile_launcher", cell = [12, 119], stock = 6 },
+    { unit = "tactical_missile_launcher", cell = [12, 122], stock = 6 },
+    { unit = "tactical_missile_launcher", cell = [12, 125], stock = 6 },
+    { unit = "tactical_missile_launcher", cell = [12, 128], stock = 6 },
+    { unit = "tactical_missile_launcher", cell = [12, 131], stock = 6 },
+    { unit = "tactical_missile_launcher", cell = [12, 134], stock = 6 },
+]
+red = [
+    { unit = "land_factory_t2", cell = [180, 126] },
+    { unit = "air_factory_t2", cell = [186, 126] },
+    { unit = "mass_fabricator", cell = [184, 127] },
+    { unit = "radar_t2", cell = [184, 128] },
+    { unit = "power_generator_t2", cell = [180, 131] },
+    { unit = "power_generator_t2", cell = [186, 131] },
+    { unit = "power_generator_t2", cell = [183, 121] },
+    { unit = "tactical_missile_defense", cell = [184, 125] },
+    { unit = "tactical_missile_defense", cell = [184, 131] },
+    { unit = "t2_point_defense", cell = [177, 124] },
+    { unit = "t2_point_defense", cell = [191, 124] },
+    { unit = "t2_point_defense", cell = [177, 133] },
+    { unit = "t2_point_defense", cell = [191, 133] },
+    { unit = "energy_storage", cell = [180, 135] },
+    { unit = "energy_storage", cell = [188, 135] },
+]
+
+[[scenario]]
+id = "t2_artillery_against_a_t2_army"
+title = "T2 Artillery Installations, each ringed by T1 power, against a T2 army walking in"
+theme = "defense"
+shows = "Six Artillery Installations, each with a T1 Power Generator on all four sides, and a T2 army that starts beyond their reach and walks in. Each generator gives an installation adjacency, a twenty-fifth off the time between its shots, so four make it fire a sixth faster, every 17 seconds instead of 20. Each gets three or four shots in from where the army comes into reach until it closes inside their least range, and their blasts catch tanks bunched in the column: they wreck most of it, all the missile launchers and about two tanks in three, but alone they cannot stop the rest, which reach them and finish them."
+try = "Watch where the army is when the first shells land, and count the tanks left when it gets inside the installations' least range. Pull the scout back behind the installations: the army attacks it."
+blue = [
+    { unit = "t1_land_scout", count = 1, at = [400, 2_560] },
+    { unit = "t2_artillery", cell = [30, 116] },
+    { unit = "power_generator", cell = [29, 116] },
+    { unit = "power_generator", cell = [31, 116] },
+    { unit = "power_generator", cell = [30, 115] },
+    { unit = "power_generator", cell = [30, 117] },
+    { unit = "t2_artillery", cell = [30, 121] },
+    { unit = "power_generator", cell = [29, 121] },
+    { unit = "power_generator", cell = [31, 121] },
+    { unit = "power_generator", cell = [30, 120] },
+    { unit = "power_generator", cell = [30, 122] },
+    { unit = "t2_artillery", cell = [30, 126] },
+    { unit = "power_generator", cell = [29, 126] },
+    { unit = "power_generator", cell = [31, 126] },
+    { unit = "power_generator", cell = [30, 125] },
+    { unit = "power_generator", cell = [30, 127] },
+    { unit = "t2_artillery", cell = [30, 131] },
+    { unit = "power_generator", cell = [29, 131] },
+    { unit = "power_generator", cell = [31, 131] },
+    { unit = "power_generator", cell = [30, 130] },
+    { unit = "power_generator", cell = [30, 132] },
+    { unit = "t2_artillery", cell = [30, 136] },
+    { unit = "power_generator", cell = [29, 136] },
+    { unit = "power_generator", cell = [31, 136] },
+    { unit = "power_generator", cell = [30, 135] },
+    { unit = "power_generator", cell = [30, 137] },
+    { unit = "t2_artillery", cell = [30, 141] },
+    { unit = "power_generator", cell = [29, 141] },
+    { unit = "power_generator", cell = [31, 141] },
+    { unit = "power_generator", cell = [30, 140] },
+    { unit = "power_generator", cell = [30, 142] },
+]
+red = [
+    { unit = "t2_heavy_tank", count = 30, at = [3_600, 2_560], columns = 10, order = "attack" },
+    { unit = "t2_mobile_missile_launcher", count = 8, at = [3_750, 2_560], columns = 8, order = "attack" },
+    { unit = "t2_mobile_flak", count = 4, at = [3_850, 2_560], columns = 4, order = "attack" },
+]
+
+[[scenario]]
+id = "fleet_against_an_artillery_coast"
+title = "A battle fleet against a coastal base held by T2 artillery and shields, with torpedo bombers coming"
+theme = "coast"
+ground = "shore"
+shows = "Three Battleships and six Cruisers at sea against a large coastal base whose only defense against ships is T2 artillery under shields, each installation with three T1 Power Generators beside it for faster fire, while two dozen Torpedo Bombers fly out from the base at the fleet. The fleet starts just inside the batteries' reach. Left there, the cruisers are shelled and sunk within half a minute; pulled back a little, the whole fleet outranges the batteries and breaks them without reply. The cruisers' anti-air shoots down nearly all the bombers before they reach the line."
+try = "Leave the fleet where it is once and watch the cruisers go. Then pull it all back west a few hundred at the start, and shell the batteries from beyond their reach. Then the shield generators, and then sail in on the base behind them."
+blue = [
+    { unit = "t2_cruiser", count = 6, at = [1_100, 2_560], columns = 3 },
+    { unit = "t3_battleship", count = 3, at = [860, 2_560], columns = 3 },
+]
+red = [
+    { unit = "shield_generator", cell = [151, 101] },
+    { unit = "t2_artillery", cell = [155, 100] },
+    { unit = "t2_artillery", cell = [155, 102] },
+    { unit = "t2_artillery", cell = [155, 104] },
+    { unit = "power_generator", cell = [155, 99] },
+    { unit = "power_generator", cell = [155, 101] },
+    { unit = "power_generator", cell = [155, 103] },
+    { unit = "power_generator", cell = [155, 105] },
+    { unit = "power_generator", cell = [156, 100] },
+    { unit = "power_generator", cell = [156, 102] },
+    { unit = "power_generator", cell = [156, 104] },
+    { unit = "shield_generator", cell = [151, 126] },
+    { unit = "t2_artillery", cell = [155, 125] },
+    { unit = "t2_artillery", cell = [155, 127] },
+    { unit = "t2_artillery", cell = [155, 129] },
+    { unit = "power_generator", cell = [155, 124] },
+    { unit = "power_generator", cell = [155, 126] },
+    { unit = "power_generator", cell = [155, 128] },
+    { unit = "power_generator", cell = [155, 130] },
+    { unit = "power_generator", cell = [156, 125] },
+    { unit = "power_generator", cell = [156, 127] },
+    { unit = "power_generator", cell = [156, 129] },
+    { unit = "shield_generator", cell = [151, 151] },
+    { unit = "t2_artillery", cell = [155, 150] },
+    { unit = "t2_artillery", cell = [155, 152] },
+    { unit = "t2_artillery", cell = [155, 154] },
+    { unit = "power_generator", cell = [155, 149] },
+    { unit = "power_generator", cell = [155, 151] },
+    { unit = "power_generator", cell = [155, 153] },
+    { unit = "power_generator", cell = [155, 155] },
+    { unit = "power_generator", cell = [156, 150] },
+    { unit = "power_generator", cell = [156, 152] },
+    { unit = "power_generator", cell = [156, 154] },
+    { unit = "land_factory_t2", cell = [200, 120] },
+    { unit = "air_factory_t2", cell = [200, 130] },
+    { unit = "power_generator_t2", cell = [206, 120] },
+    { unit = "power_generator_t2", cell = [206, 125] },
+    { unit = "power_generator_t2", cell = [206, 130] },
+    { unit = "shield_generator", cell = [196, 126] },
+    { unit = "mass_fabricator", cell = [205, 135] },
+    { unit = "energy_storage", cell = [207, 135] },
+    { unit = "radar_t2", cell = [195, 135] },
+    { unit = "t2_torpedo_bomber", count = 24, at = [4_600, 2_560], columns = 6, order = "attack" },
 ]
