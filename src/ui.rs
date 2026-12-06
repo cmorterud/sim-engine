@@ -2926,33 +2926,6 @@ fn factory_controls(ui: &mut egui::Ui, menu: &FactoryMenu, db: &BlueprintDb, act
     }
 }
 
-pub fn match_end_window(ctx: &egui::Context, result: MatchResult, player: Team, actions: &mut Vec<UiAction>) {
-    let title = match result {
-        MatchResult::Winner(team) if team == player => "Victory",
-        MatchResult::Winner(_) => "Defeat",
-        MatchResult::Draw => "Draw",
-    };
-    egui::Window::new(title)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
-            ui.label(match title {
-                "Victory" => "The enemy commander has been destroyed.",
-                "Defeat" => "Your commander has been destroyed.",
-                _ => "Both commanders were destroyed.",
-            });
-            ui.horizontal(|ui| {
-                if ui.button("Play again").clicked() {
-                    actions.push(UiAction::Restart);
-                }
-                if ui.button("Save replay").on_hover_text(SAVE_REPLAY_HINT).clicked() {
-                    actions.push(UiAction::SaveReplay);
-                }
-            });
-        });
-}
-
 const SAVE_REPLAY_HINT: &str = "[Ctrl+S] Save replay\nSave the match so far as a .simreplay file, to watch again or share: in the replays folder, or as a download in the browser.";
 
 /// A small button that saves the match so far as a replay.

@@ -2782,6 +2782,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     let mut watch_focus: Option<usize> = None;
     let mut observer_measure = sim_engine::observer::Measure::default();
     let mut observer_history = sim_engine::observer::History::default();
+    let mut summary_state = sim_engine::match_summary::SummaryState::default();
     #[cfg(not(target_arch = "wasm32"))]
     let replay_figures = replay.map(sim_engine::observer::backfill);
 
@@ -3567,9 +3568,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 }
                             }
                             while let Some(snapshot) = driver.try_snapshot() {
-                                if watching {
-                                    observer_history.note(&snapshot);
-                                }
+                                // For the observer's graph, and the summary at the end of a match.
+                                observer_history.note(&snapshot);
                                 session.previous = std::mem::replace(&mut session.current, snapshot);
                                 session.current_arrived = now;
                                 arrived = true;
@@ -4030,7 +4030,18 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     let online_status = session.online.as_ref().and_then(|status| status.lock().ok().map(|status| status.clone()));
                                     match (online_status, &session.online_end) {
                                         (Some(status), Some(end)) => online_match_end_window(ctx, result, player_team(), &status, end, &mut actions),
-                                        _ => ui::match_end_window(ctx, result, player_team(), &mut actions),
+                                        _ => {
+                                            let summary = sim_engine::match_summary::Summary {
+                                                result,
+                                                player: player_team(),
+                                                snapshot: &snapshot,
+                                                history: &observer_history,
+                                                names: &player_names,
+                                                map: &map_name,
+                                                can_restart: session.online.is_none(),
+                                            };
+                                            sim_engine::match_summary::window(ctx, &summary, &mut summary_state, &mut actions);
+                                        }
                                     }
                                 }
                                 if let Some(status) = session.online.as_ref().and_then(|status| status.lock().ok().map(|status| status.clone())) {
@@ -4241,6 +4252,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         observer_history.clear();
                                     }
                                     attack_alarm = AttackAlarm::default();
+                                    summary_state.hidden = false;
                                     control_groups = ControlGroups::default();
                                     order_drag = None;
                                     let (scenario, source) = match replay {
