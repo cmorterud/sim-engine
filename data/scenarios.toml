@@ -13,10 +13,15 @@
 # shoot artillery. Positions are in world units, where a terrain cell is 20 across; structures are
 # placed by the cell of their south-west corner. A group of units is a block `columns` wide (5 if
 # not given), three radii apart, its first row at `at` and the rest behind it, away from the enemy.
+#
+# `theme` files each scenario on the scenarios page, which groups and filters them by it: "land",
+# "air", "navy" (open sea), "coast" (a shore, ships against land), "defense" (point defenses
+# holding), or "nuclear".
 
 [[scenario]]
 id = "t3_siege"
 title = "Siege: T3 artillery against a T3 position"
+theme = "land"
 shows = "What T3 artillery is for: breaking a defended position. It outranges the heavy point defenses, so it can shell them without reply, and an equal materiel of it breaks this position without loss."
 try = "Attack-move at the position and watch the artillery set up and shell it. With fog of war on, its sight is well short of its reach: send the scout ahead to spot the position once, and pull it back. Structures stay on the map once seen, so the artillery can shell them unwatched. Then walk the artillery inside the point defenses' reach."
 blue = [
@@ -33,6 +38,7 @@ red = [
 [[scenario]]
 id = "t3_artillery_defends"
 title = "Caught alone: set-up T3 artillery against massed T1"
+theme = "land"
 shows = "T3 artillery standing still, set up, as an equal materiel of T1 tanks walks into it. Its blast is wide, so a shell kills every tank around where it lands, but it fires slowly: it kills most of the charge, and the last few tanks reach it and finish it. It is a siege piece, and loses to what reaches it."
 try = "Hold still and let them come, and count the tanks left at the end. Then play the next scenario, where walkers stand in front of it, and compare."
 blue = [{ unit = "t3_mobile_artillery", count = 6, at = [1_000, 2_560], columns = 3 }]
@@ -41,6 +47,7 @@ red = [{ unit = "t1_medium_tank", count = 90, at = [3_400, 2_560], columns = 10,
 [[scenario]]
 id = "t3_combined_arms"
 title = "Combined arms: Heavy Walkers screening T3 artillery"
+theme = "land"
 shows = "A T3 line with artillery behind it, against massed T1 of about equal materiel. The walkers hold the tanks at range, and the artillery's wide blasts wreck them while they are bunched."
 try = "Keep the walkers in front, and the artillery behind them, set up. Then fight with the walkers alone, leaving the artillery out of it, and compare."
 blue = [
@@ -52,6 +59,7 @@ red = [{ unit = "t1_medium_tank", count = 90, at = [3_600, 2_560], columns = 10,
 [[scenario]]
 id = "t3_artillery_rushed"
 title = "Caught out: T3 artillery against a raider rush"
+theme = "land"
 shows = "An equal materiel of Light Walkers, fast and small, rushing T3 artillery on its own. The artillery is a glass cannon, and inaccurate against small units, so raiders that get inside its least range win; it is close."
 try = "Hold still and let them come, then try pulling back as they close. Moving packs the artillery up, so it stops firing."
 blue = [{ unit = "t3_mobile_artillery", count = 6, at = [1_000, 2_560], columns = 3 }]
@@ -60,6 +68,7 @@ red = [{ unit = "t1_light_walker", count = 150, at = [3_400, 2_560], columns = 1
 [[scenario]]
 id = "t1_line_against_artillery"
 title = "Micro: Medium Tanks against massed Light Artillery"
+theme = "land"
 shows = "A matchup that turns on micro: tanks against an equal materiel of Light Artillery holding its ground. Attack-moving in, the tanks lose. Spread out and charging, they win."
 try = "Attack-move in once. Then spread the tanks out and charge straight in without stopping to fire, pulling back any that are badly hurt."
 blue = [{ unit = "t1_medium_tank", count = 30, at = [1_000, 2_560], columns = 10 }]
@@ -68,6 +77,7 @@ red = [{ unit = "t1_light_artillery", count = 25, at = [2_200, 2_560], columns =
 [[scenario]]
 id = "t1_raid"
 title = "A raid: Light Walkers on artillery left alone"
+theme = "land"
 shows = "Raiders that reach artillery left alone finish it off. Charging it from far off, they would be shelled on the way: artillery's shells come down on what they aim at, so raiders are not a counter of it then. Here they start close, already past most of its reach."
 try = "Run straight in. Then pull back out of its reach, and charge in from there, to see the difference."
 blue = [{ unit = "t1_light_walker", count = 4, at = [1_600, 2_560], columns = 4 }]
@@ -76,6 +86,7 @@ red = [{ unit = "t1_light_artillery", count = 2, at = [2_000, 2_560], columns = 
 [[scenario]]
 id = "t1_line_mirror"
 title = "Mirror: ten Medium Tanks against ten"
+theme = "land"
 shows = "The anchor every other number in the game is measured against: the T1 line against itself. The balance targets have ten against ten taking 25 to 45 seconds."
 try = "Fight it straight. Then try focus fire and pulling back damaged tanks: it should help in a pinch, but not decide the fight."
 blue = [{ unit = "t1_medium_tank", count = 10, at = [1_600, 2_560] }]
@@ -84,6 +95,7 @@ red = [{ unit = "t1_medium_tank", count = 10, at = [3_200, 2_560], order = "atta
 [[scenario]]
 id = "t2_skirmisher"
 title = "Skirmisher: Grenadier Walkers against Heavy Tanks"
+theme = "land"
 shows = "The T2 skirmisher, which outranges the T2 line, against an equal materiel of Heavy Tanks. Attack-moving, the grenadiers win, keeping about half their army."
 try = "Attack-move once. Then kite: fire, back off as the tanks close, and fire again."
 blue = [{ unit = "t2_grenadier_walker", count = 10, at = [1_400, 2_560] }]
@@ -92,6 +104,7 @@ red = [{ unit = "t2_heavy_tank", count = 12, at = [3_200, 2_560], order = "attac
 [[scenario]]
 id = "air_bombers_unescorted"
 title = "Air, before its pass: bombers against a line with no anti-air"
+theme = "air"
 shows = "Attack Bombers on their current numbers, before air is balanced, against about an equal materiel of tanks that cannot shoot back."
 try = "Bomb the tanks and see how fast they go. The air pass aims for bombers to take about a T1 fight's time, 25 to 45 seconds, to destroy an army with no anti-air."
 blue = [{ unit = "t1_bomber", count = 10, at = [600, 2_560] }]
@@ -100,6 +113,7 @@ red = [{ unit = "t1_medium_tank", count = 22, at = [3_000, 2_560], columns = 11 
 [[scenario]]
 id = "air_bombers_against_anti_air"
 title = "Air, before its pass: bombers against a line with anti-air"
+theme = "air"
 shows = "The same bombers against about an equal materiel of tanks with a fifth of it in Mobile Anti-Air. The air pass aims for a fifth in anti-air to come out about even."
 try = "Bomb the tanks, then go for the anti-air first, and compare."
 blue = [{ unit = "t1_bomber", count = 10, at = [600, 2_560] }]
@@ -116,6 +130,7 @@ red = [
 [[scenario]]
 id = "navy_t2_fleet_against_air"
 title = "Navy against air: a T2 fleet against an equal cost of the T2 air force"
+theme = "navy"
 ground = "water"
 target = "domains.cells.fleet_beats_air_force_t2"
 shows = "A composed T2 fleet, destroyers, cruisers, and shield corvettes, against an equal cost of the air force the AI builds: interceptors, gunships, and fighter-bombers. The cruisers' anti-air bursts over massed aircraft, so the fleet wins clearly. The interceptors have nothing to fight here: that is part of what an air player pays for at sea."
@@ -134,6 +149,7 @@ red = [
 [[scenario]]
 id = "navy_t2_fleet_against_torpedo_bombers"
 title = "Overwhelming torpedo bombers: twice a T2 fleet's cost"
+theme = "navy"
 ground = "water"
 target = "domains.cells.torpedo_bombers_to_break_fleet_t2"
 blue_over_red = 2.0
@@ -149,6 +165,7 @@ red = [
 [[scenario]]
 id = "navy_destroyers_against_torpedo_bombers"
 title = "Skipping anti-air: destroyers alone against torpedo bombers"
+theme = "navy"
 ground = "water"
 target = "domains.cells.fleet_without_anti_air_loses_to_torpedo_bombers"
 shows = "Destroyers with no cruisers or corvettes, against an equal cost of torpedo bombers. Their anti-torpedo charges stop only a few of the torpedoes a wing drops, and they have next to no anti-air: the bombers win easily. A fleet that skips anti-air loses to the air."
@@ -159,6 +176,7 @@ red = [{ unit = "t2_destroyer", count = 8, at = [3_000, 2_560], columns = 4 }]
 [[scenario]]
 id = "navy_submarines_against_cruisers"
 title = "Skipping anti-submarine: submarines against cruisers and corvettes"
+theme = "navy"
 ground = "water"
 target = "domains.cells.submarines_beat_fleet_without_anti_submarine"
 blue_over_red = 1.00
@@ -173,6 +191,7 @@ red = [
 [[scenario]]
 id = "navy_destroyers_against_submarines"
 title = "Hunting submarines: destroyers alone against submarines"
+theme = "navy"
 ground = "water"
 target = "domains.cells.submarines_beat_destroyers"
 shows = "Destroyers on their own against an equal cost of Attack Submarines, five to a destroyer. A destroyer's torpedoes outrange the submarines' and sink one in about 25 seconds, but its anti-torpedo charge stops only one torpedo every 10 seconds, so six sink it in about 33, having lost one. The submarines win easily."
@@ -183,6 +202,7 @@ red = [{ unit = "t2_destroyer", count = 4, at = [3_000, 2_560], columns = 4 }]
 [[scenario]]
 id = "navy_t2_fleet_against_hovercraft"
 title = "Hovercraft at sea: against an equal cost of a T2 fleet"
+theme = "navy"
 ground = "water"
 target = "domains.cells.hovercraft_loses_to_fleet"
 shows = "Assault Hovercraft cross water that tanks cannot, and pay for it: on the sea, against an equal cost of a T2 fleet, they lose clearly. The cruisers' missiles reach them long before they reach the fleet."
@@ -197,6 +217,7 @@ red = [
 [[scenario]]
 id = "navy_cruiser_against_a_coast"
 title = "From the sea: two Cruisers against a coastal T2 position"
+theme = "coast"
 ground = "shore"
 target = "domains.cells.coastal_seconds_max"
 blue_over_red = 1.91
@@ -213,6 +234,7 @@ red = [
 [[scenario]]
 id = "navy_destroyer_against_torpedo_launchers"
 title = "Defending a coast: a Destroyer closing on T2 torpedo launchers"
+theme = "coast"
 ground = "shore"
 target = "domains.cells.destroyers_break_torpedo_launchers"
 blue_over_red = 0.63
@@ -228,6 +250,7 @@ red = [
 [[scenario]]
 id = "navy_frigates_against_torpedo_launchers"
 title = "Defending a coast at T1: Frigates closing on T1 torpedo launchers"
+theme = "coast"
 ground = "shore"
 target = "domains.cells.frigates_break_t1_torpedo_launchers"
 blue_over_red = 0.87
@@ -243,6 +266,7 @@ red = [
 [[scenario]]
 id = "navy_frigates_against_t1_bombers"
 title = "T1 at sea: six T1 bombers against a Frigate"
+theme = "navy"
 ground = "water"
 target = "kill_times.six_t1_bombers_sink_a_frigate_passes"
 blue_over_red = 4.17
@@ -254,6 +278,7 @@ red = [{ unit = "t1_frigate", count = 1, at = [3_000, 2_560] }]
 [[scenario]]
 id = "navy_t3_fleet_against_air"
 title = "Navy against air at T3: a massed fleet against an equal cost of the T3 air force"
+theme = "navy"
 ground = "water"
 target = "domains.cells.fleet_beats_air_force_t3"
 shows = "A massed T3 fleet, a Battleship and a Battlecruiser with cruisers, destroyers, and shield corvettes seven-tenths of its cost, against an equal cost of the T3 air force: air superiority fighters and heavy gunships. The escorts keep the air off the capital ships, and the fleet keeps nearly all of itself."
@@ -273,6 +298,7 @@ red = [
 [[scenario]]
 id = "navy_t3_fleet_against_torpedo_bombers"
 title = "Overwhelming torpedo bombers at T3: twice a massed fleet's cost"
+theme = "navy"
 ground = "water"
 target = "domains.cells.torpedo_bombers_to_break_fleet_t3"
 blue_over_red = 2.0
@@ -290,6 +316,7 @@ red = [
 [[scenario]]
 id = "navy_capital_ships_without_escorts"
 title = "Skimping on escorts: a battleship-heavy fleet against torpedo bombers"
+theme = "navy"
 ground = "water"
 target = "domains.cells.battleship_heavy_fleet_breaks_to_torpedo_bombers_at_most"
 shows = "Battleships and battlecruisers with one each of the escorts for every pair, three-quarters of the fleet's cost in capital ships, against an equal cost of torpedo bombers. Without enough cruisers and destroyers, the capital ships are prey: the bombers break the fleet for far less than its cost. This is the counterplay to skimping on escorts."
@@ -306,6 +333,7 @@ red = [
 [[scenario]]
 id = "navy_battleship_against_a_coast"
 title = "From the sea at T3: two Battleships against a coastal T3 position"
+theme = "coast"
 ground = "shore"
 target = "domains.cells.coastal_seconds_max"
 blue_over_red = 1.94
@@ -322,6 +350,7 @@ red = [
 [[scenario]]
 id = "air_t2_against_a_land_army"
 title = "Air against land at T2: strike aircraft against the standard T2 army"
+theme = "air"
 ground = "land"
 target = "air.escort_efficiency"
 shows = "The T2 strike aircraft, Gunships and Fighter-Bombers, against an equal cost of the standard T2 land army, about a third of it in Mobile Flak. About even, the escort rule that sets the flak's gun: an army that brings its anti-air holds off the air, and one that skips it does not."
@@ -340,6 +369,7 @@ red = [
 [[scenario]]
 id = "hover_against_heavy_tanks"
 title = "Hovercraft on land: Assault Hovercraft against Heavy Tanks"
+theme = "land"
 ground = "land"
 target = "premiums.hovercraft_over_heavy_tank_on_land"
 shows = "On land, the hovercraft is about three-quarters as strong for its cost as the Heavy Tank: it pays for being able to cross water, so on land, where the tank can go too, it should lose an even fight."
@@ -353,6 +383,7 @@ red = [{ unit = "t2_heavy_tank", count = 20, at = [3_200, 2_560], columns = 10, 
 [[scenario]]
 id = "defense_t1_point_defenses_against_tanks"
 title = "Three T1 point defenses against half again their cost in tanks"
+theme = "defense"
 target = "premiums.point_defense_holds_against_line_units"
 blue_over_red = 1.5
 shows = "Three T1 point defenses, each about five Medium Tanks' cost, against half again their cost in Medium Tanks attack-moving in. Each destroys a tank in under two seconds, but the tanks get through: the point defenses no longer cost the most they can and still hold, since the design owner set what they cost and do."
@@ -367,6 +398,7 @@ red = [
 [[scenario]]
 id = "defense_t3_point_defenses_against_walkers"
 title = "Three T3 point defenses against half again their cost in Heavy Walkers"
+theme = "defense"
 target = "premiums.point_defense_holds_against_line_units"
 blue_over_red = 1.5
 shows = "Three heavy point defenses, each about four T2 ones' cost, against half again their cost in Heavy Walkers walking into them. Artillery, which outranges them, is still what breaks them best: see the T3 siege."
@@ -390,6 +422,7 @@ red = [
 [[scenario]]
 id = "nuke_against_a_base"
 title = "Nuclear: a full Strategic Missile Launcher against a large undefended base"
+theme = "nuclear"
 shows = "What a full launcher does to a base with no strategic missile defense. The base is five groups of T3 structures, far enough apart that each takes a missile of its own, and the launcher holds five. Each missile that lands destroys everything within its inner ring, shields or not, and badly damages what is just outside it."
 try = "Select the launcher, press L (Launch, which shows the missiles stowed), and click the ground in the middle of a group, and watch the warning, the flight, and the blast. Fire all five, one at each group. With fog of war on, send the scout ahead to find the groups first: the heavy point defenses outrange it, so keep it back. Then aim one missile between two groups, to see the outer ring fall short."
 blue = [
@@ -437,6 +470,7 @@ red = [
 [[scenario]]
 id = "nuke_against_a_full_defense"
 title = "Nuclear: a full Strategic Missile Launcher against a base with a Strategic Missile Defense"
+theme = "nuclear"
 shows = "The same base and launcher, with a Strategic Missile Defense in the base's middle group holding as many interceptors as the launcher holds missiles. Its reach covers every group, and it fires an interceptor at each missile that flies into it, wherever the missile is headed, which flies up to meet it and never misses, so not one lands."
 try = "Fire all five with L, at any groups you like, and watch the defense fire an interceptor up to meet each one and shoot it down well short of the base. Then play the next scenario, where the defense has one interceptor fewer."
 blue = [
@@ -485,6 +519,7 @@ red = [
 [[scenario]]
 id = "nuke_against_a_defense_one_short"
 title = "Nuclear: a full Strategic Missile Launcher against a defense one interceptor short"
+theme = "nuclear"
 shows = "The same base, with the Strategic Missile Defense holding one interceptor fewer than the launcher holds missiles. It stops the first four, and the fifth lands: a defense must keep up with the launchers aimed at it, missile for missile."
 try = "Fire four and watch them shot down, then choose where the last one lands. Aim it at the middle group, to take the defense with it, or at the group whose loss would hurt most."
 blue = [
@@ -537,6 +572,7 @@ red = [
 [[scenario]]
 id = "air_strategic_bombers_snipe_a_commander"
 title = "A snipe: four Strategic Bombers against a commander and one SAM"
+theme = "air"
 shows = "Four Strategic Bombers, about two and a half commanders' worth since the price list (nearly seven before), against a commander holding its ground with one SAM beside it. Four bombs destroy a commander, so if all four arrive together it falls in one pass, and their splash takes the SAM with it. The SAM gets only a few missiles off before they let go, not enough to bring one down."
 try = "Order all four to attack the commander at once. Then send them in one at a time, and watch the SAM pick them off before the fourth bomb. Then go for the SAM first."
 blue = [{ unit = "t3_strategic_bomber", count = 4, at = [700, 2_560], columns = 4 }]
@@ -548,6 +584,7 @@ red = [
 [[scenario]]
 id = "air_strategic_bombers_against_sams"
 title = "Base defense: Strategic Bombers against an equal cost of SAMs"
+theme = "air"
 shows = "Six Strategic Bombers against SAMs worth as much, round a T3 power generator. Each SAM fires a missile every 1.4 seconds and eight bring a bomber down, and the bombers let go inside their reach, so nine of them are firing from the first pass. In one group the bombers get the generator but lose most of themselves: what a SAM is worth against bombers at their new price."
 try = "Attack-move at the generator in one group. Then come in from the side with the fewest SAMs, and try two waves of three."
 blue = [{ unit = "t3_strategic_bomber", count = 6, at = [700, 2_560], columns = 6 }]
@@ -567,6 +604,7 @@ red = [
 [[scenario]]
 id = "air_t3_fighters_against_heavy_gunships"
 title = "Air superiority: T3 fighters against an equal cost of heavy gunships"
+theme = "air"
 shows = "T3 fighters, which now cost more than heavy gunships, against an equal cost of them, coming at you. A T3 fighter destroys a heavy gunship in about 15 seconds on its own, and a gunship's own anti-air barely scratches it, so the fighters should win and keep most of themselves."
 try = "Attack-move in. Then put all the fighters on one gunship at a time, and see how much quicker it goes."
 blue = [{ unit = "t3_air_superiority", count = 6, at = [1_200, 2_560], columns = 6 }]
@@ -575,6 +613,7 @@ red = [{ unit = "t3_heavy_gunship", count = 7, at = [3_200, 2_560], columns = 7,
 [[scenario]]
 id = "air_fighter_bombers_against_interceptors"
 title = "Two jobs: Fighter-bombers against interceptors over a tank column"
+theme = "air"
 shows = "Four fighter-bombers against six interceptors coming at them, over a column of Medium Tanks. Since 2026-11-26 a fighter-bomber fights a plane as a fighter does, on its tail inside its gun's reach, rather than on bombing passes, and its gun destroys an interceptor in about two seconds. Then it carpets the tanks. That is why it costs half again more than it did."
 try = "Attack-move at the tanks and let the interceptors come to you. Then order them onto the interceptors first, and onto the tanks once the sky is clear."
 blue = [{ unit = "t2_fighter_bomber", count = 4, at = [1_200, 2_560], columns = 4 }]
@@ -586,6 +625,7 @@ red = [
 [[scenario]]
 id = "air_heavy_gunships_against_a_t3_army"
 title = "Gunships at half price: heavy gunships against a T3 army a fifth flak"
+theme = "air"
 shows = "Eight heavy gunships, at about half what they cost before the price list, against as much of a T3 army: Heavy Walkers with a fifth of its cost in Mobile Flak, as the T2 anti-air rule has it. Gunships hover over what they attack, too slow to outfly flak, so the flak is the fight."
 try = "Attack-move in. Then go for the flak first, from one side, and bring the rest in once it's down."
 blue = [{ unit = "t3_heavy_gunship", count = 8, at = [1_200, 2_560], columns = 8 }]
@@ -597,6 +637,7 @@ red = [
 [[scenario]]
 id = "coastal_base_under_attack"
 title = "Coastal base under attack"
+theme = "coast"
 ground = "shore"
 shows = "A coastal factory and power station come under fire from ships and strike aircraft. Shore batteries, flak, and a shield cover the approach."
 try = "Watch the opening attack over the shoreline, or send the tanks and walkers to reinforce the shore batteries."
