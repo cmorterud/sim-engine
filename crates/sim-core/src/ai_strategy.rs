@@ -120,17 +120,26 @@ impl Strategy {
     }
 
     /// The tick from which it may set out, from `first_attack_minute`.
+    // Reads a number from the data file once, into whole numbers that the AI then works in. One
+    // IEEE multiply and round gives the same result on every platform the determinism checks cover.
+    #[allow(clippy::float_arithmetic)]
     pub fn first_attack_ticks(&self) -> u32 {
         (self.first_attack_minute * 600.0).round() as u32
     }
 
     /// The tick from which its factories may upgrade, from `first_upgrade_minute`.
+    // Reads a number from the data file once, into whole numbers that the AI then works in. One
+    // IEEE multiply and round gives the same result on every platform the determinism checks cover.
+    #[allow(clippy::float_arithmetic)]
     pub fn first_upgrade_ticks(&self) -> u32 {
         (self.first_upgrade_minute * 600.0).round() as u32
     }
 
     /// A multiplier as a percentage, rounded, which the AI works in: whole numbers only, so that
     /// its choices are the same on every machine.
+    // Reads a number from the data file once, into whole numbers that the AI then works in. One
+    // IEEE multiply and round gives the same result on every platform the determinism checks cover.
+    #[allow(clippy::float_arithmetic)]
     pub fn percent(multiplier: f64) -> i64 {
         (multiplier * 100.0).round() as i64
     }
