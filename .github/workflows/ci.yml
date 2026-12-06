@@ -1600,6 +1600,8 @@ jobs:
           cargo llvm-cov report --release --ignore-filename-regex "$ignore" --json --summary-only --output-path coverage.json
           cargo llvm-cov report --release --ignore-filename-regex "$ignore" --html --output-dir coverage-html
           cargo llvm-cov report --release --ignore-filename-regex "$ignore" --summary-only > coverage.txt
+          # Also in the log, which can be read through the API (artifacts and summaries can't always).
+          echo "::group::Coverage by file"; cat coverage.txt; echo "::endgroup::"
           {
             echo "## Line coverage"
             echo
