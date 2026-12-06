@@ -198,14 +198,6 @@ mod tests {
     }
 
     #[test]
-    fn the_site_never_names_other_games() {
-        let text = include_str!("../data/site.toml").to_lowercase();
-        for name in ["forged alliance", "supreme commander", "supcom", "total annihilation"] {
-            assert!(!text.contains(name), "data/site.toml names {name}");
-        }
-    }
-
-    #[test]
     fn structured_data_is_json() {
         let site = site();
         for text in [site.game_json_ld(), site.head(&PageMeta { path: "units/", title: "Unit \"database\"", description: "x" })] {

@@ -4,7 +4,7 @@
 # it into the published landing page (its __SITE_*__ placeholders), with the crawlable pages,
 # the sitemap and robots.txt. To rename the game on the web, change `name` here.
 #
-# Never name other games here (in the description, keywords or anywhere else).
+# Never name other games here (CI's provenance check enforces it).
 
 name = "sim-engine"
 # The published site's address, ending in a slash: every canonical address, sitemap entry and
