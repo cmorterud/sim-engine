@@ -79,7 +79,9 @@
     canvas { width: 100% !important; height: 100% !important; display: block; outline: none; }
     #status { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
     /* The online waiting room (simOnlineLobby), over the loading page while a match fills. */
-    #status:has(#lobby:not([hidden])) > p { display: none; }
+    /* Its own layer: the game rewrites #status's text while it connects. */
+    #lobby-layer { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: var(--bg); }
+    #lobby-layer[hidden] { display: none; }
     .lobby { width: min(520px, 100%); text-align: left; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--brass); border-radius: var(--radius); padding: 22px 22px 20px; box-sizing: border-box; }
     .lobby h1 { margin: 0 0 2px; font-size: 22px; color: var(--text-strong); }
     .lobby .sub { margin: 0 0 16px; color: var(--muted); }
@@ -902,7 +904,9 @@
 
   <div id="status" hidden>
     <p>Loading __SITE_NAME__&hellip;<br><small>Needs a browser with WebGPU or WebGL2.</small></p>
-    <section id="lobby" class="lobby" hidden aria-live="polite">
+  </div>
+  <div id="lobby-layer" hidden>
+    <section id="lobby" class="lobby" aria-live="polite">
       <h1>Waiting room</h1>
       <p class="sub" id="lobby-about">An online match</p>
       <ol id="lobby-seats"></ol>
@@ -1352,13 +1356,14 @@
     let lobbyCountdown = null;
     window.simOnlineLobby = (text) => {
       const lobby = document.getElementById('lobby');
+      const layer = document.getElementById('lobby-layer');
       if (!text) {
-        lobby.hidden = true;
+        layer.hidden = true;
         clearInterval(lobbyCountdown);
         return;
       }
       const state = JSON.parse(text);
-      lobby.hidden = false;
+      layer.hidden = false;
       const perTeam = Math.max(1, state.capacity / 2);
       const seats = document.getElementById('lobby-seats');
       seats.replaceChildren();
