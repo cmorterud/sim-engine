@@ -6,7 +6,7 @@
 use egui::{Align2, Color32, RichText, Vec2};
 
 use crate::hud;
-use crate::replay_vault::{Browser, BrowserAction, Vault};
+use crate::replay_vault::{Browser, BrowserAction, ShareSlot, Vault};
 use crate::settings::{QualityChoice, Settings, PAN_SPEED_RANGE, UI_SCALE_RANGE, UI_SCALE_STEP};
 
 /// The menu's width, in points.
@@ -99,6 +99,8 @@ pub struct GameMenu {
     /// The replays page's list, and the vault it shows.
     replays: Browser,
     vault: Option<Vault>,
+    /// Where the game puts what came of a share.
+    share_slot: ShareSlot,
 }
 
 impl GameMenu {
@@ -155,6 +157,12 @@ impl GameMenu {
     /// Gives the replays page the vault to show, as it is now.
     pub fn set_vault(&mut self, vault: Vault) {
         self.vault = Some(vault);
+    }
+
+    /// A share of the replay `id` started: what comes of it goes in the slot returned.
+    pub fn start_share(&mut self, id: &str) -> ShareSlot {
+        self.replays.sharing(id);
+        std::sync::Arc::clone(&self.share_slot)
     }
 
     /// Whether the replays page is showing.
@@ -254,6 +262,19 @@ impl GameMenu {
     }
 
     fn replays_page(&mut self, ui: &mut egui::Ui, actions: &mut Vec<MenuAction>) {
+        let finished = self.share_slot.lock().ok().and_then(|mut slot| slot.take());
+        if let Some((id, result)) = finished {
+            if let Ok(link) = &result {
+                ui.ctx().output_mut(|output| output.copied_text = link.clone());
+                if let Some(vault) = self.vault.as_mut() {
+                    vault.set_shared(&id, link);
+                }
+            }
+            self.replays.shared(id, result);
+        }
+        if self.replays.is_sharing() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
         let empty = Vault::default();
         let vault = self.vault.as_ref().unwrap_or(&empty);
         let done = self.replays.show(ui, vault, crate::replay_vault::current_units(), crate::replay_vault::now_seconds());

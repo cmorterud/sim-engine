@@ -1397,6 +1397,24 @@ fn vault_action(session: &mut Session, menu: &mut GameMenu, action: sim_engine::
                 disk::update(&dir, |vault| vault.remove(&id).into_iter().collect())
             }
             BrowserAction::DeleteUnplayable => disk::update(&dir, |vault| vault.remove_unplayable(current_units())),
+            BrowserAction::Share(id) => {
+                let Some(entry) = disk::open(&dir).get(&id).cloned() else { return };
+                let slot = menu.start_share(&id);
+                let server = sim_engine::site::site().url.clone();
+                std::thread::spawn(move || {
+                    let result = std::fs::read(dir.join(&entry.file)).map_err(|error| error.to_string()).and_then(|bytes| disk::share(&server, &bytes));
+                    if let Ok(link) = &result {
+                        let _ = disk::update(&dir, |vault| {
+                            vault.set_shared(&id, link);
+                            Vec::new()
+                        });
+                    }
+                    if let Ok(mut slot) = slot.lock() {
+                        *slot = Some((id, result));
+                    }
+                });
+                return;
+            }
             BrowserAction::Keep(keep) => disk::update(&dir, |vault| {
                 vault.keep = keep;
                 vault.prune(current.as_deref())

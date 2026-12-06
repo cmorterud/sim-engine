@@ -219,6 +219,9 @@
     .vault-list .tag.lost { color: #eb8273; }
     .vault-list .meta { display: block; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .vault-list .stale { display: block; font-size: 12.5px; color: #ebaa64; }
+    .vault-list .shared { display: block; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .vault-list .shared:empty { display: none; }
+    .vault-list .shared a { color: var(--brass-strong); }
     .vault-list .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
     .vault-list .acts .button { font-size: 14px; padding: 7px 14px; }
     .vault-list .acts .button[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
@@ -937,7 +940,7 @@
              IndexedDB by simVaultPut below. A replay file picked starts at once. -->
         <section class="step replay" id="replay" aria-labelledby="replay-heading">
           <h2 id="replay-heading">Your replays</h2>
-          <p class="hint">Every match you play here is kept in this browser once it has run 30 seconds, and plays again exactly as it went. Star the ones to keep for good: past the limit below, the oldest unstarred go. <kbd>Ctrl</kbd>+<kbd>S</kbd> stars the match you are in, or keeps an AI match you are watching.</p>
+          <p class="hint">Every match you play here is kept in this browser once it has run 30 seconds, and plays again exactly as it went. Star the ones to keep for good: past the limit below, the oldest unstarred go. <kbd>Ctrl</kbd>+<kbd>S</kbd> stars the match you are in, or keeps an AI match you are watching. Share uploads one and copies a link that plays it in any browser.</p>
           <div class="row vault-tools" role="search">
             <input class="text" id="vault-search" type="search" placeholder="Search maps, players, seeds" aria-label="Search your replays">
             <select id="vault-show" aria-label="Which replays">
@@ -1196,6 +1199,7 @@
         const index = tx.objectStore('vault-index');
         const kept = await request(index.get(entry.id));
         entry.starred = entry.starred || Boolean(kept?.starred);
+        if (!entry.shared && kept?.shared) entry.shared = kept.shared;
         index.put(entry, entry.id);
         tx.objectStore('vault-files').put(copy.buffer, entry.id);
         await finished(tx);
@@ -1308,6 +1312,44 @@
           element('span', { className: 'tag', textContent: lengthOf(entry.ticks) }),
           element('span', { className: 'meta', textContent: `${when} · ${entry.players.map((player) => player.name).join(', ')} · seed ${entry.seed}` }));
         if (why) what.append(element('span', { className: 'stale', textContent: `No longer plays. ${why}` }));
+        const note = element('span', { className: 'shared' });
+        if (entry.shared) note.append('Shared: ', element('a', { href: entry.shared, textContent: entry.shared, target: '_blank', rel: 'noopener' }));
+        what.append(note);
+        // Share uploads it (server/src/replays.ts) and copies a link that plays it in any browser.
+        const share = element('button', { type: 'button', className: 'button ghost', textContent: entry.shared ? 'Copy link' : 'Share', title: entry.shared ? entry.shared : 'Upload it to the site and copy a link that plays it in any browser' });
+        share.addEventListener('click', async () => {
+          const copy = async (link) => {
+            try {
+              await navigator.clipboard.writeText(link);
+              note.replaceChildren('Link copied: ', element('a', { href: link, textContent: link, target: '_blank', rel: 'noopener' }));
+            } catch {
+              note.replaceChildren('Link: ', element('a', { href: link, textContent: link, target: '_blank', rel: 'noopener' }));
+            }
+          };
+          if (entry.shared) return copy(entry.shared);
+          share.disabled = true;
+          share.textContent = 'Sharing\u2026';
+          try {
+            const store = await replayStore();
+            const bytes = await request(store.transaction('vault-files').objectStore('vault-files').get(entry.id));
+            const response = await fetch('/api/replays', { method: 'POST', body: bytes });
+            const answer = await response.json().catch(() => ({ error: `the site answered ${response.status}` }));
+            if (!answer.url) throw answer.error ?? `the site answered ${response.status}`;
+            entry.shared = answer.url;
+            const tx = (await replayStore()).transaction('vault-index', 'readwrite');
+            const index = tx.objectStore('vault-index');
+            const kept = await request(index.get(entry.id));
+            if (kept) index.put({ ...kept, shared: answer.url }, entry.id);
+            await finished(tx);
+            share.textContent = 'Copy link';
+            await copy(answer.url);
+          } catch (error) {
+            share.textContent = 'Share';
+            note.replaceChildren(`Not shared: ${error}`);
+          } finally {
+            share.disabled = false;
+          }
+        });
         const watch = element('a', { className: 'button primary', textContent: 'Watch', href: `?replay=vault:${encodeURIComponent(entry.id)}` });
         if (why) {
           watch.setAttribute('aria-disabled', 'true');
@@ -1325,7 +1367,7 @@
           await deleteFromVault([entry.id]);
           showVault();
         });
-        vaultList.append(element('li', {}, star, what, element('div', { className: 'acts' }, watch, save, remove)));
+        vaultList.append(element('li', {}, star, what, element('div', { className: 'acts' }, watch, share, save, remove)));
       }
       const stale = entries.filter((entry) => !entry.starred && unplayable(entry, units));
       const clear = document.getElementById('vault-clear-stale');

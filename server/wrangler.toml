@@ -10,12 +10,23 @@ compatibility_date = "2025-11-01"
 [assets]
 # Built by CI before it deploys; an empty folder is enough for `wrangler dev` and the relay tests.
 directory = "../dist"
-# Only the relay's routes run the Worker. Everything else is a file of the site, or a 404.
-run_worker_first = ["/api/*"]
+# Only the relay's routes and shared replays' pages run the Worker. Everything else is a file of
+# the site, or a 404.
+run_worker_first = ["/api/*", "/r/*"]
 
 [[routes]]
 pattern = "calculusbelli.com"
 custom_domain = true
+
+[vars]
+# The game's name, for shared replays' pages (data/site.toml has it for the rest of the site).
+SITE_NAME = "Calculus Belli"
+
+# Shared replays (src/replays.ts). The bucket is made once by hand (server/README.md); CI leaves
+# this binding out of a deploy, and sharing off, until it exists.
+[[r2_buckets]]
+binding = "REPLAYS"
+bucket_name = "calculus-belli-replays"
 
 [[durable_objects.bindings]]
 name = "MATCH"
