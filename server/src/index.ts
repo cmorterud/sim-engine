@@ -1,4 +1,5 @@
-// The relay for online sim-engine matches. Routes:
+// The relay for online Calculus Belli matches. The website shares this Worker as static assets
+// (wrangler.toml), and only /api/* reaches this code. Routes:
 //
 //   GET  /api/health                  is the relay up, and which protocol it speaks
 //   GET  /api/matches                 matches waiting for players

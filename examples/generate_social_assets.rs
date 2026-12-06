@@ -599,7 +599,7 @@ fn generate_social_preview(assets_dir: &Path, output_path: &Path) -> Result<(), 
             painter.text(
                 Pos2::new(76.0, 68.0),
                 Align2::LEFT_TOP,
-                "PLANETARY-SCALE FLOW-ECONOMY RTS  //  HALVARD WAR",
+                format!("{}  //  THE HALVARD WAR", sim_engine::site::site().motto.to_uppercase()),
                 font_bold(13.5),
                 Color32::from_rgb(90, 180, 255),
             );
@@ -617,7 +617,7 @@ fn generate_social_preview(assets_dir: &Path, output_path: &Path) -> Result<(), 
             painter.text(
                 Pos2::new(76.0, 206.0),
                 Align2::LEFT_TOP,
-                "A deterministic RTS of factories, engineers, and armies of hundreds.",
+                "Every shot simulated: true arcs, real lead, aircraft with momentum.",
                 font_bold(19.5),
                 Color32::from_rgb(220, 230, 245),
             );
@@ -704,7 +704,7 @@ fn generate_social_preview(assets_dir: &Path, output_path: &Path) -> Result<(), 
             painter.text(
                 Pos2::new(96.0, 522.0),
                 Align2::LEFT_TOP,
-                "codymorterud.com/sim-engine",
+                sim_engine::site::site().bare_address(),
                 font_bold(21.0),
                 Color32::from_rgb(255, 255, 255),
             );
@@ -712,7 +712,7 @@ fn generate_social_preview(assets_dir: &Path, output_path: &Path) -> Result<(), 
             painter.text(
                 Pos2::new(76.0, 578.0),
                 Align2::LEFT_TOP,
-                "Open Source on GitHub: github.com/cmorterud/sim-engine",
+                format!("Open Source on GitHub: {}", sim_engine::site::site().source.trim_start_matches("https://")),
                 font_bold(12.5),
                 Color32::from_rgb(120, 135, 160),
             );
@@ -850,7 +850,7 @@ fn generate_thumbnail(assets_dir: &Path, output_path: &Path) -> Result<(), Box<d
             painter.text(
                 Pos2::new(cx, 455.0),
                 Align2::CENTER_CENTER,
-                "PLANETARY FLOW RTS",
+                sim_engine::site::site().motto.to_uppercase(),
                 font_bold(12.0),
                 Color32::from_rgb(90, 180, 255),
             );

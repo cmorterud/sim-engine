@@ -6,14 +6,16 @@
 #
 # Never name other games here (CI's provenance check enforces it).
 
-name = "sim-engine"
+name = "Calculus Belli"
+# The motto, "let us calculate".
+motto = "Calculemus"
 # The published site's address, ending in a slash: every canonical address, sitemap entry and
 # social card image is made from it.
-url = "https://codymorterud.com/sim-engine/"
+url = "https://calculusbelli.com/"
 # The search result title's second half, after the name.
-tagline = "a free real-time strategy game in your browser"
+tagline = "a free real-time strategy simulation in your browser"
 # The search snippet and link preview text: aim for 120 to 160 characters.
-description = "Free real-time strategy in your browser, nothing to install. Build an economy and command armies of hundreds on land, at sea and in the air."
+description = "Every shot simulated: a free real-time strategy game in your browser. Command thousands of units on land, at sea and in the air, from tanks to experimentals."
 # The 1200x630 picture link previews show, and what it shows (for screen readers).
 image = "social-preview.png"
 image_alt = "The game's name and tagline beside a commander, tanks and a gunship under a shield dome"

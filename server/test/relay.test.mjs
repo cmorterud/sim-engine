@@ -3,6 +3,7 @@
 // player who drops comes back to the whole log. Run with `npm test`.
 
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 
@@ -14,6 +15,8 @@ let dev;
 
 before(async () => {
   if (process.env.RELAY_PORT) return;
+  // The Worker serves the website's files from ../dist (wrangler.toml); the relay needs none.
+  mkdirSync(new URL("../../dist", import.meta.url), { recursive: true });
   dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", `.wrangler/test-${PORT}`], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
   let log = "";
   dev.stdout.on("data", (d) => (log += d));
