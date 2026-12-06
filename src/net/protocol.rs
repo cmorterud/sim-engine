@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::replay::MapRef;
 use crate::sim::commands::{PlayerCommand, SimCommand};
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// What a match is played on, chosen by whoever hosts it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +26,9 @@ pub struct PlayerInfo {
     pub slot: u8,
     pub name: String,
     pub connected: bool,
+    /// Ready to start: the match starts once every seat is taken and every player is ready.
+    #[serde(default)]
+    pub ready: bool,
 }
 
 /// A player the match is paused for, and how long it will still wait for them.
@@ -75,6 +78,12 @@ pub enum ClientMessage {
         tick: u32,
         checksum: String,
     },
+    /// Ready to start, or not after all.
+    Ready {
+        ready: bool,
+    },
+    /// Asks for a rematch: the same players and map, sides swapped, a new seed.
+    Rematch,
     Leave,
     Ping {
         id: u32,
@@ -99,6 +108,10 @@ pub enum ServerMessage {
     Paused { waiting: Vec<AwaitedPlayer> },
     /// The turn clock runs again.
     Resumed,
+    /// The match starts in this many seconds, or (`None`) the countdown stopped.
+    Countdown { seconds: Option<u32> },
+    /// A rematch exists, with this match's seats and tokens; `asked` are the players who want it.
+    Rematch { match_id: String, asked: Vec<u8> },
 }
 
 /// This build, as far as playing the same match goes: the unit data and the game's version.

@@ -53,9 +53,11 @@ sim-engine --online https://calculusbelli.com --host --map stillwater --name Cod
 sim-engine --online https://calculusbelli.com --join <id> --name Sam
 ```
 
-The host's `--map`, `--seed`, `--teams` and `--fog` set the match. In the browser, the same as page
-parameters: `?online=<address>&host&map=stillwater`, which shows a link to send to the other player
-(`?online=<address>&join=<id>`). The host plays Blue and the second player Red.
+The host's `--map`, `--seed`, `--teams` and `--fog` set the match. On the website, pick "Friends
+online" on the setup page: it opens a waiting room with an invite link (`/#join=<id>`) to send. The
+same as page parameters: `?online=<address>&host&map=stillwater&name=Cody` and
+`?online=<address>&join=<id>&name=Sam`. The first seats are Blue and the rest Red. The match starts
+once every seat is taken and everyone is ready, after a 3 s countdown; see docs/online-play.md.
 
 Both players need the same build: the relay turns away a client whose game version or unit data
 differ from the host's. Builds that differ only in code show up as an "out of sync" warning.
@@ -76,6 +78,8 @@ With `wrangler dev` running, the Rust side's end-to-end test plays two real clie
 ```sh
 RELAY_URL=http://127.0.0.1:8787 cargo test --release --test online_test
 ```
+
+`npx wrangler dev --var COUNTDOWN_MS:300` shortens the start countdown for it.
 
 ## Routes
 

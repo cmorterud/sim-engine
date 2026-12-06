@@ -39,6 +39,6 @@ export class Lobby extends DurableObject<Env> {
       .exec<{ listing: string }>("SELECT listing FROM matches ORDER BY created_at DESC LIMIT 100")
       .toArray()
       .map((row) => JSON.parse(row.listing) as Listing)
-      .filter((listing) => listing.phase === "waiting");
+      .filter((listing) => listing.phase === "waiting" && listing.players < listing.capacity);
   }
 }

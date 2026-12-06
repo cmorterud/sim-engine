@@ -10,6 +10,7 @@ pub mod lockstep;
 pub mod protocol;
 pub mod socket;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use web_time::Instant;
 
 use lockstep::{Lockstep, OnlineStatus};
-use protocol::{build_version, ClientMessage, MatchSettings, ServerMessage, PROTOCOL};
+use protocol::{build_version, ClientMessage, MatchSettings, PlayerInfo, ServerMessage, PROTOCOL};
 use socket::{Incoming, Socket};
 
 use crate::sim::commands::SimCommand;
@@ -61,6 +62,8 @@ pub struct OnlineMatch {
     leaving: bool,
     /// While the connection is lost: how getting it back is going.
     reconnect: Option<Reconnect>,
+    /// Set by whoever shows the match's end, to ask the relay for a rematch.
+    rematch_wanted: Arc<AtomicBool>,
 }
 
 /// Getting a lost connection back.
@@ -84,9 +87,9 @@ fn reconnect_delay(attempts: u32) -> Duration {
 /// What a connection reports while it waits for a match to start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Waiting {
-    /// The match exists and has this id, for others to join with, and this many of its seats
-    /// are taken.
-    Joined { match_id: String, players: usize, capacity: usize },
+    /// The match exists and has this id, for others to join with: who is in it so far (this
+    /// player in `slot`), how many seats it has, and the countdown to the start, if one runs.
+    Joined { match_id: String, slot: u8, players: Vec<PlayerInfo>, capacity: usize, countdown: Option<u32> },
 }
 
 /// A connection that has not yet seen the match start.
@@ -100,6 +103,10 @@ pub struct Connecting {
     name: String,
     version: String,
     token: Option<String>,
+    players: Vec<PlayerInfo>,
+    countdown: Option<u32>,
+    /// Ready or not, to tell the relay once it has seated this player.
+    ready: Option<bool>,
 }
 
 /// The relay's WebSocket address for a join, from its base address (`https://…` or `http://…`).
@@ -135,7 +142,20 @@ impl Connecting {
             Join::Host(settings) => settings.per_team.max(1) * 2,
             Join::Match(_) => 2,
         };
-        Ok(Self { socket, match_id: None, slot: None, early: Vec::new(), capacity, server: server.to_string(), name: name.to_string(), version, token })
+        Ok(Self { socket, match_id: None, slot: None, early: Vec::new(), capacity, server: server.to_string(), name: name.to_string(), version, token, players: Vec::new(), countdown: None, ready: None })
+    }
+
+    /// Tells the relay this player is ready to start, or no longer is: now, or as soon as it
+    /// has given them a seat.
+    pub fn set_ready(&mut self, ready: bool) {
+        self.ready = Some(ready);
+        if self.slot.is_some() {
+            self.socket.send(serde_json::to_string(&ClientMessage::Ready { ready }).expect("serializes"));
+        }
+    }
+
+    fn news(&self) -> Option<Waiting> {
+        Some(Waiting::Joined { match_id: self.match_id.clone()?, slot: self.slot?, players: self.players.clone(), capacity: self.capacity, countdown: self.countdown })
     }
 
     /// This player's seat, once the relay has given them one.
@@ -160,14 +180,21 @@ impl Connecting {
                 ServerMessage::Welcome { match_id, slot, settings, players, token } => {
                     self.token = Some(token);
                     self.capacity = settings.per_team.max(1) * 2;
-                    progress = Some(Waiting::Joined { match_id: match_id.clone(), players: players.len(), capacity: self.capacity });
                     self.match_id = Some(match_id);
                     self.slot = Some(slot);
+                    self.players = players;
+                    progress = self.news();
+                    if let Some(ready) = self.ready {
+                        self.socket.send(serde_json::to_string(&ClientMessage::Ready { ready }).expect("serializes"));
+                    }
                 }
                 ServerMessage::Players { players } => {
-                    if let Some(match_id) = &self.match_id {
-                        progress = Some(Waiting::Joined { match_id: match_id.clone(), players: players.len(), capacity: self.capacity });
-                    }
+                    self.players = players;
+                    progress = self.news();
+                }
+                ServerMessage::Countdown { seconds } => {
+                    self.countdown = seconds;
+                    progress = self.news();
                 }
                 ServerMessage::Start { settings, players, hash_every, .. } => {
                     let (Some(match_id), Some(slot)) = (self.match_id.take(), self.slot) else { return Err("the match started before it said who this player is".into()) };
@@ -200,6 +227,7 @@ impl Connecting {
                         token: self.token.unwrap_or_default(),
                         leaving: false,
                         reconnect: None,
+                        rematch_wanted: Arc::default(),
                     };
                     return Ok(Step::Started(Box::new(online)));
                 }
@@ -236,9 +264,20 @@ impl OnlineMatch {
         Arc::clone(&self.status)
     }
 
+    /// The name this player plays under.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// This player's seat, to come back to the match after the game restarts.
     pub fn seat(&self) -> Seat {
         Seat { server: self.server.clone(), match_id: self.match_id.clone(), token: self.token.clone() }
+    }
+
+    /// A switch that asks the relay for a rematch when set: the same players and map, sides
+    /// swapped. The relay's answer shows in the status (`OnlineStatus::rematch`).
+    pub fn rematch_switch(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.rematch_wanted)
     }
 
     /// Reads what has come in and sends what is waiting. A lost connection is opened again
@@ -265,6 +304,9 @@ impl OnlineMatch {
                 }
                 Incoming::Closed(why) => self.lost(why),
             }
+        }
+        if self.rematch_wanted.swap(false, Ordering::Relaxed) {
+            self.lockstep.send(ClientMessage::Rematch);
         }
         let outbox = self.lockstep.take_outbox();
         // Orders given while the connection is down are dropped rather than sent late.
@@ -376,14 +418,18 @@ impl OnlineMatch {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn connect_and_wait(server: &str, join: &Join, name: &str, units_hash: u64, token: Option<String>) -> Result<OnlineMatch, String> {
     let mut connecting = Connecting::start(server, join, name, units_hash, token)?;
+    // Starting the game from the command line is being ready.
+    connecting.set_ready(true);
     let mut last = None;
     loop {
         connecting = match connecting.poll()? {
             Step::Started(online) => return Ok(*online),
             Step::Waiting(connecting, Some(news)) => {
                 if last.as_ref() != Some(&news) {
-                    let Waiting::Joined { match_id, players, capacity } = &news;
-                    println!("online match {match_id}: {players} of {capacity} players; others join with --online {server} --join {match_id}");
+                    let Waiting::Joined { match_id, players, capacity, countdown, .. } = &news;
+                    let names: Vec<&str> = players.iter().map(|player| player.name.as_str()).collect();
+                    let starting = countdown.map(|seconds| format!("; starting in {seconds} s")).unwrap_or_default();
+                    println!("online match {match_id}: {} of {capacity} players ({}){starting}; others join with --online {server} --join {match_id}", players.len(), names.join(", "));
                     last = Some(news);
                 }
                 connecting

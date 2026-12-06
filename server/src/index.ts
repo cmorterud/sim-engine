@@ -12,7 +12,7 @@
 //
 // Each match is its own Durable Object (src/match.ts); the list is one more (src/lobby.ts).
 
-import { Match, type Env } from "./match";
+import { Match, matchIdFor, type Env } from "./match";
 import { Lobby } from "./lobby";
 import { PROTOCOL, type MatchSettings } from "./protocol";
 
@@ -76,7 +76,7 @@ async function makeMatch(env: Env, name: string | undefined, settings: MatchSett
   if (!settings || !Number.isSafeInteger(settings.seed) || typeof settings.version !== "string" || !(settings.per_team >= 1 && settings.per_team <= 4)) {
     return json({ error: "settings need a whole-number seed, a version and per_team from 1 to 4" }, 400);
   }
-  const id = matchId();
+  const id = matchIdFor();
   const match = env.MATCH.get(env.MATCH.idFromName(id));
   const title = String(name ?? "Open match").slice(0, 48);
   const response = await match.fetch(new Request("https://match/init", { method: "POST", body: JSON.stringify({ id, name: title, settings }) }));
@@ -85,13 +85,6 @@ async function makeMatch(env: Env, name: string | undefined, settings: MatchSett
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   await lobby.update({ id, name: title, phase: summary.phase, players: summary.players.length, capacity: summary.capacity, settings, created_at: Date.now() });
   return { match, summary };
-}
-
-/** A short id for links: 10 characters from a 31-letter alphabet without look-alikes. */
-function matchId(): string {
-  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
-  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
 function json(body: unknown, status = 200): Response {

@@ -43,6 +43,25 @@ Restarting the game, or reloading the page, during a match also takes the same s
 game saves the seat (`net::Seat`) in `online-seat.json` on the desktop and in the browser's storage
 on the web, and the host's page address changes to the match's join link so that a reload rejoins.
 
+## The waiting room
+
+A match starts only when every seat is taken and every player is ready (`ready`); the relay then
+counts down 3 s (`countdown`, `COUNTDOWN_MS`) and anyone who un-readies or leaves stops the count.
+On the web, picking "Friends online" on the setup page opens a waiting room: the seats, who is
+ready, the invite link (`/#join=<id>`) and a Ready button. The invite link opens a page that says
+whose match it is and on which map, asks for a name and joins. The desktop game is ready as soon as
+it joins.
+
+A player who leaves the waiting room gives up their seat at once; one whose connection drops keeps
+it for 30 s (`WAITING_SEAT_MS`). New players take the lowest free seat, so the host is always Blue.
+
+## Rematch
+
+When the match ends, Rematch asks the relay for another match with the same players: it makes it
+the first time anyone asks (sides swapped, seed plus one) and tells everyone (`rematch`), who see
+"Cody wants a rematch". Each player's seat and token carry over, so joining it needs no new
+handshake; the game reloads into its waiting room already ready.
+
 ## Not yet
 
-A lobby screen, team matches with AI fill, and saving the online match's replay from the game.
+Team matches with AI fill, and saving the online match's replay from the game.

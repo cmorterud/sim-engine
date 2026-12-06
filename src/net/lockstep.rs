@@ -31,6 +31,8 @@ pub struct OnlineStatus {
     pub paused_for: Vec<(String, Instant)>,
     /// While this machine has lost the relay and is trying to get back: since when.
     pub reconnecting: Option<Instant>,
+    /// Once someone has asked for a rematch: its match id, and the players who want it.
+    pub rematch: Option<(String, Vec<u8>)>,
 }
 
 pub struct Lockstep {
@@ -72,6 +74,8 @@ impl Lockstep {
                 self.status.paused_for = waiting.into_iter().map(|player| (player.name, now + Duration::from_secs(player.seconds_left.into()))).collect();
             }
             ServerMessage::Resumed => self.status.paused_for.clear(),
+            ServerMessage::Rematch { match_id, asked } => self.status.rematch = Some((match_id, asked)),
+            ServerMessage::Countdown { .. } => {}
             ServerMessage::Pong { .. } => {}
         }
     }

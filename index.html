@@ -78,6 +78,28 @@
     /* The game sizes its drawing to whatever the canvas is given: the whole page. */
     canvas { width: 100% !important; height: 100% !important; display: block; outline: none; }
     #status { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
+    /* The online waiting room (simOnlineLobby), over the loading page while a match fills. */
+    /* Its own layer: the game rewrites #status's text while it connects. */
+    #lobby-layer { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: var(--bg); }
+    #lobby-layer[hidden] { display: none; }
+    .lobby { width: min(520px, 100%); text-align: left; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--brass); border-radius: var(--radius); padding: 22px 22px 20px; box-sizing: border-box; }
+    .lobby h1 { margin: 0 0 2px; font-size: 22px; color: var(--text-strong); }
+    .lobby .sub { margin: 0 0 16px; color: var(--muted); }
+    .lobby ol { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 6px; }
+    .lobby li { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 8px; }
+    .lobby li .side { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+    .lobby li .side.blue { color: #6fa8ff; }
+    .lobby li .side.red { color: #ff7a6b; }
+    .lobby li .who { color: var(--text-strong); }
+    .lobby li.open .who { color: var(--muted); font-style: italic; }
+    .lobby li .state { font-size: 13px; color: var(--muted); }
+    .lobby li .state.ready { color: var(--materiel); font-weight: 600; }
+    .lobby .invite { display: flex; gap: 8px; margin: 0 0 16px; }
+    .lobby .invite input { flex: 1; min-width: 0; font: 13px ui-monospace, monospace; color: var(--text-strong); background: var(--bg-raised); border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; }
+    .lobby .invite .button { padding: 9px 14px; font-size: 14px; }
+    .lobby .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .lobby .countdown { font-size: 18px; font-weight: 700; color: var(--brass-strong); }
+    .lobby .button.is-ready { background: var(--materiel); }
     body:has(canvas) #status, body:has(canvas) #landing, html.playing #landing { display: none; }
     [hidden] { display: none !important; }
     a { color: var(--brass-strong); }
@@ -203,8 +225,8 @@
     .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; }
     .field { display: grid; align-content: start; gap: 6px; }
     .field > label, .field > .label { font-size: 13px; font-weight: 600; color: var(--text); }
-    select, input[type=number] { font: inherit; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; min-width: 170px; }
-    select:hover, input[type=number]:hover { border-color: var(--rim); }
+    select, input[type=number], input.text { font: inherit; color: var(--text-strong); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; min-width: 170px; }
+    select:hover, input[type=number]:hover, input.text:hover { border-color: var(--rim); }
     input[type=file] { font: inherit; font-size: 14px; color: var(--text); max-width: 100%; }
     .hint { font-size: 12.5px; color: var(--muted); }
     .field .hint { max-width: 32ch; }
@@ -237,7 +259,7 @@
       .hero .wrap { padding-top: 200px; }
       .hero .caption { display: none; }
       .hero .actions .button { flex: 1 1 100%; }
-      select, input[type=number] { min-width: 0; width: 100%; box-sizing: border-box; }
+      select, input[type=number], input.text { min-width: 0; width: 100%; box-sizing: border-box; }
       .row .field { flex: 1 1 140px; }
       .keys { grid-template-columns: 1fr; gap: 2px; }
       .keys dd { margin-bottom: 8px; }
@@ -296,6 +318,12 @@
               <strong>Play against the AI</strong>
               <span class="about">Pick a map, or generate one, or bring your own map file. Choose how hard the AI plays and how, with allies up to 4v4.</span>
               <span class="go">Set up a match &rarr;</span>
+            </a>
+            <a class="way" href="#play=online">
+              <span class="kicker">Online</span>
+              <strong>Play a friend</strong>
+              <span class="about">Set up a match and send the invite link. Your friend opens it, picks a name and joins your waiting room; drop out and you get back in where you left off.</span>
+              <span class="go">Invite a friend &rarr;</span>
             </a>
             <a class="way" href="?tutorial">
               <span class="kicker">Learn</span>
@@ -621,6 +649,19 @@
               <h2 id="opponents-heading"><span class="n">2</span>Players and opponents</h2>
               <div class="row">
                 <div class="field">
+                  <label for="opponent">Play against</label>
+                  <!-- No name: it decides how the match starts, and is not an option of its own. -->
+                  <select id="opponent" aria-describedby="opponent-hint">
+                    <option value="ai" selected>The AI</option>
+                    <option value="online">Friends online</option>
+                  </select>
+                  <span class="hint" id="opponent-hint"></span>
+                </div>
+                <div class="field" id="player-name-field" hidden>
+                  <label for="player-name">Your name</label>
+                  <input class="text" id="player-name" name="name" maxlength="32" autocomplete="nickname" placeholder="Commander" disabled>
+                </div>
+                <div class="field">
                   <label for="teams">Players</label>
                   <!-- Only those the map has starts for: its data-teams, or for a generated map,
                        what its Starts hold. -->
@@ -632,14 +673,14 @@
                   </select>
                   <span class="hint" id="teams-hint"></span>
                 </div>
-                <div class="field">
+                <div class="field" data-ai-only>
                   <label for="ai">Difficulty</label>
                   <select id="ai" name="ai">
                     <option value="easy" selected>Easy</option>
                     <option value="normal">Normal</option>
                   </select>
                 </div>
-                <div class="field">
+                <div class="field" data-ai-only>
                   <label for="strategy">AI strategy</label>
                   <select id="strategy" name="strategy" aria-describedby="strategy-hint">
                     <option value="balanced" selected>Balanced</option>
@@ -715,8 +756,38 @@
             </dl>
             <span class="summary-line" id="sum-line" aria-hidden="true"></span>
             <button class="button primary big" type="submit">Start match</button>
-            <span class="hint">You play Blue. The browser's back button returns to this page, with your choices kept.</span>
+            <span class="hint" id="sum-hint">You play Blue. The browser's back button returns to this page, with your choices kept.</span>
           </aside>
+        </form>
+      </div>
+    </main>
+
+    <!-- Join: where an invite link (#join=<id>) lands: the match, a name, and Join. -->
+    <main id="view-join" data-view="join" data-title="Join a match | __SITE_NAME__" hidden>
+      <div class="wrap">
+        <div class="view-head">
+          <a class="crumb" href="#">&larr; Home</a>
+          <h1 tabindex="-1">Join a match</h1>
+          <p id="join-about">Looking up the match&hellip;</p>
+        </div>
+        <form id="join-form" class="step" style="max-width: 560px">
+          <div class="row">
+            <div class="field">
+              <label for="join-name">Your name</label>
+              <input class="text" id="join-name" name="name" maxlength="32" autocomplete="nickname" placeholder="Commander">
+            </div>
+            <div class="field">
+              <label for="join-quality">Land and sea detail</label>
+              <select id="join-quality" name="quality">
+                <option value="" selected>Low</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+          </div>
+          <p class="actions" style="margin: 16px 0 0">
+            <button class="button primary big" type="submit" id="join-button" disabled>Join</button>
+            <span class="hint" id="join-hint"></span>
+          </p>
         </form>
       </div>
     </main>
@@ -834,6 +905,22 @@
   <div id="status" hidden>
     <p>Loading __SITE_NAME__&hellip;<br><small>Needs a browser with WebGPU or WebGL2.</small></p>
   </div>
+  <div id="lobby-layer" hidden>
+    <section id="lobby" class="lobby" aria-live="polite">
+      <h1>Waiting room</h1>
+      <p class="sub" id="lobby-about">An online match</p>
+      <ol id="lobby-seats"></ol>
+      <div class="invite">
+        <input id="lobby-invite" readonly aria-label="Invite link">
+        <button class="button ghost" type="button" id="lobby-copy">Copy invite link</button>
+      </div>
+      <div class="actions">
+        <button class="button primary" type="button" id="lobby-ready">I'm ready</button>
+        <span class="countdown" id="lobby-countdown"></span>
+        <a href="/#play" id="lobby-leave">Leave</a>
+      </div>
+    </section>
+  </div>
 
   <script>
     // With options in the address the game starts; without, this page shows its views: the home
@@ -854,7 +941,7 @@
     }
     document.getElementById('landing').hidden = playing;
     document.getElementById('status').hidden = !playing;
-    const loadingLines = { units: 'Loading the unit database', replay: 'Loading the replay', tutorial: 'Loading the tutorial', campaign: 'Loading the campaign', scenarios: 'Loading the playtest scenarios' };
+    const loadingLines = { units: 'Loading the unit database', replay: 'Loading the replay', tutorial: 'Loading the tutorial', campaign: 'Loading the campaign', scenarios: 'Loading the playtest scenarios', online: 'Loading the online match' };
     for (const [param, line] of Object.entries(loadingLines)) {
       if (new URLSearchParams(location.search).has(param)) document.querySelector('#status p').firstChild.textContent = `${line}…`;
     }
@@ -1018,7 +1105,7 @@
         ? `${kindNames[document.getElementById('kind').value]}, ${document.getElementById('size').value} km (generated)`
         : mapNames[map.value];
       const teams = document.getElementById('teams').value;
-      const ai = `${selectedText('ai')}, ${selectedText('strategy')}`;
+      const ai = document.getElementById('opponent').value === 'online' ? 'None: friends online' : `${selectedText('ai')}, ${selectedText('strategy')}`;
       return { map: mapName, teams, ai, fog: selectedText('fog'), graphics: `${selectedText('quality')} detail, bloom ${selectedText('bloom').toLowerCase()}` };
     };
     const syncSummary = () => {
@@ -1062,6 +1149,21 @@
         event.preventDefault();
         document.getElementById('map-file-hint').textContent = 'Pick a map file first.';
         document.getElementById('map-file-input').focus();
+        return;
+      }
+      if (online()) {
+        // Hosting: the game makes the match on this site's relay and opens its waiting room.
+        event.preventDefault();
+        const name = document.getElementById('player-name').value.trim() || 'Commander';
+        storage.set(nameKey, name);
+        const params = new URLSearchParams();
+        params.set('online', location.origin);
+        params.set('host', '');
+        for (const [key, value] of new FormData(event.target)) {
+          if (value !== '' && !['ai', 'strategy', 'name'].includes(key)) params.set(key, value);
+        }
+        params.set('name', name);
+        location.assign(`${location.pathname}?${params}`.replace('host=&', 'host&'));
         return;
       }
       const match = describeSetup();
@@ -1126,7 +1228,31 @@
       const watched = document.getElementById('watch-map').selectedOptions[0];
       fitPlayers(document.getElementById('watch-teams'), document.getElementById('watch-teams-hint'), watched.textContent, watched.dataset.teams.split(' '));
     };
+    // Against friends online, there is no AI to set, and a name to give.
+    const nameKey = 'calculus-belli-name';
+    const online = () => document.getElementById('opponent').value === 'online';
+    const syncOpponent = () => {
+      const friends = online();
+      for (const field of document.querySelectorAll('[data-ai-only]')) {
+        field.hidden = friends;
+        for (const input of field.querySelectorAll('select')) input.disabled = friends;
+      }
+      document.getElementById('player-name-field').hidden = !friends;
+      const name = document.getElementById('player-name');
+      name.disabled = !friends;
+      if (friends && !name.value) name.value = storage.get(nameKey) || '';
+      const labels = friends
+        ? { '1v1': '1v1, two players', '2v2': '2v2, four players', '3v3': '3v3, six players', '4v4': '4v4, eight players' }
+        : { '1v1': '1v1', '2v2': '2v2, with an AI ally', '3v3': '3v3, with two AI allies', '4v4': '4v4, with three AI allies' };
+      for (const option of document.getElementById('teams').options) option.textContent = labels[option.value];
+      document.getElementById('opponent-hint').textContent = friends ? 'You host; send your friends the invite link from the waiting room.' : '';
+      document.getElementById('sum-hint').textContent = friends
+        ? 'You host and play Blue. Starting opens the waiting room with an invite link to send.'
+        : "You play Blue. The browser's back button returns to this page, with your choices kept.";
+      setup.querySelector('button[type="submit"]').textContent = friends ? 'Open a waiting room' : 'Start match';
+    };
     const syncAll = () => {
+      syncOpponent();
       syncGenerate();
       syncPlayers();
       syncSummary();
@@ -1150,18 +1276,160 @@
       }
       document.getElementById('topbar-play').hidden = view.dataset.view === 'play';
       document.title = view.dataset.title;
-      // #play=<map> arrives with that map picked.
+      // #play=<map> arrives with that map picked; #play=online, set up for friends online.
       const radio = view.dataset.view === 'play' && argument && setup.querySelector(`input[name="map"][value="${CSS.escape(argument)}"]`);
       if (radio) {
         radio.checked = true;
         syncAll();
       }
+      if (view.dataset.view === 'play' && argument === 'online') {
+        document.getElementById('opponent').value = 'online';
+        syncAll();
+      }
+      if (view.dataset.view === 'join') showJoin(argument || '');
       const landing = document.getElementById('landing');
       landing.style.scrollBehavior = 'auto';
       landing.scrollTop = 0;
       landing.style.scrollBehavior = '';
       if (view !== views[0]) view.querySelector('h1')?.focus({ preventScroll: true });
     };
+    // An invite link: what the match is, and Join, which starts the game in its waiting room.
+    const mapLabel = (map) => {
+      if (map === 'Skirmish') return mapNames.skirmish;
+      if (map?.Bundled) return mapNames[map.Bundled.name] || map.Bundled.name;
+      if (map?.Generated) return 'a generated map';
+      if (map?.Custom) return readMapFile(map.Custom.toml).name;
+      return 'a map';
+    };
+    const savedSeat = () => { try { return JSON.parse(storage.get('calculus-belli-online-seat') || 'null'); } catch { return null; } };
+    let joinId = '';
+    const showJoin = async (id) => {
+      joinId = id.trim().toLowerCase();
+      const about = document.getElementById('join-about');
+      const button = document.getElementById('join-button');
+      const hint = document.getElementById('join-hint');
+      document.getElementById('join-name').value ||= storage.get(nameKey) || '';
+      button.disabled = true;
+      hint.textContent = '';
+      if (!/^[a-z0-9]{6,16}$/.test(joinId)) {
+        about.textContent = 'This invite link has no match in it. Ask for the link again.';
+        return;
+      }
+      let match;
+      try {
+        const response = await fetch(`/api/matches/${joinId}`);
+        if (!response.ok) throw new Error(String(response.status));
+        match = await response.json();
+      } catch {
+        about.textContent = 'This match cannot be found: it may have ended. Ask for a new invite link.';
+        return;
+      }
+      const host = match.players.find((p) => p.slot === 0)?.name;
+      const teams = `${match.settings.per_team}v${match.settings.per_team}`;
+      const mine = savedSeat()?.match_id === joinId;
+      about.textContent = `${host ? `${host}'s match` : 'A match'} on ${mapLabel(match.settings.map)}, ${teams}: ${match.players.length} of ${match.capacity} players so far.`;
+      if (match.phase === 'ended') {
+        about.textContent = 'This match is over. Ask for a new invite link.';
+      } else if (match.phase === 'running' && !mine) {
+        about.textContent += ' It has already started.';
+      } else if (match.players.length >= match.capacity && !mine) {
+        about.textContent += ' It is full.';
+      } else {
+        button.disabled = false;
+        button.textContent = mine ? 'Rejoin' : 'Join';
+        hint.textContent = mine ? 'You have a seat in this match: rejoin it.' : 'You join its waiting room; the match starts once everyone is ready.';
+      }
+    };
+    document.getElementById('join-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const name = document.getElementById('join-name').value.trim() || 'Commander';
+      storage.set(nameKey, name);
+      const params = new URLSearchParams({ online: location.origin, join: joinId, name });
+      const quality = document.getElementById('join-quality').value;
+      if (quality) params.set('quality', quality);
+      location.assign(`${location.pathname}?${params}`);
+    });
+
+    // The waiting room, shown by the game while an online match fills (src/main.rs,
+    // `online_lobby`): who has which seat and who is ready, the invite link, and Ready, which
+    // the game reads back from simOnlineReady. Null hides it.
+    let lobbyCountdown = null;
+    window.simOnlineLobby = (text) => {
+      const lobby = document.getElementById('lobby');
+      const layer = document.getElementById('lobby-layer');
+      if (!text) {
+        layer.hidden = true;
+        clearInterval(lobbyCountdown);
+        return;
+      }
+      const state = JSON.parse(text);
+      layer.hidden = false;
+      const perTeam = Math.max(1, state.capacity / 2);
+      const seats = document.getElementById('lobby-seats');
+      seats.replaceChildren();
+      for (let slot = 0; slot < state.capacity; slot++) {
+        const player = state.players.find((p) => p.slot === slot);
+        const row = document.createElement('li');
+        const side = document.createElement('span');
+        side.className = `side ${slot < perTeam ? 'blue' : 'red'}`;
+        side.textContent = slot < perTeam ? 'Blue' : 'Red';
+        const who = document.createElement('span');
+        who.className = 'who';
+        who.textContent = player ? `${player.name}${slot === state.slot ? ' (you)' : ''}` : 'Open seat';
+        const status = document.createElement('span');
+        status.className = `state${player?.ready && player.connected ? ' ready' : ''}`;
+        status.textContent = !player ? 'Waiting for a player' : !player.connected ? 'Reconnecting' : player.ready ? 'Ready' : 'Not ready';
+        if (!player) row.className = 'open';
+        row.append(side, who, status);
+        seats.append(row);
+      }
+      document.getElementById('lobby-invite').value = state.invite;
+      const ready = !!window.simOnlineReady;
+      const button = document.getElementById('lobby-ready');
+      button.textContent = ready ? 'Ready: click to wait' : "I'm ready";
+      button.classList.toggle('is-ready', ready);
+      const open = state.capacity - state.players.length;
+      document.getElementById('lobby-about').textContent = open > 0
+        ? `Send the invite link to ${open === 1 ? 'your opponent' : `${open} more players`}. The match starts once every seat is taken and everyone is ready.`
+        : 'Everyone is here. The match starts once everyone is ready.';
+      clearInterval(lobbyCountdown);
+      const countdown = document.getElementById('lobby-countdown');
+      countdown.textContent = '';
+      if (state.countdown) {
+        let left = state.countdown;
+        countdown.textContent = `Starting in ${left}…`;
+        lobbyCountdown = setInterval(() => {
+          left -= 1;
+          countdown.textContent = left > 0 ? `Starting in ${left}…` : 'Starting…';
+          if (left <= 0) clearInterval(lobbyCountdown);
+        }, 1000);
+      }
+      if (!lobby.dataset.mapAsked) {
+        lobby.dataset.mapAsked = '1';
+        fetch(`/api/matches/${state.match_id}`).then((r) => r.json()).then((match) => {
+          document.querySelector('.lobby h1').textContent = `Waiting room: ${mapLabel(match.settings.map)}, ${match.settings.per_team}v${match.settings.per_team}`;
+        }).catch(() => {});
+      }
+    };
+    document.getElementById('lobby-ready').addEventListener('click', () => {
+      window.simOnlineReady = !window.simOnlineReady;
+      const button = document.getElementById('lobby-ready');
+      button.textContent = window.simOnlineReady ? 'Ready: click to wait' : "I'm ready";
+      button.classList.toggle('is-ready', window.simOnlineReady);
+    });
+    document.getElementById('lobby-copy').addEventListener('click', async () => {
+      const input = document.getElementById('lobby-invite');
+      const button = document.getElementById('lobby-copy');
+      try {
+        await navigator.clipboard.writeText(input.value);
+      } catch {
+        input.select();
+        document.execCommand('copy');
+      }
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = 'Copy invite link'; }, 1500);
+    });
+
     window.addEventListener('hashchange', showView);
     showView();
 

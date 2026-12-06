@@ -9,9 +9,11 @@ import {
   HASH_EVERY,
   MAX_COMMANDS_PER_TURN,
   MAX_MESSAGE_BYTES,
+  COUNTDOWN_MS,
   PAUSE_GRACE_MS,
   PROTOCOL,
   RECONNECT_WAIT_MS,
+  WAITING_SEAT_MS,
   TURN_MS,
   type ClientMessage,
   type MatchSettings,
@@ -25,6 +27,8 @@ export interface Env {
   LOBBY: DurableObjectNamespace<import("./lobby").Lobby>;
   /** Overrides RECONNECT_WAIT_MS, in milliseconds; for tests (`wrangler dev --var`). */
   RECONNECT_WAIT_MS?: string;
+  /** Overrides COUNTDOWN_MS, in milliseconds; for tests. */
+  COUNTDOWN_MS?: string;
 }
 
 type Phase = "new" | "waiting" | "running" | "ended";
@@ -34,6 +38,7 @@ interface Seat {
   name: string;
   token: string;
   left: boolean;
+  ready?: boolean;
 }
 
 interface Meta {
@@ -44,6 +49,8 @@ interface Meta {
   seats: Seat[];
   nextTurn: number;
   createdAt: number;
+  /** The rematch's id, once someone has asked for one, and who has. */
+  rematch?: { id: string; asked: number[] };
 }
 
 /** How many turns the clock may run back to back to catch up after a stall. */
@@ -66,6 +73,8 @@ export class Match extends DurableObject<Env> {
   private absent = new Map<number, number>();
   /** The seats the clock is paused for, as last told to everyone; empty while it runs. */
   private pausedFor: number[] = [];
+  /** The countdown to the start, while one runs. */
+  private countdown: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -85,10 +94,11 @@ export class Match extends DurableObject<Env> {
     return json(this.summary());
   }
 
-  /** Sets the match up, once, for whoever created it. */
-  private async init(body: { id: string; name: string; settings: MatchSettings }): Promise<Response> {
+  /** Sets the match up, once, for whoever created it; a rematch comes with its seats taken. */
+  private async init(body: { id: string; name: string; settings: MatchSettings; seats?: Seat[] }): Promise<Response> {
     if (this.meta) return json({ error: "match exists" }, 409);
-    this.meta = { id: body.id, name: body.name, settings: body.settings, phase: "waiting", seats: [], nextTurn: 0, createdAt: Date.now() };
+    const seats = (body.seats ?? []).map((s) => ({ slot: s.slot, name: s.name, token: s.token, left: false, ready: false })).sort((a, b) => a.slot - b.slot);
+    this.meta = { id: body.id, name: body.name, settings: body.settings, phase: "waiting", seats, nextTurn: 0, createdAt: Date.now() };
     await this.save();
     return json(this.summary());
   }
@@ -104,7 +114,7 @@ export class Match extends DurableObject<Env> {
 
   private players(): PlayerInfo[] {
     const connected = new Set(this.sockets.values());
-    return this.meta!.seats.map((seat) => ({ slot: seat.slot, name: seat.name, connected: connected.has(seat.slot) }));
+    return this.meta!.seats.map((seat) => ({ slot: seat.slot, name: seat.name, connected: connected.has(seat.slot), ready: !!seat.ready }));
   }
 
   private join(request: Request): Response {
@@ -137,6 +147,10 @@ export class Match extends DurableObject<Env> {
         return this.orders(slot, message.commands);
       case "hash":
         return this.hash(slot, message.tick, message.checksum);
+      case "ready":
+        return this.ready(slot, !!message.ready);
+      case "rematch":
+        return this.askRematch(slot);
       case "leave":
         return this.leave(slot, socket);
     }
@@ -157,8 +171,12 @@ export class Match extends DurableObject<Env> {
         socket.close(4001, "full");
         return;
       }
-      seat = { slot: meta.seats.length, name: String(hello.name || "Player").slice(0, 32), token: crypto.randomUUID(), left: false };
+      // The lowest free seat: one freed by a player who left the waiting room is taken again.
+      let slot = 0;
+      while (meta.seats.some((s) => s.slot === slot)) slot++;
+      seat = { slot, name: String(hello.name || "Player").slice(0, 32), token: crypto.randomUUID(), left: false, ready: false };
       meta.seats.push(seat);
+      meta.seats.sort((a, b) => a.slot - b.slot);
       await this.save();
     }
     for (const [other, slot] of this.sockets) {
@@ -174,13 +192,70 @@ export class Match extends DurableObject<Env> {
       this.send(socket, this.startMessage());
       this.send(socket, { t: "catchup", turns: this.log(), next_turn: meta.nextTurn });
       this.broadcast({ t: "players", players: this.players() });
+      if (meta.rematch) this.send(socket, { t: "rematch", match_id: meta.rematch.id, asked: meta.rematch.asked });
       this.runClock();
-    } else if (meta.seats.length === this.capacity()) {
-      await this.start();
     } else {
       this.broadcast({ t: "players", players: this.players() });
+      this.checkCountdown();
       await this.tellLobby();
     }
+  }
+
+  private async ready(slot: number, ready: boolean) {
+    const seat = this.meta!.seats.find((s) => s.slot === slot);
+    if (!seat || this.meta!.phase !== "waiting" || !!seat.ready === ready) return;
+    seat.ready = ready;
+    await this.save();
+    this.broadcast({ t: "players", players: this.players() });
+    this.checkCountdown();
+  }
+
+  /**
+   * Starts the countdown once every seat is taken by a connected, ready player, and stops it
+   * when that stops being so. The match starts when it runs out.
+   */
+  private checkCountdown() {
+    const meta = this.meta!;
+    const connected = new Set(this.sockets.values());
+    const go = meta.phase === "waiting" && meta.seats.length === this.capacity() && meta.seats.every((s) => s.ready && connected.has(s.slot));
+    if (go && !this.countdown) {
+      const length = Number(this.env.COUNTDOWN_MS) || COUNTDOWN_MS;
+      this.broadcast({ t: "countdown", seconds: Math.ceil(length / 1000) });
+      this.countdown = setTimeout(() => {
+        this.countdown = null;
+        const still = meta.seats.length === this.capacity() && meta.seats.every((s) => s.ready && new Set(this.sockets.values()).has(s.slot));
+        if (meta.phase === "waiting" && still) void this.start();
+        else this.checkCountdown();
+      }, length);
+    } else if (!go && this.countdown) {
+      clearTimeout(this.countdown);
+      this.countdown = null;
+      this.broadcast({ t: "countdown", seconds: null });
+    }
+  }
+
+  /**
+   * Makes the rematch on the first ask: the same players, each in the seat on the other side,
+   * with the same tokens, so that each joins it as themselves; the same map, a new seed. Every
+   * ask after that tells everyone who wants it.
+   */
+  private async askRematch(slot: number) {
+    const meta = this.meta!;
+    if (meta.phase === "waiting") return;
+    if (!meta.rematch) {
+      const id = matchIdFor();
+      const per = Math.max(1, meta.settings.per_team);
+      const other = (s: number) => (s < per ? s + per : s - per);
+      const seats = meta.seats.map((s) => ({ slot: other(s.slot), name: s.name, token: s.token, left: false }));
+      const settings = { ...meta.settings, seed: (meta.settings.seed + 1) % 2 ** 53 };
+      const made = this.env.MATCH.get(this.env.MATCH.idFromName(id));
+      const response = await made.fetch(new Request("https://match/init", { method: "POST", body: JSON.stringify({ id, name: `${meta.name} (rematch)`, settings, seats }) }));
+      if (!response.ok) return;
+      meta.rematch = { id, asked: [] };
+    }
+    if (!meta.rematch.asked.includes(slot)) meta.rematch.asked.push(slot);
+    await this.save();
+    this.broadcast({ t: "rematch", match_id: meta.rematch.id, asked: meta.rematch.asked });
   }
 
   private startMessage(): ServerMessage {
@@ -220,9 +295,18 @@ export class Match extends DurableObject<Env> {
   }
 
   private async leave(slot: number, socket: WebSocket) {
-    const seat = this.meta!.seats.find((s) => s.slot === slot);
-    if (seat) seat.left = true;
+    const meta = this.meta!;
+    const seat = meta.seats.find((s) => s.slot === slot);
     this.absent.delete(slot);
+    if (seat && meta.phase === "waiting") {
+      // Leaving the waiting room frees the seat for someone else.
+      meta.seats = meta.seats.filter((s) => s !== seat);
+      await this.save();
+      socket.close(1000, "left");
+      this.disconnect(socket);
+      return;
+    }
+    if (seat) seat.left = true;
     await this.save();
     socket.close(1000, "left");
     this.disconnect(socket);
@@ -239,11 +323,29 @@ export class Match extends DurableObject<Env> {
       this.broadcast({ t: "players", players: this.players() });
       void this.tellLobby();
     }
+    if (this.meta?.phase === "waiting") {
+      this.checkCountdown();
+      // A seat in the waiting room is kept a while for a reload, then freed.
+      if (seat && !stillHere) {
+        setTimeout(() => void this.freeSeatIfGone(seat.slot), WAITING_SEAT_MS);
+      }
+    }
     if (this.sockets.size === 0) {
       this.stopClock();
       if (this.meta) void this.save();
       void this.ctx.storage.setAlarm(Date.now() + ABANDON_MS);
     }
+  }
+
+  private async freeSeatIfGone(slot: number) {
+    const meta = this.meta;
+    if (!meta || meta.phase !== "waiting" || [...this.sockets.values()].includes(slot)) return;
+    const before = meta.seats.length;
+    meta.seats = meta.seats.filter((s) => s.slot !== slot);
+    if (meta.seats.length === before) return;
+    await this.save();
+    this.broadcast({ t: "players", players: this.players() });
+    await this.tellLobby();
   }
 
   async alarm() {
@@ -384,6 +486,13 @@ export class Match extends DurableObject<Env> {
       }
     }
   }
+}
+
+/** A short id for links: 10 characters from a 31-letter alphabet without look-alikes. */
+export function matchIdFor(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
 function json(body: unknown, status = 200): Response {
