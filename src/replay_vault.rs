@@ -7,6 +7,9 @@
 //! the vault marks the ones a newer game no longer plays, and can clear them out together.
 //! Starred replays are never pruned; past `Vault::keep` unstarred ones, the oldest go.
 //!
+//! Share uploads a replay to the site (server/src/replays.ts) and gives a link, `/r/<id>`, whose
+//! page shows a preview and plays it in the browser.
+//!
 //! Presentation and storage only: it never reaches the simulation.
 
 // Wall-clock time names and paces the saves; the simulation never sees it.
@@ -67,6 +70,9 @@ pub struct Entry {
     pub starred: bool,
     /// The file's size in bytes.
     pub size: u64,
+    /// Its link, once shared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<String>,
 }
 
 /// How a kept match went for the person.
@@ -131,6 +137,7 @@ impl Entry {
             format: replay.header.format,
             starred: false,
             size,
+            shared: None,
         }
     }
 
@@ -243,6 +250,8 @@ impl Vault {
         match self.entries.iter_mut().find(|kept| kept.id == entry.id) {
             Some(kept) => {
                 entry.starred |= kept.starred;
+                // A replay saved again since it was shared keeps the link to what was shared.
+                entry.shared = entry.shared.or_else(|| kept.shared.take());
                 *kept = entry;
             }
             None => self.entries.push(entry),
@@ -252,6 +261,12 @@ impl Vault {
     pub fn star(&mut self, id: &str, starred: bool) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
             entry.starred = starred;
+        }
+    }
+
+    pub fn set_shared(&mut self, id: &str, link: &str) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.shared = Some(link.to_string());
         }
     }
 
@@ -480,6 +495,30 @@ pub mod disk {
         }
     }
 
+    /// Shares a replay's bytes through the site at `server` (such as https://calculusbelli.com),
+    /// as the one message of a short WebSocket (the game has no HTTP client). Its link.
+    pub fn share(server: &str, bytes: &[u8]) -> Result<String, String> {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            url: Option<String>,
+            error: Option<String>,
+        }
+        let address = format!("{}/api/replays/upload", server.trim_end_matches('/').replacen("https://", "wss://", 1).replacen("http://", "ws://", 1));
+        let (mut socket, _) = tungstenite::connect(address.as_str()).map_err(|error| format!("cannot reach {server}: {error}"))?;
+        socket.send(tungstenite::Message::binary(bytes.to_vec())).map_err(|error| error.to_string())?;
+        loop {
+            match socket.read().map_err(|error| error.to_string())? {
+                tungstenite::Message::Text(text) => {
+                    let _ = socket.close(None);
+                    let answer: Answer = serde_json::from_str(text.as_str()).map_err(|error| error.to_string())?;
+                    return answer.url.ok_or_else(|| answer.error.unwrap_or_else(|| "the site gave no link".to_string()));
+                }
+                tungstenite::Message::Close(_) => return Err("the site closed the connection".to_string()),
+                _ => {}
+            }
+        }
+    }
+
     /// Changes the vault in `dir` with `change`, deleting the files of the entries it returns.
     pub fn update(dir: &Path, change: impl FnOnce(&mut Vault) -> Vec<Entry>) -> Result<Vault, String> {
         let mut vault = open(dir);
@@ -528,16 +567,41 @@ pub enum BrowserAction {
     Delete(String),
     DeleteUnplayable,
     Keep(usize),
+    /// Upload it and copy its link.
+    Share(String),
 }
+
+/// A share under way or done, which the game fills in from the thread that uploads it: the
+/// replay's id, and its link or why not.
+pub type ShareSlot = std::sync::Arc<std::sync::Mutex<Option<(String, Result<String, String>)>>>;
 
 /// The list's state between frames: the search and filters, and a delete waiting for a yes.
 #[derive(Debug, Default)]
 pub struct Browser {
     pub filter: Filter,
     confirm_delete: Option<String>,
+    /// The replay being shared, and what came of the last share.
+    sharing: Option<String>,
+    pub share_note: Option<(String, Result<String, String>)>,
 }
 
 impl Browser {
+    /// A share started: the row shows it under way.
+    pub fn sharing(&mut self, id: &str) {
+        self.sharing = Some(id.to_string());
+        self.share_note = None;
+    }
+
+    pub fn is_sharing(&self) -> bool {
+        self.sharing.is_some()
+    }
+
+    /// A share finished.
+    pub fn shared(&mut self, id: String, result: Result<String, String>) {
+        self.sharing = None;
+        self.share_note = Some((id, result));
+    }
+
     /// Draws the list of `vault`, `units` being this game's unit data hash. What the person did.
     pub fn show(&mut self, ui: &mut egui::Ui, vault: &Vault, units: &str, now: u64) -> Vec<BrowserAction> {
         let mut actions = Vec::new();
@@ -600,6 +664,15 @@ impl Browser {
                 if let Some(why) = &unplayable {
                     ui.label(RichText::new(format!("No longer plays. {why}")).color(Color32::from_rgb(235, 170, 100)).size(12.0));
                 }
+                match self.share_note.as_ref().filter(|(id, _)| *id == entry.id) {
+                    Some((_, Ok(link))) => {
+                        ui.label(RichText::new(format!("Link copied: {link}")).color(hud::GLOW).size(12.0));
+                    }
+                    Some((_, Err(why))) => {
+                        ui.label(RichText::new(format!("Not shared: {why}")).color(Color32::from_rgb(235, 130, 115)).size(12.0));
+                    }
+                    None => {}
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.confirm_delete.as_deref() == Some(entry.id.as_str()) {
@@ -613,6 +686,16 @@ impl Browser {
                 } else {
                     if ui.small_button("🗑").on_hover_text("Delete this replay").clicked() {
                         self.confirm_delete = Some(entry.id.clone());
+                    }
+                    if self.sharing.as_deref() == Some(entry.id.as_str()) {
+                        ui.add_enabled(false, egui::Button::new("Sharing…"));
+                    } else if let Some(link) = &entry.shared {
+                        if ui.small_button("Copy link").on_hover_text(link.as_str()).clicked() {
+                            ui.ctx().output_mut(|output| output.copied_text = link.clone());
+                            self.share_note = Some((entry.id.clone(), Ok(link.clone())));
+                        }
+                    } else if ui.small_button("Share").on_hover_text("Upload it to the site and copy a link that plays it in any browser.").clicked() {
+                        actions.push(BrowserAction::Share(entry.id.clone()));
                     }
                     let watch = ui.add_enabled(unplayable.is_none(), egui::Button::new("Watch").min_size(Vec2::new(64.0, 0.0)));
                     if watch.on_disabled_hover_text("This version of the game cannot play it.").clicked() {
@@ -645,6 +728,7 @@ mod tests {
             format: FORMAT,
             starred,
             size: 1_000,
+            shared: None,
         }
     }
 
@@ -700,6 +784,9 @@ mod tests {
         assert_eq!(vault.entries.len(), 1);
         assert!(vault.entries[0].starred);
         assert_eq!(vault.entries[0].ticks, 9_000);
+        vault.set_shared("a", "https://example.com/r/abc");
+        vault.put(entry("a", 0, false));
+        assert_eq!(vault.entries[0].shared.as_deref(), Some("https://example.com/r/abc"), "a shared replay keeps its link");
     }
 
     #[test]

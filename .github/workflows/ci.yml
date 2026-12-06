@@ -952,6 +952,12 @@ jobs:
             exit 1
           fi
           npm ci
+          # Shared replays need the R2 bucket, made once by hand (server/README.md). Until it is
+          # there, publish without its binding: everything else goes out, and sharing says it is off.
+          if ! npx wrangler r2 bucket list 2>/dev/null | grep -qw 'calculus-belli-replays'; then
+            echo "::warning::No R2 bucket calculus-belli-replays (or the token cannot see R2): published with sharing replays off. See server/README.md."
+            sed -i '/^\[\[r2_buckets\]\]/,/^bucket_name/d' wrangler.toml
+          fi
           npx wrangler deploy | tee deploy.txt
           echo "Published to https://calculusbelli.com/" >> "$GITHUB_STEP_SUMMARY"
 

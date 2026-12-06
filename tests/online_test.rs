@@ -226,3 +226,26 @@ fn a_match_reports_to_the_world_tally() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn the_desktop_shares_a_replay_and_gets_its_link() {
+    let Ok(server) = std::env::var("RELAY_URL") else {
+        eprintln!("RELAY_URL is not set: skipping the online test");
+        return;
+    };
+    use sim_engine::replay::{MapRef, Replay};
+    let map = MapRef::Bundled { name: "highland".into() };
+    let mut world = map.resolve(1).expect("highland builds").scenario(5).world;
+    let mut replay = Replay::new(Replay::header_for(&world, 5, map, 1, |slot| format!("Player {slot}")));
+    while world.current_tick < 50 {
+        replay.step(&mut world);
+        replay.after_tick(&world);
+    }
+    replay.finish(&world);
+    let bytes = replay.to_bytes();
+    let link = sim_engine::replay_vault::disk::share(&server, &bytes).expect("the relay keeps it");
+    let id = link.rsplit('/').next().expect("a link ends with its id").to_string();
+    assert!(link.contains("/r/") && id.len() == 10, "{link}");
+    // The same replay shared again is the same link.
+    assert_eq!(sim_engine::replay_vault::disk::share(&server, &bytes).expect("shared again"), link);
+}

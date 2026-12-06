@@ -41,6 +41,24 @@ npx wrangler login     # opens a browser to sign in to Cloudflare
 npx wrangler deploy    # serves https://calculusbelli.com, and https://calculus-belli.<you>.workers.dev
 ```
 
+### Shared replays: the R2 bucket (once, by hand)
+
+Shared replays (`src/replays.ts`) are kept in an R2 bucket called `calculus-belli-replays`,
+bound as `REPLAYS` in `wrangler.toml`. Until it exists, CI publishes without that binding and
+the Share button says sharing is off. To turn it on:
+
+1. In the Cloudflare dashboard, open **R2 Object Storage**. The first time, R2 asks you to
+   accept its terms and add a payment method, even on the free tier (10 GB stored, 1 million
+   uploads and 10 million reads a month free; a replay is about 50 KB).
+2. **Create bucket**, named exactly `calculus-belli-replays`, location Automatic, storage class
+   Standard. Leave public access off: the Worker serves the files.
+3. Give the deploy token R2 access: **My Profile > API Tokens**, edit the token in the
+   `CLOUDFLARE_API_TOKEN` secret, and add the permission **Account > Workers R2 Storage > Edit**.
+4. Re-run the latest Publish job (or push to `main`). Its log no longer warns about the bucket.
+
+Or from this folder: `npx wrangler login`, then `npx wrangler r2 bucket create calculus-belli-replays`
+(step 3 is still needed for CI).
+
 Then play with `--online https://calculusbelli.com` (below). The relay itself needs no secrets,
 keys or environment variables.
 
@@ -95,6 +113,10 @@ RELAY_URL=http://127.0.0.1:8787 cargo test --release --test online_test
 | `GET /api/world` | The world tally's totals and its last 24 hours, cached at the edge for 10 s |
 | `POST /api/world/report` | A match's running totals: `{ match, tick, totals }` |
 | `GET /api/world/report` | The same, as the one message of a WebSocket (the desktop game) |
+| `POST /api/replays` | Share a replay: the file's bytes, at most 2 MB, in; `{ id, url }` out. The same replay always gets the same link; 30 new shares an hour per address |
+| `GET /api/replays/upload` | The same, as one binary message on a WebSocket (the desktop game) |
+| `GET /r/:id` | A shared replay's page: link preview (title, map picture), the sides and result, Watch and Download |
+| `GET /r/:id/replay.simreplay` | A shared replay's file, which Watch plays (`/?replay=/r/:id/replay.simreplay`) |
 
 ## The world tally
 
