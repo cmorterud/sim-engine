@@ -90,5 +90,5 @@ fn the_missile_bank_swamps_the_defenses_one_launcher_does_not() {
     };
     // One launcher fires a missile every 15 seconds: six in 90.
     assert_eq!(fire(1, 900), (true, 2), "one launcher's missiles should all be shot down");
-    assert_eq!(fire(6, 200).0, false, "the bank's first volley should destroy its target");
+    assert!(!fire(6, 200).0, "the bank's first volley should destroy its target");
 }
