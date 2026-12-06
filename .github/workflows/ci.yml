@@ -112,25 +112,28 @@ jobs:
       - name: Build
         run: cargo build --locked ${{ matrix.flags }}
 
-      # Every test target but the balance duels is listed by name, so that a new test file is
-      # picked up without editing this workflow.
+      # nextest runs the tests of every test file at once, where `cargo test` runs one file after
+      # another: on 2026-12-06 the release tests spent 903 s running files in turn, 350 s of it in
+      # navigation_test alone. It doesn't run doctests, so `cargo test --doc` still does.
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      # The balance duels run in a job of their own; the release tests run everything else.
       - name: Test
         env:
           TESTS: ${{ matrix.tests }}
         run: |
           case "$TESTS" in
             balance)
-              cargo test --locked ${{ matrix.flags }} --test balance_test ;;
+              cargo nextest run --locked ${{ matrix.flags }} --profile ci --test balance_test ;;
             all-but-balance)
-              targets=()
-              for file in tests/*.rs; do
-                name=$(basename "$file" .rs)
-                [ "$name" = balance_test ] || targets+=(--test "$name")
-              done
-              cargo test --locked ${{ matrix.flags }} --lib --bins "${targets[@]}"
+              cargo nextest run --locked ${{ matrix.flags }} --profile ci --lib --bins --tests -E 'not binary(balance_test)'
               cargo test --locked ${{ matrix.flags }} --doc ;;
             *)
-              cargo test --locked ${{ matrix.flags }} ;;
+              cargo nextest run --locked ${{ matrix.flags }} --profile ci
+              cargo test --locked ${{ matrix.flags }} --doc ;;
           esac
 
       # Every target, the tests, examples, and benchmarks too, with warnings as errors. Once, in

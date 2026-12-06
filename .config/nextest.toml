@@ -1,0 +1,17 @@
+# Settings for cargo-nextest, which CI uses to run the tests. Unlike `cargo test`, which runs one
+# test file after another, nextest runs tests from every file at once, so a few long files (the
+# navigation gate, the AI matches) no longer hold up all the rest.
+
+[profile.ci]
+# Run everything, so that one run shows every failure.
+fail-fast = false
+# Name tests that run past a minute, without failing them: several AI matches take minutes.
+slow-timeout = { period = "60s" }
+# Print every failure again at the end, where it is easy to find in a long log.
+final-status-level = "fail"
+
+# Start the longest tests first, so they overlap with the hundreds of short ones instead of
+# finishing alone at the end. full_army_passes_the_navigation_gate alone runs about 4 minutes.
+[[profile.ci.overrides]]
+filter = 'test(full_army_passes_the_navigation_gate) | test(ai_matches_finish_and_replay_exactly) | test(t3_aircraft_are_as_good_a_buy_against_their_army_as_t2s) | binary(maps_play_test) | binary(teams_test)'
+priority = 100
