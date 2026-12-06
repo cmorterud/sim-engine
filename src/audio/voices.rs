@@ -24,6 +24,16 @@ pub enum OneShot {
     Nuke,
     /// A strategic missile launched, by anyone: a low, soft warning.
     LaunchWarning,
+    /// The match's opening (`render::planetfall`): a drop pod's re-entry, a roar that swells as
+    /// it comes down and darkens as it slows.
+    Reentry,
+    /// Its retro-rockets firing: a hard, rough burn, braking it over the ground.
+    RetroBurn,
+    /// It touching down: a heavy, deep thud and earth thrown up, short of a great explosion.
+    Touchdown,
+    /// Its sides blowing open: the crack of the bolts, a rush of steam, and the clang of the
+    /// plates falling flat.
+    PodOpen,
 }
 
 impl OneShot {
@@ -43,6 +53,10 @@ impl OneShot {
             Self::CommanderExplosion => 4.0,
             Self::Nuke => 10.0,
             Self::LaunchWarning => WARNING_STEP * WARNING_NOTES as f32,
+            Self::Reentry => 3.4,
+            Self::RetroBurn => 1.3,
+            Self::Touchdown => 2.6,
+            Self::PodOpen => 1.8,
         }
     }
 
@@ -67,6 +81,10 @@ impl OneShot {
             Self::CommanderExplosion => 0.55,
             Self::Nuke => 0.7,
             Self::LaunchWarning => 0.14,
+            Self::Reentry => 0.16,
+            Self::RetroBurn => 0.14,
+            Self::Touchdown => 0.38,
+            Self::PodOpen => 0.12,
         }
     }
 }
@@ -200,6 +218,46 @@ impl Voice {
                 let voice = sine(advance(tone, pitch, rate)) + 0.25 * sine(advance(other, pitch * 2.0, rate));
                 let shape = (within / 0.03).min(1.0) * ((WARNING_NOTE - within) / 0.08).clamp(0.0, 1.0);
                 voice * shape
+            }
+            // A rush rising out of nothing as the pod comes down, brightest at the height of its
+            // fire, with a low rumble under it and a crackle on top.
+            OneShot::Reentry => {
+                let swell = (age / length).powf(1.6);
+                let roar = rush(250.0 + 1_500.0 * swell) * 4.0;
+                let rumble = moving(deep, 80.0 + 60.0 * swell, white, rate) * 8.0;
+                let crackle = if white.abs() > 0.985 { white * 0.6 } else { 0.0 };
+                let shape = swell * ((length - age) / 0.25).clamp(0.0, 1.0);
+                shape * (roar + 0.7 * rumble + crackle * swell)
+            }
+            // A rough, low burn that cuts in hard and dies at touchdown.
+            OneShot::RetroBurn => {
+                let throb = 0.75 + 0.25 * sine(advance(tone, 31.0, rate));
+                let burn = rush(650.0) * 4.0 * throb;
+                let rumble = moving(deep, 110.0, white, rate) * 8.0;
+                envelope(age, 0.04, 2.0, length) * (burn + 0.8 * rumble)
+            }
+            // A deep thump that drops, earth thrown up, and a rumble that rolls away.
+            OneShot::Touchdown => {
+                let pitch = 34.0 + 40.0 * (-age / 0.1).exp();
+                let thump = sine(advance(tone, pitch, rate)) * envelope(age, 0.005, 0.3, length);
+                let crunch = rush(300.0 + 1_100.0 * (-age / 0.2).exp()) * 4.0 * envelope(age, 0.008, 0.45, length);
+                let rumble = moving(deep, 70.0, white, rate) * 10.0 * envelope(age, 0.05, 0.9, length);
+                0.9 * thump + 0.8 * crunch + 0.6 * rumble
+            }
+            // Bolts cracking, a hiss of steam, then two clangs of the plates landing.
+            OneShot::PodOpen => {
+                let crack = rush(2_400.0) * 5.0 * envelope(age, 0.002, 0.03, length);
+                let hiss = (rush(3_000.0) - moving(deep, 900.0, white, rate)) * 3.0 * envelope(age, 0.05, 0.5, length);
+                let clang = |at: f32, phase: &mut f32| {
+                    let since = age - at;
+                    if since < 0.0 {
+                        return 0.0;
+                    }
+                    let ring = sine(advance(phase, 180.0, rate)) + 0.5 * sine((*phase * 2.76).fract());
+                    ring * (since / 0.004).min(1.0) * (-since / 0.18).exp()
+                };
+                let clangs = clang(0.55, tone) + 0.7 * clang(0.72, other);
+                crack + hiss + 0.8 * clangs
             }
         };
         out * sound.gain()

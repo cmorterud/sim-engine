@@ -1850,6 +1850,57 @@ pub fn commander_alert(ctx: &egui::Context, strength: f32) {
         });
 }
 
+/// The match's opening, planetfall (`render::planetfall`), `time` seconds in of `length`: the
+/// picture framed by black bars, which close in at the start and slide away as the camera hands
+/// back, a fade in from black, the place and what is coming down, and how to skip it.
+pub fn planetfall_overlay(ctx: &egui::Context, time: f64, length: f64, map_name: &str) {
+    let screen = ctx.screen_rect();
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("planetfall")));
+    let ease = |share: f64| {
+        let share = share.clamp(0.0, 1.0);
+        (share * share * (3.0 - 2.0 * share)) as f32
+    };
+    // The bars: in over the first half second, out over the last.
+    let bars = ease(time / 0.5) * (1.0 - ease((time - (length - 0.7)) / 0.7));
+    let bar = screen.height() * 0.1 * bars;
+    painter.rect_filled(egui::Rect::from_min_size(screen.min, Vec2::new(screen.width(), bar)), 0.0, Color32::BLACK);
+    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(screen.min.x, screen.max.y - bar), screen.max), 0.0, Color32::BLACK);
+    // In from black.
+    let dark = 1.0 - ease(time / 0.9);
+    if dark > 0.0 {
+        painter.rect_filled(screen, 0.0, Color32::from_black_alpha((dark * 255.0) as u8));
+    }
+    // The titles, low on the left, in after the fade and out before the bars go.
+    let words = ease((time - 0.6) / 0.6) * (1.0 - ease((time - (length - 1.1)) / 0.5));
+    if words > 0.0 {
+        let left = screen.min.x + screen.width() * 0.05;
+        let base = screen.max.y - bar - 24.0;
+        let bold = egui::FontId::new(30.0, egui::FontFamily::Name(BOLD.into()));
+        let small = egui::FontId::proportional(15.0);
+        let ink = Color32::from_rgb(236, 232, 220).gamma_multiply(words);
+        let faint = Color32::from_rgb(190, 186, 172).gamma_multiply(words);
+        let line = |y: f32, text: &str, font: egui::FontId, color: Color32| {
+            painter.text(egui::pos2(left, y), Align2::LEFT_BOTTOM, text, font, color);
+        };
+        line(base - 50.0, "P L A N E T F A L L", bold, ink);
+        line(base - 24.0, &format!("Halvard  ·  {map_name}"), small.clone(), faint);
+        let state = if time < crate::render::planetfall::FIRST_LANDING { "Command rig inbound from orbit" } else { "Command rig down. Fabrication online" };
+        line(base, state, small, faint);
+    }
+    // How to skip it, small, low on the right.
+    let hint = ease((time - 0.4) / 0.5) * (1.0 - ease((time - (length - 0.9)) / 0.4));
+    if hint > 0.0 {
+        painter.text(
+            egui::pos2(screen.max.x - screen.width() * 0.04, screen.max.y - bar - 24.0),
+            Align2::RIGHT_BOTTOM,
+            "Any key or click to skip",
+            egui::FontId::proportional(14.0),
+            Color32::from_rgb(190, 186, 172).gamma_multiply(hint * 0.8),
+        );
+    }
+    ctx.request_repaint();
+}
+
 /// Materiel a team has standing, weighted by health, as the balance harness scores a duel: each
 /// unit at its cost at the fight's tier (`balance::cost_at`), energy valued at that tier's rate.
 pub fn materiel_standing(snapshot: &SimSnapshot, blueprints: &BlueprintDb, team: Team, tier: u8) -> f64 {

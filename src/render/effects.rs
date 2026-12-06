@@ -693,7 +693,7 @@ impl Effects {
     /// Leaves a mark on the ground at `at`. One that lands mostly on a recent mark of the same
     /// kind, at least as big, only freshens it: where shells keep landing, the ground is already
     /// scarred, and stacking marks there only costs drawing time.
-    fn scar(&mut self, at: [f64; 3], radius: f32, crater: bool, time: f64, seed: u64) {
+    pub(super) fn scar(&mut self, at: [f64; 3], radius: f32, crater: bool, time: f64, seed: u64) {
         let covered = self.scars.iter_mut().rev().take(SCAR_NEIGHBOURS).find(|scar| {
             scar.crater == crater && scar.radius >= radius * 0.8 && (scar.at[0] - at[0]).hypot(scar.at[1] - at[1]) < f64::from(scar.radius) * 0.6
         });
@@ -705,6 +705,13 @@ impl Effects {
             self.scars.pop_front();
         }
         self.scars.push_back(Scar { at, radius, crater, born: time, seed: noise(seed ^ 0x5ca7) as f32 });
+    }
+
+    /// A puff of `shape` (smoke, fire, a glow or a flat ring): for effects made outside the
+    /// snapshots, such as a commander's landing (`render::planetfall`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cloud(&mut self, shape: Shape, at: [f64; 3], rise: f64, born: f64, life: f64, size: f32, growth: f32, height_share: f32, color: [f32; 3], fade_to: [f32; 3]) {
+        self.add(Puff { shape, at, rise, born, life, size, growth, height_share, color, fade_to, dense: false });
     }
 
     fn add(&mut self, puff: Puff) {
@@ -725,7 +732,7 @@ impl Effects {
     /// core, soon gone, and four lobes of orange fire about it, rising a little as they cool,
     /// which together reach as wide as the blast; it was once one pale ball, which from above
     /// was a flat yellow disc. A small one is a single ball.
-    fn fireball(&mut self, at: [f64; 3], size: f32, time: f64, seed: u64) -> f64 {
+    pub(super) fn fireball(&mut self, at: [f64; 3], size: f32, time: f64, seed: u64) -> f64 {
         let life = 0.25 + f64::from(size).sqrt() * 0.08;
         // A flash of light as it goes off, wider than the fire and gone in a moment, a glow
         // about the fire while it burns, and burning bits thrown out, arcing down as they cool.
@@ -760,7 +767,7 @@ impl Effects {
     }
 
     /// Burning bits flung out of an explosion `size` across, more and faster the bigger it is.
-    fn throw_embers(&mut self, at: [f64; 3], size: f32, time: f64, seed: u64) {
+    pub(super) fn throw_embers(&mut self, at: [f64; 3], size: f32, time: f64, seed: u64) {
         if size < 2.0 {
             return;
         }
@@ -786,12 +793,12 @@ impl Effects {
     }
 
     /// The light of a blast `size` across falling on the ground at `spot`, gone in a moment.
-    fn ground_flash(&mut self, spot: [f64; 3], size: f32, time: f64) {
+    pub(super) fn ground_flash(&mut self, spot: [f64; 3], size: f32, time: f64) {
         self.add(Puff { shape: Shape::Flare, at: [spot[0], spot[1], spot[2] + 0.4], rise: 0.0, born: time, life: GROUND_FLASH_LIFE, size: size * GROUND_FLASH, growth: 0.4, height_share: 0.04, color: GROUND_LIGHT, fade_to: FIRE_LIGHT_COOL, dense: false });
     }
 
     /// A column thrown up where a shell lands: earth on the ground, spray on the water.
-    fn fountain(&mut self, at: [f64; 3], size: f32, columns: u64, on_water: bool, time: f64, seed: u64) {
+    pub(super) fn fountain(&mut self, at: [f64; 3], size: f32, columns: u64, on_water: bool, time: f64, seed: u64) {
         let (color, fade_to) = if on_water { (FOAM, FOAM_OLD) } else { (DIRT, DUST) };
         for index in 0..columns {
             let angle = noise(seed ^ (index * 11 + 5)) * std::f64::consts::TAU;
@@ -804,13 +811,13 @@ impl Effects {
     }
 
     /// A puff of dust, or of spray on the water, kicked up where a small round lands.
-    fn kick_up(&mut self, at: [f64; 3], size: f32, on_water: bool, time: f64) {
+    pub(super) fn kick_up(&mut self, at: [f64; 3], size: f32, on_water: bool, time: f64) {
         let (color, fade_to) = if on_water { (FOAM, FOAM_OLD) } else { (DUST, SMOKE_PALE) };
         self.add(Puff { shape: Shape::Smoke, at, rise: f64::from(size) * 0.8, born: time, life: 0.6, size: size * 0.6, growth: 0.8, height_share: 1.0, color, fade_to, dense: false });
     }
 
     /// A ring of dust, or of foam, running out over the ground from a big blast.
-    fn ring(&mut self, at: [f64; 3], size: f32, life: f64, on_water: bool, time: f64) {
+    pub(super) fn ring(&mut self, at: [f64; 3], size: f32, life: f64, on_water: bool, time: f64) {
         let (color, fade_to) = if on_water { (FOAM, FOAM_OLD) } else { (DUST, DUST) };
         self.add(Puff { shape: Shape::Wake, at: [at[0], at[1], at[2] + 0.3], rise: 0.0, born: time, life, size: size * 0.6, growth: 1.8, height_share: 0.05, color, fade_to, dense: false });
     }
@@ -872,7 +879,7 @@ impl Effects {
 
     /// Sparks off armor where a shell traveling along `travel` struck at `at`: a few short,
     /// bright streaks thrown back and out from the hit, gone in a moment, bigger for a bigger gun.
-    fn sparks(&mut self, at: [f64; 3], travel: glam::Vec3, scale: f32, time: f64, seed: u64) {
+    pub(super) fn sparks(&mut self, at: [f64; 3], travel: glam::Vec3, scale: f32, time: f64, seed: u64) {
         let back = -travel;
         let side = back.any_orthonormal_vector();
         let up = back.cross(side);
@@ -938,7 +945,7 @@ impl Effects {
     }
 
     /// Smoke after a fireball that burns for `life`: `clouds` of it, rising and drifting off.
-    fn smoke(&mut self, at: [f64; 3], size: f32, life: f64, clouds: u64, time: f64, seed: u64) {
+    pub(super) fn smoke(&mut self, at: [f64; 3], size: f32, life: f64, clouds: u64, time: f64, seed: u64) {
         // A big blast sends up more of it, and the first of it black, out of the heart of the fire.
         let clouds = if size >= 6.0 { clouds + 1 } else { clouds };
         for index in 0..clouds {

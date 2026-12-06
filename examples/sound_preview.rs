@@ -146,4 +146,14 @@ fn main() {
     let coast = SoundTargets { beds: coast, ..quiet };
     save(&out.join("15-a-commander-blowing-up.wav"), &render_events(coast, &[(1.5, shot(OneShot::CommanderExplosion, 0.2))], 8.0));
     save(&out.join("16-a-strategic-missile-striking.wav"), &render_events(coast, &[(0.5, shot(OneShot::LaunchWarning, 0.0)), (4.0, shot(OneShot::Nuke, 0.0))], 17.0));
+    // A match's opening (`render::planetfall`), timed as it plays: the pod's fall, its rockets,
+    // its touchdown, another commander's landing nearby, and the pod opening.
+    let opening = [
+        (0.6, shot(OneShot::Reentry, -0.2)),
+        (3.2, shot(OneShot::RetroBurn, 0.0)),
+        (4.2, shot(OneShot::Touchdown, 0.0)),
+        (4.5, SoundEvent { sound: OneShot::Touchdown, gain: 0.35, pan: 0.5 }),
+        (4.9, shot(OneShot::PodOpen, 0.0)),
+    ];
+    save(&out.join("18-planetfall-match-opening.wav"), &render_events(quiet, &opening, 8.0));
 }
