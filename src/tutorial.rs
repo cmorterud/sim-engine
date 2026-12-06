@@ -257,7 +257,7 @@ impl Tutorial {
                             return;
                         };
                         ui.label(egui::RichText::new(format!("Step {} of {}", self.step + 1, lesson.step.len())).size(12.0).weak());
-                        ui.label(crate::ui::bold_keys(&step.text(db)));
+                        ui.label(crate::ui::bold_keys(&crate::input::hotkeys::relabel(&step.text(db))));
                         let goal = step.goal;
                         if let Some(note) = &self.note {
                             ui.add_space(2.0);

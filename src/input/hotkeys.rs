@@ -113,9 +113,209 @@ pub fn blueprint_hotkey(key: &str) -> Option<char> {
     }
 }
 
-/// How a key is shown on a button.
+/// How a key is shown on a button: the key the player has it on (`Keymap`).
 pub fn key_name(letter: char) -> String {
-    letter.to_string()
+    shown_keymap().physical_of(letter).to_string()
+}
+
+/// Every `[X]` in a text with a single letter X, rewritten to the key the player has X on, so
+/// that hints and lessons name the keys as they are set.
+pub fn relabel(text: &str) -> String {
+    relabel_with(text, &shown_keymap())
+}
+
+fn relabel_with(text: &str, keymap: &Keymap) -> String {
+    if *keymap == Keymap::default() {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '[' && index + 2 < chars.len() && chars[index + 2] == ']' && chars[index + 1].is_ascii_uppercase() {
+            out.push('[');
+            out.push(keymap.physical_of(chars[index + 1]));
+            out.push(']');
+            index += 3;
+        } else {
+            out.push(chars[index]);
+            index += 1;
+        }
+    }
+    out
+}
+
+/// The letter keys, A to Z, in order.
+pub const LETTER_CODES: [KeyCode; 26] = [
+    KeyCode::KeyA,
+    KeyCode::KeyB,
+    KeyCode::KeyC,
+    KeyCode::KeyD,
+    KeyCode::KeyE,
+    KeyCode::KeyF,
+    KeyCode::KeyG,
+    KeyCode::KeyH,
+    KeyCode::KeyI,
+    KeyCode::KeyJ,
+    KeyCode::KeyK,
+    KeyCode::KeyL,
+    KeyCode::KeyM,
+    KeyCode::KeyN,
+    KeyCode::KeyO,
+    KeyCode::KeyP,
+    KeyCode::KeyQ,
+    KeyCode::KeyR,
+    KeyCode::KeyS,
+    KeyCode::KeyT,
+    KeyCode::KeyU,
+    KeyCode::KeyV,
+    KeyCode::KeyW,
+    KeyCode::KeyX,
+    KeyCode::KeyY,
+    KeyCode::KeyZ,
+];
+
+fn letter_index(letter: char) -> Option<usize> {
+    letter.is_ascii_uppercase().then(|| letter as usize - 'A' as usize)
+}
+
+fn index_letter(index: usize) -> char {
+    (b'A' + index as u8) as char
+}
+
+/// Which letter key does the work of which: the player's own key for each of the game's letter
+/// keys. Rebinding swaps two keys, so every letter key always does exactly one key's work and
+/// none is lost. Ctrl shortcuts follow their letter. Presentation only.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Keymap {
+    /// For each of the game's letters, by index from A, the index of the key the player presses.
+    to_physical: [u8; 26],
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self { to_physical: std::array::from_fn(|index| index as u8) }
+    }
+}
+
+impl Keymap {
+    /// The keymap the saved bindings describe (`bindings`): each game letter to the key the
+    /// player presses for it. Bindings that do not make every key do exactly one key's work
+    /// give the usual keys.
+    pub fn from_bindings(bindings: &std::collections::BTreeMap<String, String>) -> Self {
+        let mut keymap = Self::default();
+        for (game, player) in bindings {
+            let one = |text: &str| {
+                let mut chars = text.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(letter), None) => letter_index(letter.to_ascii_uppercase()),
+                    _ => None,
+                }
+            };
+            match (one(game), one(player)) {
+                (Some(game), Some(player)) => keymap.to_physical[game] = player as u8,
+                _ => return Self::default(),
+            }
+        }
+        let mut seen = [false; 26];
+        for &physical in &keymap.to_physical {
+            if std::mem::replace(&mut seen[physical as usize], true) {
+                return Self::default();
+            }
+        }
+        keymap
+    }
+
+    /// The bindings to save: only the letters not on their own key.
+    pub fn bindings(&self) -> std::collections::BTreeMap<String, String> {
+        self.to_physical.iter().enumerate().filter(|&(game, &physical)| game != physical as usize).map(|(game, &physical)| (index_letter(game).to_string(), index_letter(physical as usize).to_string())).collect()
+    }
+
+    /// Puts a game letter on a key. The letter that key did moves to the key this one leaves.
+    pub fn bind(&mut self, game: char, player: char) {
+        let (Some(game), Some(player)) = (letter_index(game), letter_index(player)) else {
+            return;
+        };
+        let Some(other) = self.to_physical.iter().position(|&physical| physical as usize == player) else {
+            return;
+        };
+        self.to_physical.swap(game, other);
+    }
+
+    /// The key the player presses for a game letter. Anything but a letter is itself.
+    pub fn physical_of(&self, game: char) -> char {
+        letter_index(game).map_or(game, |index| index_letter(self.to_physical[index] as usize))
+    }
+
+    /// The game letter a pressed key does.
+    pub fn game_of(&self, player: char) -> char {
+        letter_index(player).and_then(|index| self.to_physical.iter().position(|&physical| physical as usize == index)).map_or(player, index_letter)
+    }
+
+    /// The key the game should see for a key pressed: a letter key becomes the one whose work it
+    /// does, and any other key stays as it is.
+    pub fn translate(&self, code: KeyCode) -> KeyCode {
+        match LETTER_CODES.iter().position(|&letter| letter == code) {
+            Some(index) => LETTER_CODES[letter_index(self.game_of(index_letter(index))).expect("a letter")],
+            None => code,
+        }
+    }
+}
+
+/// The keymap the interface shows keys by, set when the player changes it.
+static SHOWN_KEYMAP: std::sync::RwLock<Keymap> = std::sync::RwLock::new(Keymap { to_physical: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25] });
+
+/// Shows keys by this keymap from now on.
+pub fn show_keymap(keymap: Keymap) {
+    if let Ok(mut shown) = SHOWN_KEYMAP.write() {
+        *shown = keymap;
+    }
+}
+
+fn shown_keymap() -> Keymap {
+    SHOWN_KEYMAP.read().map_or_else(|_| Keymap::default(), |shown| *shown)
+}
+
+/// The names of what each of the game's letter keys does, for the settings' Controls page.
+pub fn uses_of(letter: char) -> Vec<String> {
+    let mut uses = Vec::new();
+    let orders = [
+        (MOVE, "Move"),
+        (ATTACK_MOVE, "Attack-move"),
+        (PATROL, "Patrol (hold for points)"),
+        (ASSIST, "Assist"),
+        (FORMATION, "Formation move"),
+        (ATTACK_GROUND, "Attack ground"),
+        (STOP, "Stop"),
+        (PAUSE, "Pause work"),
+        (DISCHARGE, "Discharge, or launch"),
+        (UPGRADE, "Upgrade"),
+        (REPEAT, "Repeat queue"),
+        (CLEAR_QUEUE, "Clear queue"),
+    ];
+    uses.extend(orders.iter().filter(|(key, _)| *key == letter).map(|(_, name)| (*name).to_string()));
+    const FAMILIES: [&str; 8] = ["Factories", "Materiel", "Energy", "Defenses", "Artillery and missiles", "Sensors", "Shields and missile defense", "Airfield and walls"];
+    uses.extend(BUILDER_FAMILIES.iter().zip(FAMILIES).filter(|((key, _), _)| *key == letter).map(|(_, name)| format!("Build: {name}")));
+    uses.extend(SLOT_KEYS.iter().enumerate().filter(|(_, key)| **key == letter).map(|(slot, _)| format!("Factory item {}", slot + 1)));
+    if letter == 'N' {
+        uses.push("Mute, when no build bar uses it".to_string());
+    }
+    if letter == 'V' {
+        uses.push("Watching: whose sight".to_string());
+    }
+    uses
+}
+
+/// The game's letter keys that do something, in the order the Controls page lists them: orders
+/// first, then building.
+pub fn rebindable() -> Vec<char> {
+    let mut letters: Vec<char> = [MOVE, ATTACK_MOVE, PATROL, ASSIST, FORMATION, ATTACK_GROUND, STOP, PAUSE, DISCHARGE, UPGRADE, REPEAT, CLEAR_QUEUE].to_vec();
+    for letter in BUILDER_FAMILIES.iter().map(|(key, _)| *key).chain(SLOT_KEYS).chain(['N']) {
+        if !letters.contains(&letter) {
+            letters.push(letter);
+        }
+    }
+    letters
 }
 
 /// The letter of a key that is used for command panel options.
@@ -182,6 +382,56 @@ pub const fn group_for(code: KeyCode) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::sim::blueprints::BlueprintDb;
+
+    #[test]
+    fn binding_a_key_swaps_it_with_the_one_it_takes() {
+        let mut keymap = Keymap::default();
+        keymap.bind(MOVE, 'H');
+        assert_eq!(keymap.physical_of(MOVE), 'H');
+        assert_eq!(keymap.physical_of('H'), 'M', "H's work moves to M");
+        assert_eq!(keymap.translate(KeyCode::KeyH), KeyCode::KeyM);
+        assert_eq!(keymap.translate(KeyCode::KeyM), KeyCode::KeyH);
+        assert_eq!(keymap.translate(KeyCode::Digit1), KeyCode::Digit1, "only letters move");
+        keymap.bind(MOVE, 'M');
+        assert_eq!(keymap, Keymap::default());
+    }
+
+    #[test]
+    fn bindings_survive_saving_even_round_a_cycle() {
+        let mut keymap = Keymap::default();
+        keymap.bind('A', 'B');
+        keymap.bind('A', 'C');
+        keymap.bind('Q', 'Z');
+        let saved = keymap.bindings();
+        assert_eq!(Keymap::from_bindings(&saved), keymap);
+        for letter in 'A'..='Z' {
+            assert_eq!(keymap.game_of(keymap.physical_of(letter)), letter);
+        }
+    }
+
+    #[test]
+    fn bindings_that_lose_a_key_give_the_usual_keys() {
+        let two_on_one: std::collections::BTreeMap<String, String> = [("A".to_string(), "B".to_string())].into_iter().collect();
+        assert_eq!(Keymap::from_bindings(&two_on_one), Keymap::default());
+        let nonsense: std::collections::BTreeMap<String, String> = [("move".to_string(), "B".to_string())].into_iter().collect();
+        assert_eq!(Keymap::from_bindings(&nonsense), Keymap::default());
+    }
+
+    #[test]
+    fn texts_name_keys_as_they_are_set() {
+        let mut keymap = Keymap::default();
+        keymap.bind(MOVE, 'H');
+        assert_eq!(relabel_with("[M] Move, [Ctrl] + [A], [H] [-]", &keymap), "[H] Move, [Ctrl] + [A], [M] [-]");
+        assert_eq!(relabel_with("[M]", &Keymap::default()), "[M]");
+    }
+
+    #[test]
+    fn every_rebindable_key_says_what_it_does() {
+        for letter in rebindable() {
+            assert!(!uses_of(letter).is_empty(), "{letter} does nothing listed");
+        }
+        assert!(uses_of('E').len() >= 2, "E builds materiel and is a factory slot");
+    }
 
     const ALL_KEYS: [KeyCode; 36] = [
         KeyCode::KeyQ,

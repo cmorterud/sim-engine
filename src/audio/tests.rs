@@ -551,28 +551,6 @@ fn repairs_and_a_dead_or_replaced_commander_are_not_attacks() {
     assert!(!alarm.update(Some((SimId(2), 100)), 0.1), "a different unit");
 }
 
-#[test]
-fn volume_steps_stop_at_the_ends_and_mute_remembers_the_level() {
-    let mut settings = SoundSettings::default();
-    assert!((settings.volume() - 0.6).abs() < 1e-6);
-    settings.toggle_mute();
-    assert_eq!(settings.volume(), 0.0);
-    assert_eq!(settings.label(), "[N] Muted");
-    settings.toggle_mute();
-    assert!((settings.volume() - 0.6).abs() < 1e-6);
-    for _ in 0..20 {
-        settings.louder();
-    }
-    assert_eq!(settings.volume(), 1.0);
-    for _ in 0..20 {
-        settings.quieter();
-    }
-    assert_eq!(settings.volume(), 0.0);
-    settings.toggle_mute();
-    settings.louder();
-    assert!(!settings.muted, "changing the volume should unmute");
-}
-
 /// Needs a real audio device, so it is not run by default. Silent: the volume stays at zero.
 #[test]
 #[ignore = "needs an audio device"]

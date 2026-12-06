@@ -174,6 +174,8 @@ pub enum UiAction {
     SetPaused { units: Vec<SimId>, paused: bool },
     /// Stop or restart the game clock.
     TogglePause,
+    /// Open the game menu (Esc): resume, settings, save a replay, play again, leave.
+    OpenMenu,
     /// Shows each ally in their own color, or all in one shared ally color (`AllyColors`).
     ToggleAllyColors,
     /// Move the camera to look at this world point, in whole units, keeping its height.
@@ -724,7 +726,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     };
     for order in ArmedOrder::ALL.into_iter().filter(offered) {
         // L launches when there are missiles to launch.
-        let key = if order == ArmedOrder::Discharge && launch { String::new() } else { order.letter().to_string() };
+        let key = if order == ArmedOrder::Discharge && launch { String::new() } else { hotkeys::key_name(order.letter()) };
         arm(ui, order, &key);
     }
     arm(ui, ArmedOrder::Spread, "^F");
@@ -737,7 +739,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     if unload {
         arm(ui, ArmedOrder::Unload, "^U");
     }
-    if glyph_button(ui, Glyph::Stop, &hotkeys::STOP.to_string(), false, &format!("[{}] Stop\nDrop all orders.", hotkeys::STOP)).clicked() {
+    if glyph_button(ui, Glyph::Stop, &hotkeys::key_name(hotkeys::STOP), false, &format!("[{}] Stop\nDrop all orders.", hotkeys::key_name(hotkeys::STOP))).clicked() {
         actions.push(UiAction::Stop);
     }
 }
@@ -746,7 +748,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
 /// turns dim with none stowed.
 fn launch_button(ui: &mut egui::Ui, armed: Option<ArmedOrder>, (stowed, room): (u32, u32), actions: &mut Vec<UiAction>) {
     let order = ArmedOrder::Launch;
-    let key = order.letter().to_string();
+    let key = hotkeys::key_name(order.letter());
     let hint = format!("[{key}] {}: {stowed} of {room} missiles stowed\n{}", order.name(), order.description());
     let count = format!("{stowed}/{room}");
     let response = hud::square_button(ui, Vec2::splat(ORDER_BUTTON), armed == Some(order), true, |painter, rect| {
@@ -2359,7 +2361,7 @@ fn team_state(result: Option<MatchResult>, team: Team) -> (&'static str, Color32
 
 fn paused_banner(ctx: &egui::Context) {
     egui::Area::new(egui::Id::new("paused")).anchor(Align2::CENTER_TOP, Vec2::new(0.0, 136.0)).interactable(false).show(ctx, |ui| {
-        ui.label(egui::RichText::new("PAUSED").size(32.0).strong().color(Color32::from_rgb(255, 230, 140)));
+        ui.add(egui::Label::new(egui::RichText::new("PAUSED").size(32.0).strong().color(Color32::from_rgb(255, 230, 140))).extend());
     });
 }
 
@@ -2379,6 +2381,9 @@ pub fn resource_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintD
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let (glyph, hint) = if paused { (Glyph::Resume, "[Ctrl+P] Resume\nRestart the game clock.") } else { (Glyph::Pause, "[Ctrl+P] Pause\nStop the game clock. Orders given while paused are carried out on resuming.") };
+            if glyph_button(ui, Glyph::Menu, "", false, "[Esc] Menu\nSettings, saving a replay, playing again, and leaving the match.").clicked() {
+                actions.push(UiAction::OpenMenu);
+            }
             if glyph_button(ui, glyph, "", paused, hint).clicked() {
                 actions.push(UiAction::TogglePause);
             }
@@ -2587,8 +2592,8 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             unreachable!("pause_action only returns a pause");
         };
         let (glyph, name) = if *paused { (Glyph::Pause, "Pause") } else { (Glyph::Resume, "Resume") };
-        let hint = format!("[{}] {name}\nStops spending and making progress, keeping the queue and what is done so far.", hotkeys::PAUSE);
-        if glyph_button(ui, glyph, &hotkeys::PAUSE.to_string(), !*paused, &hint).clicked() {
+        let hint = format!("[{}] {name}\nStops spending and making progress, keeping the queue and what is done so far.", hotkeys::key_name(hotkeys::PAUSE));
+        if glyph_button(ui, glyph, &hotkeys::key_name(hotkeys::PAUSE), !*paused, &hint).clicked() {
             actions.push(action.clone());
         }
     }
@@ -2597,7 +2602,7 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             unreachable!("cloak_action only returns a cloak");
         };
         // O pauses first, when there is something to pause.
-        let key = if pause.is_none() { hotkeys::PAUSE.to_string() } else { String::new() };
+        let key = if pause.is_none() { hotkeys::key_name(hotkeys::PAUSE) } else { String::new() };
         let name = if *on { "Cloak" } else { "Uncloak" };
         let hint = format!("{name}\nHidden from sight and radar, except from enemies within 100 or with deep scan on it. Costs energy while on.");
         if glyph_button(ui, Glyph::Cloak, &key, !*on, &hint).clicked() {
@@ -2617,7 +2622,7 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             actions.push(action);
         }
     }
-    let key = hotkeys::UPGRADE.to_string();
+    let key = hotkeys::key_name(hotkeys::UPGRADE);
     if let Some((upgrade, able)) = menu.and_then(|menu| menu.upgrade.as_ref()) {
         let menu = menu.expect("an upgrade comes from a factory menu");
         let partial = if able.len() < menu.factories.len() { format!("{} of {} factories can build this.\n", able.len(), menu.factories.len()) } else { String::new() };
@@ -2642,12 +2647,12 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
     }
     if let Some(menu) = menu {
         let mixed = if menu.repeat == RepeatState::Mixed { "\nSome of the selected factories repeat and some do not." } else { "" };
-        let hint = format!("[{}] Repeat\nBuild the queue over and over.{mixed}", hotkeys::REPEAT);
-        if glyph_button(ui, Glyph::Repeat, &hotkeys::REPEAT.to_string(), menu.repeat == RepeatState::On, &hint).clicked() {
+        let hint = format!("[{}] Repeat\nBuild the queue over and over.{mixed}", hotkeys::key_name(hotkeys::REPEAT));
+        if glyph_button(ui, Glyph::Repeat, &hotkeys::key_name(hotkeys::REPEAT), menu.repeat == RepeatState::On, &hint).clicked() {
             actions.push(repeat_action(menu));
         }
-        let hint = format!("[{}] Clear queue", hotkeys::CLEAR_QUEUE);
-        if glyph_button(ui, Glyph::ClearQueue, &hotkeys::CLEAR_QUEUE.to_string(), false, &hint).clicked() {
+        let hint = format!("[{}] Clear queue", hotkeys::key_name(hotkeys::CLEAR_QUEUE));
+        if glyph_button(ui, Glyph::ClearQueue, &hotkeys::key_name(hotkeys::CLEAR_QUEUE), false, &hint).clicked() {
             actions.push(clear_action(menu));
         }
     }
@@ -2921,33 +2926,6 @@ fn factory_controls(ui: &mut egui::Ui, menu: &FactoryMenu, db: &BlueprintDb, act
     }
 }
 
-pub fn match_end_window(ctx: &egui::Context, result: MatchResult, player: Team, actions: &mut Vec<UiAction>) {
-    let title = match result {
-        MatchResult::Winner(team) if team == player => "Victory",
-        MatchResult::Winner(_) => "Defeat",
-        MatchResult::Draw => "Draw",
-    };
-    egui::Window::new(title)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
-            ui.label(match title {
-                "Victory" => "The enemy commander has been destroyed.",
-                "Defeat" => "Your commander has been destroyed.",
-                _ => "Both commanders were destroyed.",
-            });
-            ui.horizontal(|ui| {
-                if ui.button("Play again").clicked() {
-                    actions.push(UiAction::Restart);
-                }
-                if ui.button("Save replay").on_hover_text(SAVE_REPLAY_HINT).clicked() {
-                    actions.push(UiAction::SaveReplay);
-                }
-            });
-        });
-}
-
 const SAVE_REPLAY_HINT: &str = "[Ctrl+S] Save replay\nSave the match so far as a .simreplay file, to watch again or share: in the replays folder, or as a download in the browser.";
 
 /// A small button that saves the match so far as a replay.
@@ -3032,6 +3010,9 @@ pub fn watch_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintDb, 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let (glyph, hint) = if state.paused { (Glyph::Resume, "[Space] Resume") } else { (Glyph::Pause, "[Space] Pause") };
+            if glyph_button(ui, Glyph::Menu, "", false, "[Esc] Menu\nSettings, and leaving.").clicked() {
+                actions.push(UiAction::OpenMenu);
+            }
             if glyph_button(ui, glyph, "", state.paused, hint).clicked() {
                 actions.push(UiAction::TogglePause);
             }

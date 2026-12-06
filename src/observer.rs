@@ -40,7 +40,7 @@ impl Measure {
         }
     }
 
-    const fn hint(self) -> &'static str {
+    pub const fn hint(self) -> &'static str {
         match self {
             Self::Army => "What each player's mobile units cost, in mass.",
             Self::Income => "Each player's mass income a second.",
@@ -86,6 +86,18 @@ impl History {
     /// One player's measure, second by second, where noted.
     pub fn series(&self, player: usize, measure: Measure) -> Vec<(u32, i64)> {
         self.seconds.iter().filter_map(|(&second, players)| players.get(player).map(|stats| (second, measure.of(stats)))).collect()
+    }
+
+    /// The highest a player's measure reached, where noted.
+    pub fn peak(&self, player: usize, measure: Measure) -> Option<i64> {
+        self.series(player, measure).into_iter().map(|(_, value)| value).max()
+    }
+
+    /// A player's measure averaged over the seconds noted.
+    pub fn average(&self, player: usize, measure: Measure) -> Option<i64> {
+        let series = self.series(player, measure);
+        let count = i64::try_from(series.len()).ok().filter(|&count| count > 0)?;
+        Some(series.iter().map(|&(_, value)| value).sum::<i64>() / count)
     }
 
     /// The last second noted.
@@ -219,13 +231,14 @@ pub fn panel(ctx: &egui::Context, snapshot: &SimSnapshot, history: &History, sta
                 }
             }
         });
-        graph(ui, snapshot, history, *measure, &palette);
+        graph(ui, snapshot, history, *measure, &palette, Vec2::new(WIDTH, GRAPH_HEIGHT), &|player| format!("{}", player + 1));
     });
 }
 
-/// Each player's line of `measure` over the match so far, with a mark where the match is now.
-fn graph(ui: &mut egui::Ui, snapshot: &SimSnapshot, history: &History, measure: Measure, palette: &Palette) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(WIDTH, GRAPH_HEIGHT), egui::Sense::hover());
+/// Each player's line of `measure` over the match so far, `size` in points. Hovering shows each
+/// player's figure then, labelled by `label`.
+pub fn graph(ui: &mut egui::Ui, snapshot: &SimSnapshot, history: &History, measure: Measure, palette: &Palette, size: Vec2, label: &dyn Fn(usize) -> String) {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter_at(rect.expand(1.0));
     painter.rect_filled(rect, 2.0, Color32::from_black_alpha(70));
     // Up to the moment on screen: a replay's figures for later stay hidden, so as not to give
@@ -275,7 +288,7 @@ fn graph(ui: &mut egui::Ui, snapshot: &SimSnapshot, history: &History, measure: 
             .iter()
             .filter_map(|(player, points)| {
                 let index = points.partition_point(|&(at, _)| at <= second).checked_sub(1)?;
-                Some(format!("{}  {}", player + 1, hud::compact(points[index].1)))
+                Some(format!("{}  {}", label(*player), hud::compact(points[index].1)))
             })
             .collect();
         response.on_hover_text_at_pointer(format!("{} at {}:{:02}\n{}", measure.name(), second / 60, second % 60, lines.join("\n")));
