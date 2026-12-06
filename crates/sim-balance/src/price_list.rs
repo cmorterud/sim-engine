@@ -38,9 +38,9 @@
 //! unit the list prices drifts from it.
 
 use crate::balance::{cost_at, damage_per_second, MAX_TIER, TARGETS};
-use crate::math::fp::Fp;
-use crate::sim::blueprints::{Blueprint, BlueprintDb, BlueprintId, EnhancementEffects, Targets, WeaponDef, WeaponKind, TICKS_PER_SECOND};
-use crate::sim::components::MoveClass;
+use sim_core::math::fp::Fp;
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, BlueprintId, EnhancementEffects, Targets, WeaponDef, WeaponKind, TICKS_PER_SECOND};
+use sim_core::sim::components::MoveClass;
 
 /// A kind of target a weapon is for. Separate weapons firing at once each do their own job; one
 /// weapon that can hit several kinds counts once, at its best job, with a flexibility price.
@@ -554,7 +554,7 @@ fn income_at(table: &toml::Table, materiel: f64, energy: f64, tier: u8) -> f64 {
     (materiel + energy / rate) * payback / land_share
 }
 
-fn per_second(amount: crate::sim::blueprints::Res) -> f64 {
+fn per_second(amount: sim_core::sim::blueprints::Res) -> f64 {
     amount.to_num::<f64>() * TICKS_PER_SECOND as f64
 }
 
@@ -700,7 +700,7 @@ fn own_shield_health(table: &toml::Table, unit: &Blueprint) -> f64 {
 pub fn full_load(db: &BlueprintDb, table: &toml::Table, unit: &Blueprint) -> f64 {
     let Some(transport) = unit.transport else { return 0.0 };
     let Some(line) = line_of(db, table, Domain::Land, unit.tier.clamp(1, MAX_TIER)) else { return 0.0 };
-    let size = crate::sim::transport::transport_size(line).expect("a land line unit can be carried");
+    let size = sim_core::sim::transport::transport_size(line).expect("a land line unit can be carried");
     f64::from(transport.slots[size]) * cost_at(line, 2)
 }
 

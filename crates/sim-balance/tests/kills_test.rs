@@ -2,10 +2,10 @@
 //! heavy artillery destroy in how many hits, how wide each splash weapon's blast is, and how far
 //! the installations scatter, all checked against the unit data the game plays with.
 
-use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
-use sim_engine::sim::components::MoveClass;
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
+use sim_core::sim::components::MoveClass;
 
-const TARGETS: &str = include_str!("../data/balance_targets.toml");
+const TARGETS: &str = include_str!("../../../data/balance_targets.toml");
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -114,19 +114,19 @@ fn the_installations_hit_as_designed() {
 /// none where none is named. A strategic missile's rings are [inherited]'s.
 #[test]
 fn every_blast_is_the_design_owners_size() {
-    use sim_engine::sim::blueprints::{Targets, WeaponKind};
+    use sim_core::sim::blueprints::{Targets, WeaponKind};
     let db = BlueprintDb::standard();
-    let missile = sim_engine::balance::tactical_missile_splash();
+    let missile = sim_balance::balance::tactical_missile_splash();
     let mut splashing = 0;
     for unit in db.iter() {
         for weapon in unit.weapon.iter().chain(&unit.extra_weapons) {
             let wanted = match weapon.kind {
                 WeaponKind::StrategicMissile => continue,
                 WeaponKind::TacticalMissile => missile,
-                _ if weapon.targets == Targets::Air => sim_engine::balance::anti_air_splash(&unit.key),
+                _ if weapon.targets == Targets::Air => sim_balance::balance::anti_air_splash(&unit.key),
                 // Torpedoes strike one hull.
                 _ if weapon.targets == Targets::Naval => 0.0,
-                _ => sim_engine::balance::splash_size(&unit.key),
+                _ => sim_balance::balance::splash_size(&unit.key),
             };
             assert_eq!(weapon.splash_radius.to_num::<f64>(), wanted, "{}'s blast", unit.key);
             splashing += usize::from(wanted > 0.0);

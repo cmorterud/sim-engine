@@ -2,11 +2,11 @@
 //! data/experimentals.toml is worked out by the rules every other unit follows, at tier 4, and
 //! its strength solved from the design owner's target.
 
-use sim_engine::experimentals::{self, derive, with_block};
-use sim_engine::sim::blueprints::{BlueprintDb, STANDARD_DATA};
+use sim_balance::experimentals::{self, derive, with_block};
+use sim_core::sim::blueprints::{BlueprintDb, STANDARD_DATA};
 
 fn example() -> experimentals::Spec {
-    let file = experimentals::parse(include_str!("fixtures/experimental_example.toml")).expect("the example parses");
+    let file = experimentals::parse(include_str!("../../../tests/fixtures/experimental_example.toml")).expect("the example parses");
     file.experimental.into_iter().next().expect("one experimental")
 }
 
@@ -45,7 +45,7 @@ fn an_experimental_beats_its_t3_line_and_loses_to_its_answer() {
     assert_eq!(unit.radius.to_num::<f64>(), (line.radius.to_num::<f64>() * (spec.cost / line.mass.to_num::<f64>()).sqrt()).round());
     assert_eq!(f64::from(unit.turn_rate.unwrap()), (f64::from(line.turn_rate.unwrap()) * unit.speed.to_num::<f64>() / line.speed.to_num::<f64>()).round());
     // Wide enough to path with a clearance.
-    assert!(sim_engine::sim::flowfield::clearance_for_radius(unit.radius) > 0, "radius {}", unit.radius);
+    assert!(sim_core::sim::flowfield::clearance_for_radius(unit.radius) > 0, "radius {}", unit.radius);
     // Writing it in again replaces its block rather than adding a second.
     let twice = with_block(&with_block(STANDARD_DATA, &spec.id, &derivation.block), &spec.id, &derivation.block);
     assert_eq!(twice.matches(&format!("id = \"{}\"", spec.id)).count(), 1);

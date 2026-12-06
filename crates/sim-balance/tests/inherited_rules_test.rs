@@ -2,14 +2,14 @@
 //! inspiration, each a rule where a fight or a tier sets it and the design owner's own number,
 //! written down in `[inherited]` (data/balance_targets.toml), where nothing does.
 
-use sim_engine::math::fp::Fp;
-use sim_engine::price_list::{domain_of, Domain};
-use sim_engine::sim::blueprints::{BlueprintDb, UnitClass, WeaponKind};
-use sim_engine::sim::config::WRECK_TECH_PERMILLE;
-use sim_engine::sim::world::{VET_MASS_PERMILLE_BY_TIER, VET_MASS_PERMILLE_SUPPORT};
+use sim_core::math::fp::Fp;
+use sim_balance::price_list::{domain_of, Domain};
+use sim_core::sim::blueprints::{BlueprintDb, UnitClass, WeaponKind};
+use sim_core::sim::config::WRECK_TECH_PERMILLE;
+use sim_core::sim::world::{VET_MASS_PERMILLE_BY_TIER, VET_MASS_PERMILLE_SUPPORT};
 
 fn targets() -> toml::Table {
-    sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid")
+    sim_balance::balance::TARGETS.parse().expect("data/balance_targets.toml is valid")
 }
 
 fn inherited() -> toml::Table {
@@ -183,7 +183,7 @@ fn held_reloads_are_the_numbers_written_down() {
     }
     assert!(checked >= 40, "only {checked} reloads written down");
     for unit in db.iter() {
-        let cites = sim_engine::stat_sources::stat_source(&unit.key, sim_engine::stat_sources::Family::Timing).is_some_and(|source| source.contains("[inherited] reloads"));
+        let cites = sim_balance::stat_sources::stat_source(&unit.key, sim_balance::stat_sources::Family::Timing).is_some_and(|source| source.contains("[inherited] reloads"));
         assert_eq!(cites, reloads.contains_key(&unit.key), "{}'s timing and [inherited.reloads] disagree", unit.key);
     }
 }

@@ -7,13 +7,13 @@
 //!
 //! Run with `--nocapture` to see the whole table.
 
-use sim_engine::math::fp::{fp_int, Fp, Vec2Fp};
-use sim_engine::sim::blueprints::Res;
-use sim_engine::sim::commands::SimCommand;
-use sim_engine::sim::components::{Combat, Health, MoveClass, SimId, Team};
-use sim_engine::sim::config::{SimConfig, TerrainStyle};
-use sim_engine::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
-use sim_engine::sim::world::SimWorld;
+use sim_core::math::fp::{fp_int, Fp, Vec2Fp};
+use sim_core::sim::blueprints::Res;
+use sim_core::sim::commands::SimCommand;
+use sim_core::sim::components::{Combat, Health, MoveClass, SimId, Team};
+use sim_core::sim::config::{SimConfig, TerrainStyle};
+use sim_core::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
+use sim_core::sim::world::SimWorld;
 
 const MAP: i32 = 10_240;
 /// The lake, deep water: x and y from 1,000 to these. Ships sail there; the rest stand on land.
@@ -230,8 +230,8 @@ fn flak_mostly_misses_fast_t3_aircraft_unless_massed() {
 /// most of what an aircraft costs).
 #[test]
 fn flak_brings_down_gunships() {
-    let db = sim_engine::sim::blueprints::BlueprintDb::standard();
-    let cost = |key: &str, tier: u8| sim_engine::balance::cost_at(db.get(db.id(key)), tier);
+    let db = sim_core::sim::blueprints::BlueprintDb::standard();
+    let cost = |key: &str, tier: u8| sim_balance::balance::cost_at(db.get(db.id(key)), tier);
     let mut failures = Vec::new();
     for shooter in ["t2_flak", "t2_mobile_flak"] {
         for plane in GUNSHIPS {

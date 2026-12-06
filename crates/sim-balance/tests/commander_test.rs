@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use sim_engine::balance::{mirrored_armies, Side, Tactics};
-use sim_engine::math::fp::Fp;
-use sim_engine::price_list::{domain_of, Domain};
-use sim_engine::sim::blueprints::{BlueprintDb, UnitClass};
+use sim_balance::balance::{mirrored_armies, Side, Tactics};
+use sim_core::math::fp::Fp;
+use sim_balance::price_list::{domain_of, Domain};
+use sim_core::sim::blueprints::{BlueprintDb, UnitClass};
 
 fn commander() -> toml::Table {
-    let mut table: toml::Table = sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let mut table: toml::Table = sim_balance::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
     table.remove("commander").and_then(|value| value.as_table().cloned()).expect("[commander]")
 }
 

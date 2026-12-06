@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::ai::{play_match_with, replay_match_on, CHECKSUM_INTERVAL};
-use crate::ai_strategy::Strategy;
-use crate::sim::scenario::MapSource;
-use crate::sim::components::Team;
-use crate::sim::world::MatchResult;
+use sim_core::ai::{play_match_with, replay_match_on, CHECKSUM_INTERVAL};
+use sim_core::ai_strategy::Strategy;
+use sim_core::sim::scenario::MapSource;
+use sim_core::sim::components::Team;
+use sim_core::sim::world::MatchResult;
 
 /// Matches running past this many ticks (75 minutes) are counted as unfinished. 67 until
 /// 2026-11-27, when a saddleback 1v1 ran to 68, both bases flattened by strategic missiles at 35
@@ -52,9 +52,9 @@ pub struct MatchSummary {
 pub const DOMAINS: usize = 5;
 pub const DOMAIN_NAMES: [&str; DOMAINS] = ["base", "land", "hover", "naval", "air"];
 
-fn domain_of(unit: &crate::sim::blueprints::Blueprint) -> usize {
-    use crate::sim::blueprints::UnitClass;
-    use crate::sim::components::MoveClass;
+fn domain_of(unit: &sim_core::sim::blueprints::Blueprint) -> usize {
+    use sim_core::sim::blueprints::UnitClass;
+    use sim_core::sim::components::MoveClass;
     if unit.is_structure() || matches!(unit.class, UnitClass::Engineer | UnitClass::Commander | UnitClass::FieldRig) {
         return 0;
     }
@@ -78,8 +78,8 @@ struct DomainTally {
 }
 
 impl DomainTally {
-    fn look(&mut self, world: &crate::sim::world::SimWorld) {
-        use crate::sim::components::{Blueprinted, UnitStats};
+    fn look(&mut self, world: &sim_core::sim::world::SimWorld) {
+        use sim_core::sim::components::{Blueprinted, UnitStats};
         let mut now = std::collections::BTreeMap::new();
         for &(id, entity) in &world.units {
             let (Ok(stats), Ok(unit)) = (world.ecs.get::<&UnitStats>(entity), world.ecs.get::<&Blueprinted>(entity)) else { continue };
@@ -87,7 +87,7 @@ impl DomainTally {
             let entry = (stats.team.index(), domain_of(blueprint), blueprint.mass.to_num::<u64>());
             // A factory upgraded in place takes its new blueprint once the upgrade is done, and one
             // being built carries its construction until it is finished.
-            if blueprint.class == crate::sim::blueprints::UnitClass::Factory && blueprint.tier >= 2 && world.ecs.get::<&crate::sim::components::Construction>(entity).is_err() {
+            if blueprint.class == sim_core::sim::blueprints::UnitClass::Factory && blueprint.tier >= 2 && world.ecs.get::<&sim_core::sim::components::Construction>(entity).is_err() {
                 for tier in 2..=blueprint.tier.min(3) {
                     self.first_factory[entry.0][usize::from(tier) - 2].get_or_insert(world.current_tick);
                 }
@@ -241,7 +241,7 @@ impl SoakReport {
             let bounds: Vec<f64> = pace[name].as_array().expect("a range").iter().map(|value| value.as_float().or_else(|| value.as_integer().map(|value| value as f64)).expect("a number")).collect();
             format!("{}-{}", bounds[0], bounds[1])
         };
-        let minutes = |ticks: u32| f64::from(ticks) / (60.0 * crate::sim::blueprints::TICKS_PER_SECOND as f64);
+        let minutes = |ticks: u32| f64::from(ticks) / (60.0 * sim_core::sim::blueprints::TICKS_PER_SECOND as f64);
         let median = |mut ticks: Vec<u32>| {
             ticks.sort_unstable();
             ticks.get(ticks.len() / 2).map_or("none".to_string(), |&tick| format!("{:.1} min", minutes(tick)))

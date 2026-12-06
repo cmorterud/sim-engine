@@ -2,11 +2,11 @@
 //! rule, its anchor, or why it is not derived yet; every citation resolves; the rules the table
 //! claims that no other test checks are checked here; and what is still to derive can only fall.
 
-use sim_engine::balance::{damage_per_second, gun_sight, tier_sight, model_time_to_kill, t1_land_roles, t2_land_roles, t3_land_roles, shell_speed, turret_swivel, Anchor, Role};
-use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
-use sim_engine::stat_sources::{cited_code, cited_targets, derived, stat_source, Family, Kind, Reason, SOURCES};
+use sim_balance::balance::{damage_per_second, gun_sight, tier_sight, model_time_to_kill, t1_land_roles, t2_land_roles, t3_land_roles, shell_speed, turret_swivel, Anchor, Role};
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
+use sim_balance::stat_sources::{cited_code, cited_targets, derived, stat_source, Family, Kind, Reason, SOURCES};
 
-const TARGETS: &str = include_str!("../data/balance_targets.toml");
+const TARGETS: &str = include_str!("../../../data/balance_targets.toml");
 const BALANCE: &str = include_str!("../src/balance.rs");
 const PRICE_LIST: &str = include_str!("../src/price_list.rs");
 const EXPERIMENTALS: &str = include_str!("../src/experimentals.rs");
@@ -149,7 +149,7 @@ fn each_land_template_sets_what_the_table_says() {
             let actual = unit(&db, key);
             let gun = actual.weapon.unwrap_or_else(|| panic!("{key} has a gun"));
             let strength = (actual.health.to_num::<f64>() * damage_per_second(&gun)).sqrt() / (anchor.efficiency() * role.cost);
-            let applied = sim_engine::balance::apply(&db, &anchor, &role, strength);
+            let applied = sim_balance::balance::apply(&db, &anchor, &role, strength);
             let wanted = unit(&applied, key);
             let wanted_gun = wanted.weapon.expect("a gun");
             let set = |family: Family| set_by(key, family, template);
@@ -213,7 +213,7 @@ fn the_model_rules_the_table_claims_hold() {
     assert_near("t1_point_defense's reach", range(&db, "t1_point_defense"), range(&db, "t1_light_artillery") / under, reach_within);
     // The T2 and Heavy ones by the design owner's multiples of the T1 one's (2026-12-03).
     for key in ["t2_point_defense", "t3_heavy_point_defense"] {
-        assert_near(&format!("{key}'s reach"), range(&db, key), sim_engine::balance::point_defense_reach(&db, key), reach_within);
+        assert_near(&format!("{key}'s reach"), range(&db, key), sim_balance::balance::point_defense_reach(&db, key), reach_within);
     }
 
     // The navy: reach is the closing share of its speed over its time to kill.
@@ -318,7 +318,7 @@ fn the_model_rules_the_table_claims_hold() {
 /// which is at least that.
 #[test]
 fn every_turret_swivels_by_the_rule() {
-    use sim_engine::balance::{target_number, turret_follow};
+    use sim_balance::balance::{target_number, turret_follow};
     let db = BlueprintDb::standard();
     let anchor = target_number("turrets", "anti_air_degrees_a_second") as u32;
     let mut turrets = 0;
@@ -441,7 +441,7 @@ fn the_design_owners_anchors_hold() {
 /// damage a second (2026-12-02, the plan for the last stats).
 #[test]
 fn the_missiles_reach_and_hit_by_their_rules() {
-    use sim_engine::sim::maps::{bundled, BUNDLED};
+    use sim_core::sim::maps::{bundled, BUNDLED};
     let db = BlueprintDb::standard();
     let table = targets();
     let missiles = &table["missiles"];
@@ -491,7 +491,7 @@ fn every_artillery_shell_flies_by_the_square_root_of_its_reach() {
     let mut count = 0;
     for unit in db.iter() {
         for weapon in weapons(unit) {
-            let Some(speed) = sim_engine::balance::artillery_shell_speed(&db, unit, weapon) else { continue };
+            let Some(speed) = sim_balance::balance::artillery_shell_speed(&db, unit, weapon) else { continue };
             assert!((weapon.projectile_speed.to_num::<f64>() - speed).abs() < 0.051, "{}'s shell flies at {speed}", unit.key);
             count += 1;
         }

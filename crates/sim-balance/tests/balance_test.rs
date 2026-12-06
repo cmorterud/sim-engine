@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use sim_engine::balance::{
+use sim_balance::balance::{
     anti_air_strength, break_even, break_even_forces, cost_at, derive_structure_closing_share, derive_torpedo_boat, derive_torpedo_bomber, domain_force, torpedo_launchers_against_line, duel, force_materiel,
     mirrored, mirrored_on, point_defense_cost, point_defense_damage, point_defense_reach, seconds_to_destroy,
     position_materiel_at, purpose_strength, siege_on, squadrons, Field, Ground, Side, Tactics,
     T1_TORPEDO_POSITION, T2_POSITION, T3_POSITION, TORPEDO_POSITION,
 };
-use sim_engine::sim::blueprints::BlueprintDb;
+use sim_core::sim::blueprints::BlueprintDb;
 
 fn db() -> Arc<BlueprintDb> {
     Arc::new(BlueprintDb::standard())
@@ -122,14 +122,14 @@ fn t3_artillery_loses_to_spread_units_and_raiders() {
 /// losing nothing, since nothing there can reach it.
 #[test]
 fn t3_artillery_outranges_t3_point_defense_and_breaks_a_shielded_position() {
-    use sim_engine::balance::{position_materiel, siege, T3_POSITION};
+    use sim_balance::balance::{position_materiel, siege, T3_POSITION};
     let db = db();
     let reach = |key: &str| db.get(db.id(key)).weapon.expect("it has a gun").range.to_num::<f64>();
     let edge = reach("t3_mobile_artillery") / reach("t3_heavy_point_defense");
     assert!(edge >= 1.15, "the artillery reaches only {edge:.2} times as far as the heavy point defense");
     let count = (position_materiel(&db, T3_POSITION) / db.get(db.id("t3_mobile_artillery")).mass.to_num::<f64>()).round() as u32;
     let result = siege(&db, db.id("t3_mobile_artillery"), count, T3_POSITION);
-    let targets: toml::Table = include_str!("../data/balance_targets.toml").parse().expect("valid targets");
+    let targets: toml::Table = include_str!("../../../data/balance_targets.toml").parse().expect("valid targets");
     let most = number(&targets["siege"]["seconds_max"][2]);
     assert!(result.broken && result.seconds <= most, "{count} artillery broke the position: {}, in {:.0} s, over {most} s", result.broken, result.seconds);
     assert!(result.losses < 0.01, "and lost {:.0}%", result.losses * 100.0);
@@ -139,7 +139,7 @@ fn t3_artillery_outranges_t3_point_defense_and_breaks_a_shielded_position() {
 /// share of its strength per materiel, with no duel in it.
 #[test]
 fn the_missile_launcher_has_its_share_of_t1_artillerys_strength() {
-    use sim_engine::balance::{strength_of, target_number, Anchor};
+    use sim_balance::balance::{strength_of, target_number, Anchor};
     let db = db();
     let anchor = Anchor::from_targets();
     let share = strength_of(&db, &anchor, "t2_mobile_missile_launcher") / strength_of(&db, &anchor, "t1_light_artillery");
@@ -151,7 +151,7 @@ fn the_missile_launcher_has_its_share_of_t1_artillerys_strength() {
 /// but an equal materiel of them breaks a shield over T2 point defenses, losing nothing.
 #[test]
 fn missile_launchers_lose_to_artillery_and_the_line_but_break_a_t2_position() {
-    use sim_engine::balance::{position_materiel, siege, target_number, T2_POSITION};
+    use sim_balance::balance::{position_materiel, siege, target_number, T2_POSITION};
     let db = db();
     let side = |key: &str| Side { unit: db.id(key), count: (1_440.0 / db.get(db.id(key)).mass.to_num::<f64>()).round() as u32, tactics: Tactics::AttackMove };
     let artillery = mirrored(&db, side("t1_light_artillery"), side("t2_mobile_missile_launcher"), 1.0);
@@ -171,7 +171,7 @@ fn missile_launchers_lose_to_artillery_and_the_line_but_break_a_t2_position() {
 #[test]
 fn t1_air_is_what_its_rules_derive() {
     let standard = BlueprintDb::standard();
-    let derived = sim_engine::balance::derive_t1_air(&standard);
+    let derived = sim_balance::balance::derive_t1_air(&standard);
     for key in ["t1_bomber", "t1_interceptor", "t1_mobile_aa"] {
         let (now, rule) = (standard.get(standard.id(key)), derived.get(derived.id(key)));
         assert_eq!(now.health, rule.health, "{key}'s health");
@@ -194,7 +194,7 @@ fn t1_air_is_what_its_rules_derive() {
 /// bomber's tail, an army a fifth anti-air against bombers, and anti-air alone against them.
 #[test]
 fn t1_air_meets_its_rules_in_the_duels() {
-    use sim_engine::balance::{bought, escorted_army, mirrored_armies, one, strike_seconds, target_number, target_number_range};
+    use sim_balance::balance::{bought, escorted_army, mirrored_armies, one, strike_seconds, target_number, target_number_range};
     let db = db();
     let raid = mirrored(&db, Side { count: 5, ..one(&db, "t1_bomber") }, Side { tactics: Tactics::Hold, ..one(&db, "command_rig") }, 1.0);
     let (low, high) = target_number_range("air", "commander_seconds_five_bombers_t1");
@@ -229,11 +229,11 @@ fn t1_air_meets_its_rules_in_the_duels() {
 /// Mobile Anti-Air is no cheaper a shield than the anchor, and fighters out-turn the T1 bomber.
 #[test]
 fn anti_air_is_no_better_a_shield_and_fighters_out_turn_bombers() {
-    use sim_engine::balance::target_number;
+    use sim_balance::balance::target_number;
     let db = db();
     let per_mass = |key: &str| db.get(db.id(key)).health.to_num::<f64>() / db.get(db.id(key)).mass.to_num::<f64>();
     assert!(per_mass("t1_mobile_aa") <= per_mass("t1_medium_tank") * 1.01, "anti-air has {} health a mass", per_mass("t1_mobile_aa"));
-    let targets: toml::Table = include_str!("../data/balance_targets.toml").parse().expect("valid targets");
+    let targets: toml::Table = include_str!("../../../data/balance_targets.toml").parse().expect("valid targets");
     let turn = |key: &str| f64::from(db.get(db.id(key)).flight.unwrap_or_else(|| panic!("{key} flies")).turn_rate);
     let fighters = targets["air"]["fighters"].as_array().expect("a list of fighters");
     assert!(fighters.len() >= 3);
@@ -248,8 +248,8 @@ fn anti_air_is_no_better_a_shield_and_fighters_out_turn_bombers() {
 /// may beat it (the design owner, 2026-11-26), so that fight is reported, not held.
 #[test]
 fn the_t3_fighter_outclasses_the_t1_interceptor() {
-    use sim_engine::balance::{bought_at, cost_at};
-    let targets: toml::Table = include_str!("../data/balance_targets.toml").parse().expect("valid targets");
+    use sim_balance::balance::{bought_at, cost_at};
+    let targets: toml::Table = include_str!("../../../data/balance_targets.toml").parse().expect("valid targets");
     let rules = targets["air"]["t3_fighter"].as_table().expect("[air.t3_fighter]");
     let number = |key: &str| rules[key].as_float().unwrap_or_else(|| panic!("{key} is a number"));
     let range = |key: &str| {
@@ -260,7 +260,7 @@ fn the_t3_fighter_outclasses_the_t1_interceptor() {
     let db = db();
     let (fighter, interceptor) = (db.get(db.id("t3_air_superiority")), db.get(db.id("t1_interceptor")));
     let (gun, small) = (fighter.weapon.expect("a gun"), interceptor.weapon.expect("a gun"));
-    let dps = |weapon: sim_engine::sim::blueprints::WeaponDef| weapon.damage.to_num::<f64>() * 10.0 / f64::from(weapon.reload_ticks.max(1));
+    let dps = |weapon: sim_core::sim::blueprints::WeaponDef| weapon.damage.to_num::<f64>() * 10.0 / f64::from(weapon.reload_ticks.max(1));
     assert!(dps(gun) > dps(small), "{} times the damage a second", dps(gun) / dps(small));
     let bomber = db.get(db.id("t3_strategic_bomber"));
     let over = fighter.speed.to_num::<f64>() / bomber.speed.to_num::<f64>();
@@ -270,7 +270,7 @@ fn the_t3_fighter_outclasses_the_t1_interceptor() {
     let reach = gun.range.to_num::<f64>() / small.range.to_num::<f64>();
     assert!((low..=high).contains(&reach), "{reach} times the range");
     assert!(fighter.speed > interceptor.speed, "faster");
-    let turn = |unit: &sim_engine::sim::blueprints::Blueprint| f64::from(unit.flight.expect("flies").turn_rate);
+    let turn = |unit: &sim_core::sim::blueprints::Blueprint| f64::from(unit.flight.expect("flies").turn_rate);
     assert!(turn(fighter) >= turn(interceptor) * number("turn_over_interceptor"), "turns at {}", turn(fighter));
     // Its guns fire off its nose, within 40 degrees of straight ahead (the design owner,
     // 2026-11-26), wider than the interceptor's 30.
@@ -278,7 +278,7 @@ fn the_t3_fighter_outclasses_the_t1_interceptor() {
     assert!(cone < narrow, "a cone as wide as the cosine {cone}");
     // It eases off slower than the interceptor to turn tighter; the T1 bomber never eases off,
     // and the Strategic Bomber only slightly (the design owner, 2026-11-26).
-    let slowest = |unit: &sim_engine::sim::blueprints::Blueprint| unit.flight.expect("flies").min_speed;
+    let slowest = |unit: &sim_core::sim::blueprints::Blueprint| unit.flight.expect("flies").min_speed;
     assert!(slowest(fighter) < slowest(interceptor), "eases off to {}", slowest(fighter));
     let t1_bomber = db.get(db.id("t1_bomber"));
     assert_eq!(slowest(t1_bomber), t1_bomber.speed, "the T1 bomber never eases off");
@@ -322,7 +322,7 @@ fn ships_on_the_shore_ground_shell_a_position_ashore() {
     assert!(result.seconds > 0.0, "the cruisers reach the position from the sea: {result:?}");
 }
 
-const TARGETS: &str = include_str!("../data/balance_targets.toml");
+const TARGETS: &str = include_str!("../../../data/balance_targets.toml");
 
 /// A value in `[domains]`, or in one of its tables.
 fn domains(path: &[&str]) -> toml::Value {
@@ -411,7 +411,7 @@ fn the_torpedo_bomber_costs_what_the_duel_it_wins_derives() {
 #[cfg_attr(debug_assertions, ignore = "release only")]
 fn point_defenses_are_the_design_owners() {
     let base = BlueprintDb::standard();
-    let targets: toml::Table = include_str!("../data/balance_targets.toml").parse().expect("valid targets");
+    let targets: toml::Table = include_str!("../../../data/balance_targets.toml").parse().expect("valid targets");
     let written = number(&targets["price_list"]["structure_closing_share"]);
     let solved = derive_structure_closing_share(&base);
     assert!((solved / written - 1.0).abs() < 0.005, "structure_closing_share is {written}, solved {solved:.4}");
@@ -455,9 +455,9 @@ fn skipping_the_counter_still_loses_and_ships_still_outrange_the_coast() {
     assert!(submarines >= number(&domains(&["cells", "submarines_beat_fleet_without_anti_submarine"])), "submarines score {submarines:+.2} against a fleet with no anti-submarine weapon");
     let destroyers = squadrons(&db, &[(db.id("t2_destroyer"), 1)], position_materiel_at(&db, TORPEDO_POSITION, 2), 2, Tactics::AttackMove);
     assert!(!siege_on(&db, Field::new(Ground::Shore, 2), &destroyers, TORPEDO_POSITION).broken, "an equal cost of destroyers broke the T2 torpedo launchers");
-    let edge = sim_engine::balance::target_number("siege", "outrange_defense_min");
+    let edge = sim_balance::balance::target_number("siege", "outrange_defense_min");
     for (ship, defense) in domains(&["cells", "coastal_ships"]).as_table().expect("a table") {
-        let reach = |key: &str| sim_engine::balance::purpose_weapons(db.get(db.id(key)), sim_engine::balance::Purpose::Surface).1;
+        let reach = |key: &str| sim_balance::balance::purpose_weapons(db.get(db.id(key)), sim_balance::balance::Purpose::Surface).1;
         let over = reach(ship) / reach(defense.as_str().expect("a key")) - 1.0;
         assert!(over >= edge, "{ship} outranges {defense} by only {:.0}%", over * 100.0);
     }
@@ -487,13 +487,13 @@ fn a_t2_fleet_rules_the_water() {
     let air = fight(&db, water, "t2_fleet", 2.0, "t2_air_force");
     assert!(air >= cell("fleet_beats_air_force_t2"), "the T2 fleet scores {air:+.2} against an equal cost of the T2 air force");
     // Over the battle line's fleet sizes (2026-11-28), as the Torpedo Bomber's cost is solved.
-    let multiple = sim_engine::balance::torpedo_bombers_to_break_t2_fleet(&db);
+    let multiple = sim_balance::balance::torpedo_bombers_to_break_t2_fleet(&db);
     let band = domains(&["cells", "torpedo_bombers_to_break_fleet_t2"]).as_array().expect("a band").iter().map(number).collect::<Vec<f64>>();
     assert!((band[0]..=band[1]).contains(&multiple), "torpedo bombers break the T2 fleet at {multiple:.2} times its cost");
     let hunters = fight(&db, water, "t2_destroyers", 4.0, "t1_submarines");
     assert!(-hunters >= cell("submarines_beat_destroyers"), "submarines score {:+.2} against an equal cost of destroyers", -hunters);
     // The fleet kites them (the design owner, 2026-12-03).
-    let hovercraft = sim_engine::balance::fleet_kiting_hovercraft(&db).0.score;
+    let hovercraft = sim_balance::balance::fleet_kiting_hovercraft(&db).0.score;
     assert!(-hovercraft <= cell("hovercraft_loses_to_fleet"), "hovercraft score {:+.2} against the T2 fleet kiting", -hovercraft);
 }
 
@@ -504,8 +504,8 @@ fn a_t2_fleet_rules_the_water() {
 #[cfg_attr(debug_assertions, ignore = "release only")]
 fn t2_air_meets_a_land_army_evenly_and_cruisers_break_a_coastal_position() {
     let db = db();
-    let even = sim_engine::balance::strike_against_army(&db, 2);
-    let (low, high) = sim_engine::balance::target_number_range("air", "escort_efficiency");
+    let even = sim_balance::balance::strike_against_army(&db, 2);
+    let (low, high) = sim_balance::balance::target_number_range("air", "escort_efficiency");
     assert!((low..=high).contains(&even), "T2 strike aircraft are {even:.2} as strong per cost as the standard T2 army");
     let count = number(&domains(&["cells", "coastal_ship_count"])) as u32;
     let cruisers = [Side { unit: db.id("t2_cruiser"), count, tactics: Tactics::AttackMove }];
@@ -546,9 +546,9 @@ fn a_massed_t3_fleet_is_as_safe_from_the_air_as_it_is_escorted() {
     let air = fight(&db, water, "t3_fleet", 1.0, "t3_air_force");
     assert!(air >= number(&domains(&["cells", "fleet_beats_air_force_t3"])), "the massed T3 fleet scores {air:+.2} against an equal cost of the T3 air force");
     let band = domains(&["cells", "torpedo_bombers_to_break_fleet_t3"]).as_array().expect("a band").iter().map(number).collect::<Vec<f64>>();
-    let escorted = sim_engine::balance::torpedo_bombers_to_break_t3_fleet(&db);
+    let escorted = sim_balance::balance::torpedo_bombers_to_break_t3_fleet(&db);
     assert!((band[0]..=band[1]).contains(&escorted), "torpedo bombers break the massed T3 fleet at {escorted:.2} times its cost");
-    let heavy = sim_engine::balance::torpedo_bombers_to_break(&db, "t3_battleship_heavy_fleet", 3, 2.0).efficiency;
+    let heavy = sim_balance::balance::torpedo_bombers_to_break(&db, "t3_battleship_heavy_fleet", 3, 2.0).efficiency;
     let most = number(&domains(&["cells", "battleship_heavy_fleet_breaks_to_torpedo_bombers_at_most"]));
     assert!(heavy <= most, "torpedo bombers break a battleship-heavy fleet at {heavy:.2} times its cost");
 }
@@ -639,10 +639,10 @@ fn fighters_are_as_strong_per_cost_as_their_ratios() {
 /// micro_cell_flip_min, and with micro win by as much.
 #[test]
 fn mobile_heavy_artillery_is_what_its_time_to_kill_and_micro_cell_derive() {
-    use sim_engine::balance::{damage_per_second, model_time_to_kill, target_number};
+    use sim_balance::balance::{damage_per_second, model_time_to_kill, target_number};
     let db = db();
     let artillery = db.get(db.id("t3_mobile_artillery"));
-    let targets: toml::Table = include_str!("../data/balance_targets.toml").parse().expect("valid targets");
+    let targets: toml::Table = include_str!("../../../data/balance_targets.toml").parse().expect("valid targets");
     let factor = number(&targets["model"]["role_time_to_kill"]["artillery"]);
     let wanted = model_time_to_kill(3, "land") * factor;
     let seconds = artillery.health.to_num::<f64>() / damage_per_second(&artillery.weapon.expect("a gun"));

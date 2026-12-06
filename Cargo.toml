@@ -7,12 +7,14 @@ license = "GPL-3.0-only"
 # A plain `cargo build`, `cargo test` or `cargo clippy` covers every crate, so CI and local runs
 # test and lint the simulation core too.
 [workspace]
-members = ["crates/sim-core"]
-default-members = [".", "crates/sim-core"]
+members = ["crates/sim-core", "crates/sim-balance"]
+default-members = [".", "crates/sim-core", "crates/sim-balance"]
 
 [dependencies]
 # The deterministic simulation (crates/sim-core), re-exported from src/lib.rs.
 sim-core = { path = "crates/sim-core" }
+# The balance tooling (crates/sim-balance), re-exported from src/lib.rs too.
+sim-balance = { path = "crates/sim-balance" }
 
 # Deterministic Fixed-Point Math
 fixed = { version = "1.28", features = ["serde"] }

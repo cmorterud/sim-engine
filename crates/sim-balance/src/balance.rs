@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use crate::math::fp::{fp_int, Fp, Vec2Fp};
-use crate::sim::blueprints::{Blueprint, BlueprintDb, BlueprintId, WeaponDef, TICKS_PER_SECOND};
-use crate::sim::commands::SimCommand;
-use crate::sim::blueprints::Res;
-use crate::sim::components::{Blueprinted, Health, SimId, Team};
-use crate::sim::config::{SimConfig, TerrainStyle};
-use crate::sim::world::SimWorld;
+use sim_core::math::fp::{fp_int, Fp, Vec2Fp};
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, BlueprintId, WeaponDef, TICKS_PER_SECOND};
+use sim_core::sim::commands::SimCommand;
+use sim_core::sim::blueprints::Res;
+use sim_core::sim::components::{Blueprinted, Health, SimId, Team};
+use sim_core::sim::config::{SimConfig, TerrainStyle};
+use sim_core::sim::world::SimWorld;
 
 /// The duel ground: flat, 5 km across, so that every group starts in the open.
 const MAP_UNITS: i32 = 5_120;
@@ -28,7 +28,7 @@ const BREAK_EVEN_STEPS: u32 = 12;
 
 /// Where a duel is fought (2026-11-24, for fights between domains), shared with the playtest
 /// scenarios that play these fights by hand.
-pub use crate::sim::grounds::Ground;
+pub use sim_core::sim::grounds::Ground;
 
 /// A duel's setting: its ground, and the tier whose prices weigh each side (`cost_at`), both in
 /// what a side buys and in what it has left.
@@ -192,8 +192,8 @@ fn reengage_aircraft(world: &SimWorld, ids: &[SimId], enemies: &[SimId], orders:
         .copied()
         .filter(|&id| {
             world.unit_entity(id).is_some_and(|entity| {
-                world.ecs.get::<&crate::sim::components::Flight>(entity).is_ok()
-                    && world.ecs.get::<&crate::sim::components::Order>(entity).is_ok_and(|order| order.kind == crate::sim::components::OrderKind::Idle)
+                world.ecs.get::<&sim_core::sim::components::Flight>(entity).is_ok()
+                    && world.ecs.get::<&sim_core::sim::components::Order>(entity).is_ok_and(|order| order.kind == sim_core::sim::components::OrderKind::Idle)
             })
         })
         .collect();
@@ -215,7 +215,7 @@ fn kite(world: &SimWorld, side: &Side, ids: &[SimId], enemies: &[SimId], orders:
         return;
     }
     let unit = world.blueprints.get(side.unit);
-    let reach = unit.weapon.iter().chain(unit.extra_weapons.iter()).filter(|weapon| matches!(weapon.targets, crate::sim::blueprints::Targets::Ground | crate::sim::blueprints::Targets::Both)).map(|weapon| weapon.range.to_num::<f64>()).fold(0.0, f64::max);
+    let reach = unit.weapon.iter().chain(unit.extra_weapons.iter()).filter(|weapon| matches!(weapon.targets, sim_core::sim::blueprints::Targets::Ground | sim_core::sim::blueprints::Targets::Both)).map(|weapon| weapon.range.to_num::<f64>()).fold(0.0, f64::max);
     let keep = reach * KITE_SHARE;
     let count = positions.len() as f64;
     let middle = (positions.iter().map(|at| at.0).sum::<f64>() / count, positions.iter().map(|at| at.1).sum::<f64>() / count);
@@ -243,7 +243,7 @@ fn kite(world: &SimWorld, side: &Side, ids: &[SimId], enemies: &[SimId], orders:
     }
     let idle: Vec<SimId> = advancing
         .into_iter()
-        .filter(|&id| world.unit_entity(id).is_some_and(|entity| world.ecs.get::<&crate::sim::components::Order>(entity).is_ok_and(|order| order.kind != crate::sim::components::OrderKind::AttackMove)))
+        .filter(|&id| world.unit_entity(id).is_some_and(|entity| world.ecs.get::<&sim_core::sim::components::Order>(entity).is_ok_and(|order| order.kind != sim_core::sim::components::OrderKind::AttackMove)))
         .collect();
     if !idle.is_empty() {
         orders.push(SimCommand::AttackMove { units: idle, goal: Vec2Fp::new(Fp::from_num(middle.0), Fp::from_num(middle.1)) });
@@ -622,7 +622,7 @@ pub fn report(db: &Arc<BlueprintDb>) {
 }
 
 /// The balance targets (BALANCE.md, step 1).
-pub const TARGETS: &str = include_str!("../data/balance_targets.toml");
+pub const TARGETS: &str = include_str!("../../../data/balance_targets.toml");
 
 /// The anchor's numbers, from the targets.
 #[derive(Copy, Clone, Debug)]
@@ -724,7 +724,7 @@ pub fn splash_size(key: &str) -> f64 {
     if let Some(size) = splash["by_power_generator"].get(key) {
         let size = size.as_array().expect("[tier, steps]");
         let generator = ["power_generator", "power_generator_t2", "power_generator_t3"][number(&size[0]) as usize - 1];
-        let half_width = f64::from(db.get(db.id(generator)).footprint) * f64::from(crate::sim::config::TERRAIN_CELL_UNITS) / 2.0;
+        let half_width = f64::from(db.get(db.id(generator)).footprint) * f64::from(sim_core::sim::config::TERRAIN_CELL_UNITS) / 2.0;
         return (half_width * (1.0 + slightly * number(&size[1]))).round();
     }
     if splash["tank_sized"].as_array().expect("a list").iter().any(|unit| unit.as_str() == Some(key)) {
@@ -973,9 +973,9 @@ pub fn apply(db: &BlueprintDb, anchor: &Anchor, role: &Role, strength: f64) -> B
     let (health, dps) = (total * time_to_kill.sqrt(), total / time_to_kill.sqrt());
     let range = anchor.range * role.range;
     db.with_unit(id, |unit| {
-        unit.mass = crate::sim::blueprints::Res::from_num(role.cost);
-        unit.energy = crate::sim::blueprints::Res::from_num(role.cost * anchor.energy / anchor.materiel);
-        unit.build_time = crate::sim::blueprints::Res::from_num((role.cost * seconds_per_materiel * factory_power).round());
+        unit.mass = sim_core::sim::blueprints::Res::from_num(role.cost);
+        unit.energy = sim_core::sim::blueprints::Res::from_num(role.cost * anchor.energy / anchor.materiel);
+        unit.build_time = sim_core::sim::blueprints::Res::from_num((role.cost * seconds_per_materiel * factory_power).round());
         unit.health = Fp::from_num(health.round());
         unit.speed = Fp::from_num((anchor.speed * role.speed * 10.0).round() / 10.0);
         unit.radius = Fp::from_num(role.radius);
@@ -1451,8 +1451,8 @@ pub fn model_time_to_kill(tier: u8, domain: &str) -> f64 {
 /// For one at the ground, it is a surface unit at the gun's least range, or brushing past its
 /// hull where it has none.
 pub fn turret_follow(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> u32 {
-    use crate::sim::blueprints::{Targets, UnitClass};
-    use crate::sim::components::{MoveClass, MOST_DEGREES_A_SECOND};
+    use sim_core::sim::blueprints::{Targets, UnitClass};
+    use sim_core::sim::components::{MoveClass, MOST_DEGREES_A_SECOND};
     let own = unit.speed.to_num::<f64>();
     let mut radians_a_tick = 0.0_f64;
     if matches!(weapon.targets, Targets::Air | Targets::Both) {
@@ -1478,7 +1478,7 @@ pub fn turret_follow(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> 
 /// anchor, `[turrets] anti_air_degrees_a_second`, which tests/stat_sources_test.rs checks is at
 /// least that.
 pub fn turret_swivel(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> u32 {
-    if matches!(weapon.targets, crate::sim::blueprints::Targets::Air) {
+    if matches!(weapon.targets, sim_core::sim::blueprints::Targets::Air) {
         target_number("turrets", "anti_air_degrees_a_second") as u32
     } else {
         turret_follow(db, unit, weapon)
@@ -1496,7 +1496,7 @@ pub fn turret_swivel(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> 
 /// sight_over_range_line`), to the nearest 5, as a role's sight is rounded.
 pub fn gun_sight(unit: &Blueprint) -> Option<f64> {
     use crate::price_list::{domain_of, fighting_weapons, Domain};
-    use crate::sim::blueprints::{Targets, WeaponKind};
+    use sim_core::sim::blueprints::{Targets, WeaponKind};
     let roles = [t1_land_roles(), t2_land_roles(), t3_land_roles()];
     if unit.is_structure() || roles.iter().flatten().any(|role| role.unit == unit.key) {
         return None;
@@ -1547,7 +1547,7 @@ pub fn tier_sight(db: &BlueprintDb, unit: &Blueprint) -> Option<f64> {
 ///   `[shells] flak_speed` anchor. Anti-air shells are anchored because the fights feel them:
 ///   every one a quarter slower moved the T3 air base from 0.99 to 1.55.
 pub fn shell_speed(unit: &Blueprint, weapon: &WeaponDef) -> Option<f64> {
-    use crate::sim::blueprints::{Targets, WeaponKind};
+    use sim_core::sim::blueprints::{Targets, WeaponKind};
     let constant = |key: &str| target_number("constants", key);
     let roles = [t1_land_roles(), t2_land_roles(), t3_land_roles()];
     if roles.iter().flatten().any(|role| role.unit == unit.key) {
@@ -1581,7 +1581,7 @@ pub fn shell_speed(unit: &Blueprint, weapon: &WeaponDef) -> Option<f64> {
 /// to a tenth. None for a weapon that is not artillery's shell, for the anchor itself, and for a
 /// battleship's lobbed shells, which are the design owner's ([constants] battleship shells).
 pub fn artillery_shell_speed(db: &BlueprintDb, unit: &Blueprint, weapon: &WeaponDef) -> Option<f64> {
-    use crate::sim::blueprints::WeaponKind;
+    use sim_core::sim::blueprints::WeaponKind;
     let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
     let anchor_key = table["shells"]["artillery_anchor"].as_str().expect("a unit");
     if !weapon.artillery || weapon.kind != WeaponKind::Shell || unit.key == anchor_key {
@@ -1676,7 +1676,7 @@ pub fn strike_against_army(db: &BlueprintDb, tier: u8) -> f64 {
     // each stands decides much of the fight, since aircraft strip the army of what they reach
     // first.
     let mut squadron = domain_force(&db, &army);
-    let is_anti_air = |unit: BlueprintId| db.get(unit).weapon.is_some_and(|weapon| weapon.targets == crate::sim::blueprints::Targets::Air);
+    let is_anti_air = |unit: BlueprintId| db.get(unit).weapon.is_some_and(|weapon| weapon.targets == sim_core::sim::blueprints::Targets::Air);
     let reach = |unit: BlueprintId| db.get(unit).weapon.map_or(0, |weapon| weapon.range.to_num::<i32>());
     squadron.sort_by_key(|&(unit, _)| (is_anti_air(unit), reach(unit)));
     let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
@@ -2359,8 +2359,8 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    fn of(targets: crate::sim::blueprints::Targets) -> [bool; 3] {
-        use crate::sim::blueprints::Targets;
+    fn of(targets: sim_core::sim::blueprints::Targets) -> [bool; 3] {
+        use sim_core::sim::blueprints::Targets;
         match targets {
             Targets::Ground => [true, false, false],
             Targets::Air => [false, true, false],

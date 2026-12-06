@@ -1,8 +1,8 @@
 //! The battle line (2026-11-27): a force standing in fixed ranks, and aircraft coming at it from
 //! the front, a flank and the rear. It sets the T3 air base and the navy base.
 
-use sim_engine::balance::{aircraft_against_army, battle_order, battle_rank, fleet_against_aircraft, target_number, Side, Tactics, TARGETS};
-use sim_engine::sim::blueprints::BlueprintDb;
+use sim_balance::balance::{aircraft_against_army, battle_order, battle_rank, fleet_against_aircraft, target_number, Side, Tactics, TARGETS};
+use sim_core::sim::blueprints::BlueprintDb;
 
 /// Direct fire stands in front, anti-air and gunless shields in the middle, artillery and
 /// lobbing guns behind.
