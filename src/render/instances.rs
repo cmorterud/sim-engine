@@ -324,6 +324,9 @@ pub struct Launch {
     pub bore: f32,
     /// The unit that fired it, as a raw blueprint id.
     pub blueprint: u16,
+    /// For an artillery installation's long gun, its muzzle blast (`UnitLook::muzzle_blast`) and
+    /// the ground at the gun's foot, which the blast scours; `None` for any other gun.
+    pub blast: Option<(f32, [f64; 3])>,
 }
 
 /// How units move between frames, beyond where they are: facing, strides, and gunfire. Kept
@@ -648,7 +651,7 @@ impl Motion {
     /// Gives each new shot of a unit its muzzle, from where its guns' muzzles are drawn, by
     /// weapon: the muzzle it left, taking each gun's barrels in turn. `muzzles` are the unit's,
     /// as `(weapon, where, bore)`.
-    fn fire_from(&mut self, unit: &UnitView, muzzles: &[(u8, [f64; 3], f32)]) {
+    fn fire_from(&mut self, unit: &UnitView, muzzles: &[(u8, [f64; 3], f32)], blast: f32) {
         if self.new_shots.is_empty() {
             return;
         }
@@ -684,6 +687,10 @@ impl Motion {
                 direction: shot.direction,
                 bore,
                 blueprint: unit.blueprint,
+                blast: (blast > 0.0).then(|| {
+                    let foot = f64::from(unit.z.saturating_sub(unit.radius)) * RAW_TO_WORLD;
+                    (blast, [f64::from(unit.x) * RAW_TO_WORLD, f64::from(unit.y) * RAW_TO_WORLD, foot])
+                }),
             });
         }
     }
@@ -701,6 +708,7 @@ impl Motion {
                 direction: shot.direction,
                 bore: 0.0,
                 blueprint,
+                blast: None,
             });
         }
     }
@@ -920,6 +928,14 @@ pub struct UnitLook {
     /// footprint: zero for its footprint. From above, units are told apart by their outline and
     /// length, so these keep apart some that share a footprint in the simulation.
     pub length: f32,
+    /// How far a structure's gun is drawn past its box, fore and aft and up, as shares of its
+    /// footprint and height: [1, 1] for one that keeps to them. The artillery installations'
+    /// long barrels overhang their plots, as a real gun's does its emplacement, so that they look
+    /// as heavy as they hit. The gun stands where it did; it is only drawn bigger.
+    pub gun_reach: [f32; 2],
+    /// How big a structure's muzzle blast is, from 0, a gun's usual flash and smoke, to 1, the
+    /// T3 artillery's: a ball of fire, a cloud of smoke, and dust scoured off the ground round it.
+    pub muzzle_blast: f32,
     /// Whether it stands on a concrete foundation: structures on land, but walls. False from
     /// `unit_look`; `unit_looks` sets it.
     pub apron: bool,
@@ -1136,6 +1152,15 @@ fn mounts<const N: usize>(list: [Option<TurretMount>; N]) -> [Option<TurretMount
 /// The work yellow the engineers' tools glow, the same at every tier.
 const ENGINEER_YELLOW: [f32; 3] = [1.00, 0.70, 0.12];
 
+/// How far the artillery installations' guns reach past their plots (`UnitLook::gun_reach`):
+/// the T2's pad is one cell, so its gun overhangs by half again; the T3's emplacement is four,
+/// and its gun is modeled long within it, so it needs less. Each is drawn as much taller, the
+/// T3's more to undo its emplacement's low box (its height share), and modeled low to make up,
+/// so that its barrel is as long raised as laid flat.
+const T2_ARTILLERY_GUN_REACH: [f32; 2] = [1.55, 1.55];
+const T3_ARTILLERY_GUN_REACH: [f32; 2] = [1.3, 1.3 / T3_ARTILLERY_HEIGHT_SHARE];
+const T3_ARTILLERY_HEIGHT_SHARE: f32 = 0.6;
+
 /// Maps a blueprint to its look. Unknown keys fall back to a plain cube.
 pub fn unit_look(key: &str) -> UnitLook {
     let look = |shape, tint, height_share| UnitLook {
@@ -1145,6 +1170,8 @@ pub fn unit_look(key: &str) -> UnitLook {
         base: None,
         size: 0.0,
         length: 0.0,
+        gun_reach: [1.0, 1.0],
+        muzzle_blast: 0.0,
         apron: false,
         turrets: [None; MOUNTS],
         shots: [None; 4],
@@ -1282,8 +1309,8 @@ pub fn unit_look(key: &str) -> UnitLook {
         "power_generator" => look(Shape::Generator, Some([1.00, 0.95, 0.75]), 1.2),
         "mass_storage" => look(Shape::Storage, Some([0.60, 0.90, 0.60]), 0.65),
         "energy_storage" => look(Shape::EnergyStorage, Some([1.00, 0.90, 0.40]), 0.65),
-        "t2_artillery" => UnitLook { base: Some(Shape::ArtilleryPad), ..look(Shape::ArtilleryGun, Some([0.70, 0.62, 0.50]), 1.0) },
-        "t3_artillery" => UnitLook { base: Some(Shape::ArtilleryEmplacement), ..look(Shape::ArtilleryGunT3, Some([0.46, 0.40, 0.34]), 0.6) },
+        "t2_artillery" => UnitLook { base: Some(Shape::ArtilleryPad), gun_reach: T2_ARTILLERY_GUN_REACH, muzzle_blast: 0.5, ..look(Shape::ArtilleryGun, Some([0.70, 0.62, 0.50]), 1.0) },
+        "t3_artillery" => UnitLook { base: Some(Shape::ArtilleryEmplacement), gun_reach: T3_ARTILLERY_GUN_REACH, muzzle_blast: 1.0, ..look(Shape::ArtilleryGunT3, Some([0.46, 0.40, 0.34]), T3_ARTILLERY_HEIGHT_SHARE) },
         "t3_mobile_artillery" => UnitLook { base: Some(Shape::CasemateHull), length: 30.0, ..look(Shape::HeavyArtillery, Some([0.55, 0.45, 0.35]), 1.0) },
         "radar" => look(Shape::Radar, Some([0.40, 0.90, 0.55]), 1.3),
         "deep_scan_array" => look(Shape::DeepScan, Some([0.75, 0.55, 1.00]), 1.2),
@@ -1779,10 +1806,13 @@ pub fn build_unit_instances(
                     None if is_dock(shape) => EAST,
                     None => NORTH,
                 };
+                // A gun drawn taller than its box still stands on the same ground.
+                let [along, up] = look.map_or([1.0, 1.0], |look| look.gun_reach);
+                let gun_center = [center[0], center[1], center[2] + f64::from(height * (up - 1.0)) * 0.5];
                 let mut body = animated(
                     painted(
-                        center,
-                        [size, size, height],
+                        gun_center,
+                        [size, size * along, height * up],
                         aim,
                         trim,
                         hull,
@@ -1825,7 +1855,7 @@ pub fn build_unit_instances(
                             eye,
                             &mut muzzles,
                         );
-                        motion.fire_from(unit, &muzzles);
+                        motion.fire_from(unit, &muzzles, look.muzzle_blast);
                     }
                     out.push(shape, body);
                 }
@@ -2186,7 +2216,7 @@ pub fn build_unit_instances(
                             );
                             out.push(turret, part);
                         }
-                        motion.fire_from(unit, &muzzles);
+                        motion.fire_from(unit, &muzzles, 0.0);
                     } else {
                         out.push(shape, top);
                     }

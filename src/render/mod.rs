@@ -21,6 +21,7 @@ pub mod pipeline;
 pub mod relief;
 pub mod ride;
 pub mod scene;
+pub mod shake;
 pub mod shore;
 mod sight;
 pub mod sun;

@@ -76,7 +76,15 @@ pub struct Camera {
     /// While orbiting, how far the camera has turned round its focus, in radians clockwise
     /// from looking north (+y), and its tilt in degrees. Otherwise it looks north, tilted by zoom.
     orbit: Option<(f64, f64)>,
+    /// A shake running (`jolt`): how hard, as a share of the altitude, and how long ago it began,
+    /// in seconds. Only where the eye is drawn from moves; the view itself stays put.
+    shake: Option<(f64, f64)>,
 }
+
+/// How long a jolt shakes the view, in seconds, and how far at its hardest, as a share of the
+/// camera's altitude, so that it looks the same size on screen at every zoom.
+const SHAKE_SECONDS: f64 = 0.45;
+const SHAKE_SHARE: f64 = 0.006;
 
 impl Camera {
     pub fn new(map_units: f64, viewport: [f64; 2]) -> Self {
@@ -93,6 +101,7 @@ impl Camera {
             zoom_anchor: None,
             pixels_per_point: 1.0,
             orbit: None,
+            shake: None,
         }
     }
 
@@ -195,8 +204,34 @@ impl Camera {
         self.orbit.map_or(0.0, |(yaw, _)| yaw)
     }
 
+    /// Shakes the view for a moment, `strength` from 0 to 1, as a heavy gun going off nearby
+    /// does. A harder jolt takes over from a softer one still running.
+    pub fn jolt(&mut self, strength: f64) {
+        let strength = strength.clamp(0.0, 1.0);
+        let running = self.shake.map_or(0.0, |(hard, age)| hard * Self::fading(age));
+        if strength > running {
+            self.shake = Some((strength, 0.0));
+        }
+    }
+
+    /// How much of a jolt is left after `age` seconds: all at first, none by its end.
+    fn fading(age: f64) -> f64 {
+        (1.0 - age / SHAKE_SECONDS).clamp(0.0, 1.0).powi(2)
+    }
+
+    /// Where the eye is moved to by a shake: a quick, uneven judder, side to side and up and
+    /// down, dying away.
+    fn shaken(&self) -> [f64; 3] {
+        let Some((strength, age)) = self.shake else { return [0.0; 3] };
+        let reach = strength * Self::fading(age) * SHAKE_SHARE * self.altitude;
+        [reach * (age * 83.0).sin(), reach * (age * 61.0 + 1.7).sin(), reach * 0.6 * (age * 97.0 + 0.4).sin()]
+    }
+
     /// Exponential decay towards the target altitude, in log space so that it feels even at every scale.
     pub fn update(&mut self, dt: f64, heights: &HeightField) {
+        if let Some((strength, age)) = self.shake {
+            self.shake = (age + dt < SHAKE_SECONDS).then_some((strength, age + dt));
+        }
         let before = self.altitude;
         let blend = 1.0 - (-ZOOM_RATE * dt).exp();
         let log_altitude = before.ln() + (self.target_altitude.ln() - before.ln()) * blend;
@@ -247,10 +282,11 @@ impl Camera {
     pub fn eye(&self) -> [f64; 3] {
         let direction = self.direction();
         let reach = self.altitude / -direction[2];
+        let shaken = self.shaken();
         [
-            self.focus[0] - direction[0] * reach,
-            self.focus[1] - direction[1] * reach,
-            self.ground + self.altitude,
+            self.focus[0] - direction[0] * reach + shaken[0],
+            self.focus[1] - direction[1] * reach + shaken[1],
+            self.ground + self.altitude + shaken[2],
         ]
     }
 
@@ -357,6 +393,31 @@ mod tests {
 
 
     /// Sound fades on this, so being above 0 at the closest zoom would silence the game.
+    /// A jolt moves the eye a little, about the same on screen at every zoom, and is gone in
+    /// under half a second; the camera ends where it began.
+    #[test]
+    fn a_jolt_shakes_the_eye_and_dies_away() {
+        let heights = flat();
+        let mut camera = Camera::new(1_000.0, [800.0, 600.0]);
+        camera.look_at(500.0, 500.0, 200.0);
+        camera.update(0.0, &heights);
+        let still = camera.eye();
+        camera.jolt(1.0);
+        let mut most: f64 = 0.0;
+        for _ in 0..6 {
+            camera.update(1.0 / 60.0, &heights);
+            let eye = camera.eye();
+            most = most.max((0..3).map(|axis| (eye[axis] - still[axis]).abs()).fold(0.0, f64::max));
+        }
+        assert!(most > 0.1 && most < 200.0 * SHAKE_SHARE * 1.01, "shaken by {most}");
+        camera.jolt(0.2);
+        for _ in 0..40 {
+            camera.update(1.0 / 60.0, &heights);
+        }
+        assert_eq!(camera.eye(), still, "still again");
+        assert_eq!(camera.focus(), [500.0, 500.0]);
+    }
+
     #[test]
     fn zoom_from_closest_starts_at_zero_whatever_the_closest_zoom_is() {
         let mut camera = Camera::new(10_240.0, [1600.0, 1000.0]);

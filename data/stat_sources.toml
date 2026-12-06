@@ -451,7 +451,7 @@ economy = "anchor: its energy a shot ([economy] artillery_energy_per_shot_t2)"
 
 [units.t3_artillery]
 health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_artillery"
-body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
+body = "anchor: its footprint the design owner's own, [footprints] own (2026-12-06: the T3 power generator's, to look as imposing as it is)"
 damage = "rule: the least that meets [kills] t3_artillery_kills_every_t3_land_unit, the Siege Walker's health"
 range = "anchor: the design owner's, today's ([constants.owned] reaches, 2026-12-04): its reach, across a map"
 timing = "rule: its shell flies by the square root of its reach, from the Light Artillery's ([shells] artillery_anchor, balance::artillery_shell_speed); its reload the design owner's ([inherited] reloads), its blast [splash] by_power_generator, a little over the T3 generator's, its spread [kills] t3_artillery_spread, its turret's swivel balance::turret_swivel"

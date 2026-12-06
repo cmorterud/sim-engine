@@ -31,6 +31,11 @@ const MOST_VOICES: usize = 16;
 const DIP_SECONDS: f32 = 0.15;
 const RECOVER_SECONDS: f32 = 1.2;
 
+/// The least time between two artillery reports, in seconds: a battery firing together, or many
+/// installations, is heard as one report every so often, never a drumroll. Those in between are
+/// dropped, not queued.
+pub const ARTILLERY_GAP_SECONDS: f32 = 1.4;
+
 /// How long "commander under attack" stays silent after playing, however often the commander is hit.
 pub const ALARM_COOLDOWN_SECONDS: f64 = 30.0;
 /// How long the text alert stays on screen.
@@ -396,6 +401,10 @@ impl Synth {
     /// Starts a sound that plays once. With every voice busy, the oldest small sound gives way;
     /// a great explosion never does.
     pub fn play(&mut self, event: SoundEvent) {
+        let artillery = |sound: OneShot| matches!(sound, OneShot::Artillery { .. });
+        if artillery(event.sound) && self.voices.iter().any(|voice| artillery(voice.event.sound) && voice.age() < ARTILLERY_GAP_SECONDS) {
+            return;
+        }
         if self.voices.len() >= MOST_VOICES {
             let oldest = self.voices.iter().enumerate().filter(|(_, voice)| !voice.event.sound.is_great()).max_by(|a, b| a.1.age().total_cmp(&b.1.age())).map(|(index, _)| index);
             match oldest {
@@ -683,6 +692,8 @@ pub struct Listener<'a> {
     /// the edges, and whether it is on screen, if it is in front of the camera at all. Raw `Fp`
     /// bits, and with no height given, on the ground.
     pub point: &'a dyn Fn(i32, i32, Option<i32>) -> Option<(f32, bool)>,
+    /// The ground in the middle of the view, in world units, for how far off a sound is.
+    pub focus: [f64; 2],
 }
 
 /// How much of the ground in view is water, from 0 to 1, and where across the screen it lies.

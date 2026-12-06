@@ -212,16 +212,19 @@ factory_build_power = { rig_yard = "land_factory_t3" }
 [footprints]
 # One footprint a job (D3, the design owner's pick, 2026-12-02), in terrain cells a side: a point
 # structure (an extractor, a storage, a sensor, a defense, a wall, a single launcher) 1; a support
-# structure (those listed, with the T3 artillery's emplacement) 3; a factory, and the Rig Yard, 4, which the adjacency rule counts by;
+# structure (those listed) 3; a factory, and the Rig Yard, 4, which the adjacency rule counts by;
 # a naval factory 6, as it sits on the shore. Moved from the inspiration's: the strategic missile
 # defense 2 to 3, the T2 torpedo launcher 2 to 1, T3 artillery 4 to 3, the Rig Yard 5 to 4. T3
 # power keeps 4, the design owner's own (2026-12-04): the T3 blasts are sized by its footprint
 # ([splash] by_power_generator), and at 3 every one of them, the Strategic Bomber's and the Mobile
-# Heavy Artillery's 40 among them, would shrink to 30.
+# Heavy Artillery's 40 among them, would shrink to 30. The T3 artillery's emplacement is 4 again,
+# the design owner's own (2026-12-06): the T3 power generator's footprint, so that it looks as
+# imposing as it is. Its adjacency was already counted at size 4 (adjacency_size 16), so each
+# generator beside it gives what it gave.
 size = { point = 1, support = 3, factory = 4, naval_factory = 6 }
-support = ["shield_generator", "t3_heavy_shield", "stealth_field_generator", "geothermal_plant", "airfield", "power_generator_t2", "power_generator_t3", "mass_fabricator_t3", "strategic_missile_launcher", "strategic_missile_defense", "t3_artillery"]
+support = ["shield_generator", "t3_heavy_shield", "stealth_field_generator", "geothermal_plant", "airfield", "power_generator_t2", "power_generator_t3", "mass_fabricator_t3", "strategic_missile_launcher", "strategic_missile_defense"]
 factories_without_a_kind = ["rig_yard"]
-own = { power_generator_t3 = 4 }
+own = { power_generator_t3 = 4, t3_artillery = 4 }
 
 [adjacency]
 # Adjacency by contact (Pass 7, the design owner's pick, 2026-11-28): each giver has one anchor an

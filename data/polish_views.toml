@@ -174,3 +174,23 @@ tick = 286
 frames = 6
 every = 1
 look_at = [1720, 2560, 120]
+
+# The artillery installations up close, from low and to one side, to judge their long guns and
+# muzzle blasts: the bare Heavy Artillery Installation, and a ringed T2 one.
+[[view]]
+name = "artillery_t3"
+scenario = "t3_artillery_installations_against_a_base"
+tick = 98
+frames = 12
+every = 2
+look_at = [240, 2120, 130]
+orbit = [320, 28]
+
+[[view]]
+name = "artillery_t2"
+scenario = "t2_artillery_against_a_t2_army"
+tick = 144
+frames = 12
+every = 2
+look_at = [610, 2330, 55]
+orbit = [320, 28]

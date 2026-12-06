@@ -1223,7 +1223,7 @@ mass = 76000
 energy = 1424000
 build_time = 121400
 health = 15024
-footprint = 3
+footprint = 4
 adjacency_size = 16
 vision = 580
 weapon = { range = 16500, reload_ticks = 133, projectile_speed = "147.4", damage = 11191, splash_radius = 44, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }

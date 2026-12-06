@@ -2012,6 +2012,9 @@ fn sound_check() {
         ("a heavy gun", audio::OneShot::Gun(0.9)),
         ("a laser", audio::OneShot::Laser),
         ("a cruise missile launched", audio::OneShot::Missile),
+        ("a T2 artillery installation firing", audio::OneShot::Artillery { size: 0.55, far: 0.0 }),
+        ("a T3 artillery installation firing", audio::OneShot::Artillery { size: 1.0, far: 0.0 }),
+        ("a T3 artillery installation firing, far off", audio::OneShot::Artillery { size: 1.0, far: 0.6 }),
         ("a shell striking", audio::OneShot::Impact(0.2)),
         ("a heavy blast", audio::OneShot::Impact(0.9)),
         ("a tank destroyed", audio::OneShot::Destroyed(0.3)),
@@ -3060,6 +3063,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     let mut movement = audio::Movement::default();
     // The snapshot whose one-shot sounds have been played: each is heard once.
     let mut heard_tick = None;
+    // The last tick checked for guns that shake the view.
+    let mut jolt_tick = None;
     // Whether the player has clicked or pressed a key yet, which the browser waits for before it
     // plays any sound.
     let mut sound_unlocked = false;
@@ -3824,6 +3829,14 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         if entrance.as_ref().is_some_and(Planetfall::finished) {
                             entrance = None;
                         }
+                        // The Heavy Artillery Installation shakes the view as it fires, zoomed in beside it.
+                        if jolt_tick != Some(session.current.tick) {
+                            jolt_tick = Some(session.current.tick);
+                            let jolt = sim_engine::render::shake::artillery_jolt(&session.previous, &session.current, &map.blueprints, camera.focus(), camera.zoom_from_closest());
+                            if jolt > 0.0 && settings.screen_shake {
+                                camera.jolt(jolt);
+                            }
+                        }
                         camera.update(dt, &map.heights);
                         feedback.update(dt);
 
@@ -3874,7 +3887,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     (((at[0] / viewport[0]) * 2.0 - 1.0).clamp(-1.0, 1.0) as f32, on_screen)
                                 })
                             };
-                            let listener = audio::Listener { zoom: camera.zoom_from_closest(), across: &across, water: audio::water_view(&points), point: &point };
+                            let listener = audio::Listener { zoom: camera.zoom_from_closest(), across: &across, water: audio::water_view(&points), point: &point, focus: camera.focus() };
                             let mut beds = audio::scene_levels(&session.current, &movement, &map.blueprints, &listener);
                             for bed in &mut beds {
                                 bed.level *= settings.ambience_gain();

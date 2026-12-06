@@ -366,7 +366,7 @@ fn scene(db: &BlueprintDb) -> SimSnapshot {
 
 /// Hears a scene, everything on screen at the middle, unless `across` says otherwise.
 fn hear(snapshot: &SimSnapshot, movement: &Movement, db: &BlueprintDb, zoom: f64, water: WaterView, across: &dyn Fn(&UnitView) -> Option<f32>) -> [BedLevel; BEDS] {
-    scene_levels(snapshot, movement, db, &Listener { zoom, across, water, point: &|_, _, _| Some((0.0, true)) })
+    scene_levels(snapshot, movement, db, &Listener { zoom, across, water, point: &|_, _, _| Some((0.0, true)), focus: [0.0; 2] })
 }
 
 fn everywhere(_: &UnitView) -> Option<f32> {
@@ -575,7 +575,7 @@ const FIGHTING: [OneShot; 8] = [OneShot::Gun(0.1), OneShot::Gun(0.9), OneShot::L
 /// first 2 ms are under half its peak. And it ends when it should, and stays ended.
 #[test]
 fn every_one_shot_sound_is_struck_softly_and_ends() {
-    for sound in FIGHTING.into_iter().chain([OneShot::CommanderExplosion, OneShot::Nuke, OneShot::LaunchWarning]) {
+    for sound in FIGHTING.into_iter().chain([OneShot::CommanderExplosion, OneShot::Nuke, OneShot::LaunchWarning, OneShot::Artillery { size: 0.55, far: 0.0 }, OneShot::Artillery { size: 1.0, far: 0.0 }, OneShot::Artillery { size: 1.0, far: 1.0 }]) {
         let samples = once(sound);
         let top = peak(&samples);
         let start = samples.iter().position(|sample| sample.abs() > 1e-4).expect("it plays");
@@ -682,7 +682,7 @@ fn shell(id: u32, source: u32, x: i32, from: Option<[i32; 3]>, kind: ProjectileK
 fn events_between(previous: &SimSnapshot, current: &SimSnapshot, zoom: f64, on_screen: bool) -> Vec<SoundEvent> {
     let db = BlueprintDb::standard();
     let point = move |x: i32, _: i32, _: Option<i32>| Some(((x as f32 / 4096.0 / 100.0).clamp(-1.0, 1.0), on_screen));
-    scene_events(previous, current, &db, &Listener { zoom, across: &everywhere, water: WaterView::default(), point: &point })
+    scene_events(previous, current, &db, &Listener { zoom, across: &everywhere, water: WaterView::default(), point: &point, focus: [0.0; 2] })
 }
 
 fn ticks() -> (SimSnapshot, SimSnapshot) {
@@ -753,4 +753,83 @@ fn the_great_explosions_and_the_launch_warning_are_heard_everywhere() {
     assert_eq!(gain(OneShot::LaunchWarning), Some(1.0));
     let in_view = events_between(&previous, &current, 1.0, true);
     assert!(in_view.iter().filter(|event| event.sound.is_great()).all(|event| event.gain == 1.0), "in full on screen: {in_view:?}");
+}
+
+/// Where most of a sound's energy is, in Hz: lower for a deeper sound.
+fn middle_pitch(samples: &[f32]) -> f32 {
+    let mut low = 50.0;
+    while share_above(samples, low) > 0.5 && low < 4_000.0 {
+        low *= 1.1;
+    }
+    low
+}
+
+/// An artillery installation's report stands apart from the rest of the fighting, but is not a
+/// great explosion: louder, deeper and longer than the heaviest gun, the T3's more than the T2's,
+/// well under a commander blowing up, and with little energy up high, so that it booms rather
+/// than cracks. Further off, it is duller.
+#[test]
+fn an_artillery_report_is_heavy_deep_and_soft_edged() {
+    let (t2, t3, far) = (once(OneShot::Artillery { size: 0.55, far: 0.0 }), once(OneShot::Artillery { size: 1.0, far: 0.0 }), once(OneShot::Artillery { size: 1.0, far: 1.0 }));
+    let gun = once(OneShot::Gun(0.9));
+    let commander = once(OneShot::CommanderExplosion);
+    assert!(loudness(&t3) > loudness(&t2) && loudness(&t2) > loudness(&gun), "T3 {}, T2 {}, a heavy gun {}", loudness(&t3), loudness(&t2), loudness(&gun));
+    assert!(peak(&t3) < peak(&commander) * 0.6, "T3 peaks at {}, a commander at {}", peak(&t3), peak(&commander));
+    assert!(OneShot::Artillery { size: 1.0, far: 0.0 }.seconds() > OneShot::Artillery { size: 0.55, far: 0.0 }.seconds());
+    assert!(middle_pitch(&t3) < middle_pitch(&gun), "T3 centred on {} Hz, a heavy gun {} Hz", middle_pitch(&t3), middle_pitch(&gun));
+    assert!(harshness(&t3) < 0.15, "T3 is {} harsh", harshness(&t3));
+    assert!(harshness(&far) < harshness(&t3), "far off {} against {}", harshness(&far), harshness(&t3));
+}
+
+/// No two reports sound quite the same, so that an installation firing all match does not
+/// nag; and however many fire at once, only one is heard every `ARTILLERY_GAP_SECONDS`.
+#[test]
+fn artillery_reports_vary_and_are_spaced_out() {
+    let mut synth = Synth::new(RATE);
+    let report = SoundEvent { sound: OneShot::Artillery { size: 1.0, far: 0.0 }, gain: 1.0, pan: 0.0 };
+    synth.play(report);
+    let first = render(&mut synth, 3.0, quiet());
+    synth.play(report);
+    let second = render(&mut synth, 3.0, quiet());
+    let difference = first.iter().zip(&second).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt() / first.iter().map(|a| a * a).sum::<f32>().sqrt();
+    assert!(difference > 0.3, "two reports differ by only {difference}");
+    let mut synth = Synth::new(RATE);
+    for _ in 0..6 {
+        synth.play(report);
+    }
+    assert_eq!(synth.playing(), 1, "a battery at once is one report");
+    render(&mut synth, ARTILLERY_GAP_SECONDS * 0.5, quiet());
+    synth.play(report);
+    assert_eq!(synth.playing(), 1, "still too soon");
+    render(&mut synth, ARTILLERY_GAP_SECONDS * 0.6, quiet());
+    synth.play(report);
+    assert_eq!(synth.playing(), 2, "time for the next");
+}
+
+/// An artillery installation firing is heard off screen too, and zoomed further out than the
+/// rest of the fighting, softer and duller the further it is from the middle of the view, and
+/// gone across the map; only the loudest of a battery starts for one snapshot.
+#[test]
+fn an_artillery_installation_is_heard_by_how_far_off_it_is() {
+    let db = BlueprintDb::standard();
+    let gun = db.id("t3_artillery").0;
+    let heard_at = |x: i32, zoom: f64, count: u32| {
+        let (previous, mut current) = ticks();
+        current.units = (0..count).map(|index| view(1 + index, gun, x * 4096, 1000)).collect();
+        current.projectiles = (0..count).map(|index| shell(10 + index, 1 + index, x * 4096, Some([x * 4096, 0, 0]), ProjectileKind::Shell)).collect();
+        let point = |_: i32, _: i32, _: Option<i32>| Some((0.5, false));
+        scene_events(&previous, &current, &db, &Listener { zoom, across: &everywhere, water: WaterView::default(), point: &point, focus: [0.0; 2] })
+    };
+    let report = |events: Vec<SoundEvent>| events.into_iter().find_map(|event| match event.sound {
+        OneShot::Artillery { size, far } => Some((event.gain, size, far)),
+        _ => None,
+    });
+    let (near, size, _) = report(heard_at(100, 0.1, 1)).expect("heard beside it, off screen");
+    assert!((near - 1.0).abs() < 1e-6 && size == 1.0);
+    let (mid, _, far) = report(heard_at(1_500, 0.1, 1)).expect("heard further off");
+    assert!(mid < 0.5 && mid > 0.05 && far > 0.2, "{mid} at {far}");
+    assert!(report(heard_at(5_000, 0.1, 1)).is_none(), "across the map");
+    assert!(report(heard_at(100, 0.4, 1)).is_some_and(|(gain, ..)| gain > 0.2), "zoomed out further than the guns are heard");
+    assert!(report(heard_at(100, 0.8, 1)).is_none(), "zoomed all the way out");
+    assert_eq!(heard_at(100, 0.1, 4).iter().filter(|event| matches!(event.sound, OneShot::Artillery { .. })).count(), 1, "one for a battery");
 }
