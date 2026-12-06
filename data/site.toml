@@ -1,0 +1,26 @@
+# The website's identity, in one place: the game's name, where the site lives, and how it is
+# described to search engines and link previews. src/site.rs reads it; the unit database and
+# scenarios pages use it as the game writes them, and `cargo run --example site -- dist` writes
+# it into the published landing page (its __SITE_*__ placeholders), with the crawlable pages,
+# the sitemap and robots.txt. To rename the game on the web, change `name` here.
+#
+# Never name other games here (in the description, keywords or anywhere else).
+
+name = "sim-engine"
+# The published site's address, ending in a slash: every canonical address, sitemap entry and
+# social card image is made from it.
+url = "https://codymorterud.com/sim-engine/"
+# The search result title's second half, after the name.
+tagline = "a free real-time strategy game in your browser"
+# The search snippet and link preview text: aim for 120 to 160 characters.
+description = "Free real-time strategy in your browser, nothing to install. Build an economy and command armies of hundreds on land, at sea and in the air."
+# The 1200x630 picture link previews show, and what it shows (for screen readers).
+image = "social-preview.png"
+image_alt = "The game's name and tagline beside a commander, tanks and a gunship under a shield dome"
+# The picture has the name drawn in: after a rename, make it again with
+# `cargo run --release --example generate_social_assets`.
+author = "Cody Morterud"
+author_url = "https://codymorterud.com/"
+source = "https://github.com/cmorterud/sim-engine"
+license = "https://www.gnu.org/licenses/gpl-3.0.html"
+genre = ["Real-time strategy", "Strategy"]

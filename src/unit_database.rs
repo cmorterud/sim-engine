@@ -1242,7 +1242,13 @@ pub fn page(db: &BlueprintDb) -> String {
         tiers
     };
     let mut out = String::new();
-    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Unit database</title>\n<meta name=\"description\" content=\"Every unit and structure in sim-engine, with all its numbers.\">\n");
+    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    // Search results and link previews: the page's own address is units/ on the site, where it
+    // is published as plain HTML; written by the game at ?units, it points there too.
+    let site = crate::site::site();
+    let description = format!("All {} units and structures in {}, land, air and naval, with their cost, health, speed, range and damage, from the data the game plays with.", units.len(), site.name);
+    out.push_str(&site.head(&crate::site::PageMeta { path: "units/", title: "Unit database", description: &description }));
+    out.push_str("<link rel=\"icon\" type=\"image/png\" href=\"thumbnail.png\">\n");
     out.push_str("<!-- Written by the game from the blueprints it plays with (data/units.toml), by src/unit_database.rs. -->\n");
     let _ = writeln!(out, "<style>{DB_STYLE}</style>\n</head>\n<body>");
     // The top bar: the way back, the search, and how many units show.

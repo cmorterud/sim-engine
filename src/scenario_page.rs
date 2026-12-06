@@ -425,7 +425,11 @@ fn scenario_row(out: &mut String, db: &BlueprintDb, scenario: &PlaytestScenario)
 /// The page, from the scenarios and the blueprints the game plays with.
 pub fn page(scenarios: &[PlaytestScenario], db: &BlueprintDb) -> String {
     let mut out = String::new();
-    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Playtest scenarios</title>\n<meta name=\"description\" content=\"The balance harness's fights, to play by hand.\">\n");
+    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    let site = crate::site::site();
+    let description = format!("{} small battles from {}'s balance tests to play in your browser: tanks against artillery, fleets against aircraft, sieges and more, filed by theme.", scenarios.len(), site.name);
+    out.push_str(&site.head(&crate::site::PageMeta { path: "scenarios/", title: "Playtest scenarios", description: &description }));
+    out.push_str("<link rel=\"icon\" type=\"image/png\" href=\"thumbnail.png\">\n");
     out.push_str("<!-- Written by the game from data/scenarios.toml and data/units.toml, by src/scenario_page.rs. -->\n");
     let _ = writeln!(out, "<style>{STYLE}</style>\n</head>\n<body>\n<div class=\"page\">");
     out.push_str("<div class=\"top\"><h1>Playtest scenarios</h1><a class=\"back\" href=\"./\">&larr; Back to the game</a></div>\n");
