@@ -59,7 +59,8 @@
   <!-- Social preview and thumbnail images for web and link previews. -->
   <link data-trunk rel="copy-file" href="assets/web/social-preview.png" />
   <link data-trunk rel="copy-file" href="assets/web/thumbnail.png" />
-  <!-- The set pieces the README shows (docs/media, which the Set pieces workflow films again),
+  <!-- The set pieces (docs/media, which the Set pieces workflow films again): the README shows the
+       animated WebPs; the landing page plays the sharper MP4s (poster stills in the .jpg files),
        for the landing page to show the game with. -->
   <link data-trunk rel="copy-dir" href="docs/media" data-target-path="media" />
   <style>
@@ -146,7 +147,7 @@
     /* Home: set pieces. */
     .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; margin: 0; }
     .gallery figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-    .gallery img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--bg-raised); }
+    .gallery video, .gallery img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--bg-raised); }
     .gallery figcaption { padding: 12px 16px 14px; font-size: 14px; color: var(--muted); }
     .gallery figcaption strong { display: block; color: var(--text-strong); font-size: 15.5px; margin-bottom: 2px; }
 
@@ -275,7 +276,11 @@
     <!-- Home: what the game is, and every way into it. -->
     <main id="view-home" data-view="home" data-title="sim-engine: a real-time strategy game in your browser">
       <section class="hero">
-        <img class="hero-media" src="media/torpedo_swarm.webp" alt="" fetchpriority="high">
+        <video class="hero-media" muted loop playsinline preload="none" poster="media/torpedo_swarm.jpg" aria-hidden="true" data-set-piece>
+          <source src="media/torpedo_swarm_small.mp4" type="video/mp4" media="(max-width: 860px)">
+          <source src="media/torpedo_swarm.mp4" type="video/mp4">
+          <img src="media/torpedo_swarm.webp" alt="">
+        </video>
         <div class="wrap">
           <p class="eyebrow">Free &middot; in your browser &middot; nothing to install</p>
           <h1>Command armies of hundreds on land, at sea and in the air.</h1>
@@ -352,19 +357,31 @@
           <p class="section-lede">Staged set pieces, played by the engine on the game's own maps and filmed by a camera that follows the fighting.</p>
           <div class="gallery">
             <figure>
-              <img src="media/battle_at_the_pass.webp" loading="lazy" alt="A horde of tanks storms a land bridge into Heavy Walkers under their shields, with gunships and fighter-bombers overhead">
+              <video muted loop playsinline preload="none" poster="media/battle_at_the_pass.jpg" role="img" aria-label="A horde of tanks storms a land bridge into Heavy Walkers under their shields, with gunships and fighter-bombers overhead" data-set-piece>
+                <source src="media/battle_at_the_pass.mp4" type="video/mp4">
+                <img src="media/battle_at_the_pass.webp" loading="lazy" alt="A horde of tanks storms a land bridge into Heavy Walkers under their shields, with gunships and fighter-bombers overhead">
+              </video>
               <figcaption><strong>Battle at the pass</strong>A horde of tanks storms a land bridge into heavy walkers under their shields, with gunships overhead.</figcaption>
             </figure>
             <figure>
-              <img src="media/fleet_against_air.webp" loading="lazy" alt="Fighters dogfight over a T3 fleet while heavy gunships fan out on its cruisers through the flak">
+              <video muted loop playsinline preload="none" poster="media/fleet_against_air.jpg" role="img" aria-label="Fighters dogfight over a T3 fleet while heavy gunships fan out on its cruisers through the flak" data-set-piece>
+                <source src="media/fleet_against_air.mp4" type="video/mp4">
+                <img src="media/fleet_against_air.webp" loading="lazy" alt="Fighters dogfight over a T3 fleet while heavy gunships fan out on its cruisers through the flak">
+              </video>
               <figcaption><strong>Fleet against air</strong>Fighters dogfight over a fleet while heavy gunships go for its cruisers through the flak.</figcaption>
             </figure>
             <figure>
-              <img src="media/coastal_assault.webp" loading="lazy" alt="A fleet storms a defended island: hovercraft run up the beach under gunships while cruisers and a battleship shell the shore">
+              <video muted loop playsinline preload="none" poster="media/coastal_assault.jpg" role="img" aria-label="A fleet storms a defended island: hovercraft run up the beach under gunships while cruisers and a battleship shell the shore" data-set-piece>
+                <source src="media/coastal_assault.mp4" type="video/mp4">
+                <img src="media/coastal_assault.webp" loading="lazy" alt="A fleet storms a defended island: hovercraft run up the beach under gunships while cruisers and a battleship shell the shore">
+              </video>
               <figcaption><strong>Coastal assault</strong>Hovercraft run up the beach under gunships, while cruisers and a battleship shell the shore.</figcaption>
             </figure>
             <figure>
-              <img src="media/strategic_strike.webp" loading="lazy" alt="A strategic missile flattens a shielded base in the hills, and the army waiting behind it rolls in through the smoke">
+              <video muted loop playsinline preload="none" poster="media/strategic_strike.jpg" role="img" aria-label="A strategic missile flattens a shielded base in the hills, and the army waiting behind it rolls in through the smoke" data-set-piece>
+                <source src="media/strategic_strike.mp4" type="video/mp4">
+                <img src="media/strategic_strike.webp" loading="lazy" alt="A strategic missile flattens a shielded base in the hills, and the army waiting behind it rolls in through the smoke">
+              </video>
               <figcaption><strong>Strategic strike</strong>A strategic missile flattens a shielded base, and the army waiting behind it rolls in through the smoke.</figcaption>
             </figure>
           </div>
@@ -1149,6 +1166,39 @@
       syncAll();
       showPlayAgain();
     });
+  </script>
+  <script>
+    // The set pieces are looping videos: each plays only while on screen (and the page is shown),
+    // so a visitor downloads just what they look at, and none plays for anyone who asks for
+    // reduced motion (they see the poster still). Nothing loads while a game is running.
+    (() => {
+      // A browser that cannot play H.264 gets the animated WebP inside instead.
+      if (!document.createElement('video').canPlayType('video/mp4; codecs="avc1.640028"')) {
+        for (const video of document.querySelectorAll('video[data-set-piece]')) {
+          const img = video.querySelector('img');
+          img.className = video.className;
+          video.replaceWith(img);
+        }
+      }
+      const videos = document.querySelectorAll('video[data-set-piece]');
+      const still = matchMedia('(prefers-reduced-motion: reduce)');
+      const onScreen = new Set();
+      const update = (video) => {
+        const want = onScreen.has(video) && !still.matches && !document.hidden && !document.getElementById('landing').hidden;
+        if (want && video.paused) video.play().catch(() => {});
+        else if (!want && !video.paused) video.pause();
+      };
+      const watcher = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) onScreen.add(entry.target); else onScreen.delete(entry.target);
+          update(entry.target);
+        }
+      }, { rootMargin: '200px 0px' });
+      for (const video of videos) watcher.observe(video);
+      const all = () => videos.forEach(update);
+      document.addEventListener('visibilitychange', all);
+      still.addEventListener('change', all);
+    })();
   </script>
   <!-- Visitor counts (GoatCounter: no cookies, no personal data). -->
   <script data-goatcounter="https://cmorterud.goatcounter.com/count"

@@ -1577,7 +1577,7 @@ jobs:
           # A single commit, replaced each time, so the branch never grows.
           git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" badges
 
-  # Renders the README's animations from the set pieces (data/set_pieces.toml, `--set-pieces`):
+  # Renders the README's animations and the website's videos from the set pieces (data/set_pieces.toml, `--set-pieces`):
   # staged fights filmed along fixed camera paths, the same every run. On every release tag, and
   # by hand. It never commits to main: if any animation changed, it opens a pull request with the
   # new ones in docs/media/ to look at before they land, and starts this pipeline's checks on it
@@ -1630,12 +1630,15 @@ jobs:
           cargo build --locked --release
           scripts/set_pieces.sh ./target/release/sim-engine set-pieces
           mkdir -p docs/media
-          cp set-pieces/*.webp docs/media/
+          cp set-pieces/*.webp set-pieces/*.mp4 set-pieces/*.jpg docs/media/
 
       - uses: actions/upload-artifact@v7
         with:
           name: set-pieces
-          path: set-pieces/*.webp
+          path: |
+            set-pieces/*.webp
+            set-pieces/*.mp4
+            set-pieces/*.jpg
           if-no-files-found: error
 
       - name: Open a pull request with the new animations
@@ -1656,7 +1659,7 @@ jobs:
           git add docs/media
           git commit -m "Refresh the README's set-piece animations (${WHY})"
           git push origin "$branch"
-          sizes=$(cd set-pieces && for f in *.webp; do printf -- '- `%s` %s\n' "$f" "$(du -h "$f" | cut -f1)"; done)
+          sizes=$(cd set-pieces && for f in *.webp *.mp4 *.jpg; do printf -- '- `%s` %s\n' "$f" "$(du -h "$f" | cut -f1)"; done)
           body=$(printf 'The set pieces (data/set_pieces.toml) rendered again for %s, from %s.\n\n%s\n\nLook at them in the Files tab (rich diff) before merging. Made by [this run](%s/%s/actions/runs/%s).\n' "$WHY" "$(git rev-parse --short HEAD~1)" "$sizes" "$GITHUB_SERVER_URL" "$REPO" "$GITHUB_RUN_ID")
           if url=$(gh api "repos/$REPO/pulls" -f title="Refresh the README's set-piece animations" -f head="$branch" -f base="$BASE" -f body="$body" --jq .html_url); then
             echo "Pull request: $url" | tee -a "$GITHUB_STEP_SUMMARY"

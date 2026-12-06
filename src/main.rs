@@ -240,6 +240,8 @@ Usage: sim-engine [options]
   --set-pieces-only <names>  With --set-pieces, only these, comma-separated
   --set-pieces-fps <n> With --set-pieces, frames a second of animation (20 if not given); a
                        low number gives a few stills along the path
+  --set-pieces-size <w>x<h>  With --set-pieces, the frames' size in pixels (1440x900 if not
+                       given); the camera frames the same view at any size of the same shape
   --profile            With --polish, also time each view's parts (terrain, shadows, units,
                        water, wakes, smoke, domes) and costly features by the clock, on any graphics
                        card, and print one table at the end (docs/frame-budget.md); draws
@@ -408,6 +410,8 @@ struct Options {
     set_pieces_only: Option<Vec<String>>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     set_pieces_fps: Option<f64>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    set_pieces_size: Option<[u32; 2]>,
     /// With `polish_dir`, also profile each view: what each part of the scene and each costly
     /// feature costs, by the clock, in one table at the end.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -616,6 +620,11 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--polish-only" => options.polish_only = Some(value("--polish-only")?.split(',').map(str::to_string).collect()),
             "--set-pieces" => options.set_pieces_dir = Some(PathBuf::from(value("--set-pieces")?)),
             "--set-pieces-only" => options.set_pieces_only = Some(value("--set-pieces-only")?.split(',').map(str::to_string).collect()),
+            "--set-pieces-size" => {
+                let given = value("--set-pieces-size")?;
+                let size = given.split_once('x').and_then(|(w, h)| Some([w.parse::<u32>().ok()?, h.parse::<u32>().ok()?])).filter(|[w, h]| (64..=8192).contains(w) && (64..=8192).contains(h));
+                options.set_pieces_size = Some(size.ok_or("--set-pieces-size needs a size like 1920x1200")?);
+            }
             "--set-pieces-fps" => options.set_pieces_fps = Some(value("--set-pieces-fps")?.parse::<f64>().ok().filter(|fps| *fps > 0.0).ok_or("--set-pieces-fps needs a number above 0")?),
             "--landscape-frames" => options.landscape_frames = number("--landscape-frames", value("--landscape-frames")?)? as u32,
             "--quality" => options.quality = Some(Quality::parse(&value("--quality")?).ok_or("--quality needs low or high")?),
@@ -2229,7 +2238,8 @@ fn run_set_pieces(options: &Options, directory: &std::path::Path) {
     }
     let fps = options.set_pieces_fps.unwrap_or(20.0);
     let event_loop = EventLoop::new().expect("event loop starts");
-    let window = Arc::new(WindowBuilder::new().with_title("sim-engine set pieces").with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
+    let [width, height] = options.set_pieces_size.unwrap_or([1440, 900]);
+    let window = Arc::new(WindowBuilder::new().with_title("sim-engine set pieces").with_inner_size(winit::dpi::PhysicalSize::new(width, height)).build(&event_loop).expect("window opens"));
     let size = window.inner_size();
     for piece in pieces.iter().filter(|piece| wanted(&piece.name)) {
         // A map's own looks (climate, trees, rocks) go with it, on a map.
