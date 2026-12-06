@@ -46,26 +46,7 @@ fn two_players_stay_in_step_through_the_relay() {
         eprintln!("RELAY_URL is not set: skipping the online test");
         return;
     };
-    let units_hash = sim_engine::sim::blueprints::BlueprintDb::standard().content_hash();
-    let settings = MatchSettings { seed: 11, map: MapRef::Skirmish, per_team: 1, fog: true, version: build_version(units_hash) };
-    let mut host = Connecting::start(&server, &Join::Host(settings), "Host", units_hash, None).expect("host connects");
-    // Wait for the match id, then join it as the second player.
-    let match_id = loop {
-        host = match host.poll().expect("hosting works") {
-            Step::Waiting(host, Some(Waiting::Joined { match_id, .. })) => {
-                let guest = Connecting::start(&server, &Join::Match(match_id), "Guest", units_hash, None).expect("guest connects");
-                let guest = std::thread::spawn(move || wait(guest, |_| {}));
-                let host = wait(host, |_| {});
-                break (host, guest.join().expect("guest waits"));
-            }
-            Step::Waiting(host, _) => {
-                std::thread::sleep(Duration::from_millis(10));
-                host
-            }
-            Step::Started(_) => panic!("a match of two cannot start with one"),
-        };
-    };
-    let (host, guest) = match_id;
+    let (host, guest) = start_pair(&server, 11);
     assert_eq!((host.player.0, guest.player.0), (0, 1));
     assert_eq!(host.settings, guest.settings);
 
@@ -139,10 +120,12 @@ fn start_pair(server: &str, seed: u64) -> (OnlineMatch, OnlineMatch) {
     let units_hash = sim_engine::sim::blueprints::BlueprintDb::standard().content_hash();
     let settings = MatchSettings { seed, map: MapRef::Skirmish, per_team: 1, fog: true, version: build_version(units_hash) };
     let mut host = Connecting::start(server, &Join::Host(settings), "Host", units_hash, None).expect("host connects");
+    host.set_ready(true);
     loop {
         host = match host.poll().expect("hosting works") {
             Step::Waiting(host, Some(Waiting::Joined { match_id, .. })) => {
-                let guest = Connecting::start(server, &Join::Match(match_id), "Guest", units_hash, None).expect("guest connects");
+                let mut guest = Connecting::start(server, &Join::Match(match_id), "Guest", units_hash, None).expect("guest connects");
+                guest.set_ready(true);
                 let guest = std::thread::spawn(move || wait(guest, |_| {}));
                 let host = wait(host, |_| {});
                 return (host, guest.join().expect("guest waits"));
