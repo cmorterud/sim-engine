@@ -710,7 +710,7 @@
                 <div class="field">
                   <label for="quality">Land and sea detail</label>
                   <select id="quality" name="quality" aria-describedby="quality-hint">
-                    <option value="" selected>Low</option>
+                    <option value="low" selected>Low</option>
                     <option value="high">High</option>
                   </select>
                   <span class="hint" id="quality-hint">Low runs on any laptop. High is for a stronger graphics card.</span>
@@ -779,7 +779,7 @@
             <div class="field">
               <label for="join-quality">Land and sea detail</label>
               <select id="join-quality" name="quality">
-                <option value="" selected>Low</option>
+                <option value="low" selected>Low</option>
                 <option value="high">High</option>
               </select>
             </div>
@@ -861,7 +861,7 @@
                   </select>
                 </div>
               </div>
-              <p class="hint">In the match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> change the speed up to 16x, <kbd>Space</kbd> pauses, <kbd>F8</kbd> switches HDR bloom, and in a team match <kbd>F9</kbd> switches between each player in their own color and allies in one shared color.</p>
+              <p class="hint">In the match: <kbd>V</kbd> switches whose sight, <kbd>-</kbd> and <kbd>=</kbd> change the speed up to 16x, <kbd>Space</kbd> pauses, <kbd>F8</kbd> switches HDR bloom, <kbd>Esc</kbd> opens the menu and settings, and in a team match <kbd>F9</kbd> switches between each player in their own color and allies in one shared color.</p>
             </section>
             <p class="hint">Or watch <a href="?battle">a 5,000-unit battle</a>, the engine's stress test.</p>
           </div>
@@ -970,6 +970,16 @@
       get: (key) => { try { return localStorage.getItem(key); } catch { return null; } },
       set: (key, value) => { try { localStorage.setItem(key, value); return true; } catch { return false; } },
     };
+    // The game's own settings (Esc, then Settings) are kept in the browser's storage too. The
+    // graphics choices here start from them, and what is picked here becomes the setting.
+    const savedSettings = storage.get('sim-engine-settings') || '';
+    const savedSetting = (key) => (savedSettings.match(new RegExp(`^\\s*${key}\\s*=\\s*"?([^"\\n]*)"?`, 'm')) || [])[1];
+    if (savedSetting('quality') === 'high') {
+      for (const id of ['quality', 'join-quality']) document.getElementById(id).value = 'high';
+    }
+    if (savedSetting('bloom') === 'true') {
+      for (const id of ['bloom', 'watch-bloom']) document.getElementById(id).value = 'on';
+    }
     // A picked map file stays in the browser's storage, where the game reads it (?map=file).
     const mapFileKey = 'sim-engine-map-file';
     const storedMapFile = () => storage.get(mapFileKey);

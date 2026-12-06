@@ -474,6 +474,11 @@ impl Renderer {
         self.quality
     }
 
+    /// Whether this graphics adapter can draw bloom at all (`set_bloom`).
+    pub const fn bloom_supported(&self) -> bool {
+        self.bloom_supported
+    }
+
     /// Turns bloom on or off from the next frame on. Whether it is on: never where the adapter
     /// cannot draw its bright target.
     pub fn set_bloom(&mut self, on: bool) -> bool {

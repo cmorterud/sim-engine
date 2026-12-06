@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use sim_engine::audio::{Bed, BedLevel, OneShot, SoundEvent, SoundSettings, SoundTargets, Synth, BEDS};
+use sim_engine::audio::{Bed, BedLevel, OneShot, SoundEvent, SoundTargets, Synth, BEDS};
 
 const RATE: u32 = 48_000;
 
@@ -18,7 +18,7 @@ fn render(scenes: &[(f32, SoundTargets)]) -> Vec<[f32; 2]> {
     for (seconds, targets) in scenes {
         frames.extend((0..(seconds * RATE as f32) as usize).map(|_| synth.next_frame(targets)));
     }
-    let quiet = SoundTargets { volume: SoundSettings::default().volume(), ..SoundTargets::default() };
+    let quiet = SoundTargets { volume: sim_engine::settings::Settings::default().master_gain(), ..SoundTargets::default() };
     frames.extend((0..RATE as usize).map(|_| synth.next_frame(&quiet)));
     frames
 }
@@ -72,7 +72,7 @@ fn save(path: &Path, frames: &[[f32; 2]]) {
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).expect("output folder"));
     std::fs::create_dir_all(&out).expect("output folder can be made");
-    let quiet = SoundTargets { volume: SoundSettings::default().volume(), ..SoundTargets::default() };
+    let quiet = SoundTargets { volume: sim_engine::settings::Settings::default().master_gain(), ..SoundTargets::default() };
     let one = |bed: Bed, level: BedLevel| quiet.with(bed, level);
     let sounds: [(&str, Vec<(f32, SoundTargets)>); 10] = [
         ("1-one-builder", vec![(10.0, one(Bed::Build, BedLevel::new(1.0, 0.0, 0.33)))]),

@@ -862,47 +862,5 @@ impl AttackAlarm {
     }
 }
 
-/// The player's choice of volume.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct SoundSettings {
-    steps: u8,
-    pub muted: bool,
-}
-
-impl Default for SoundSettings {
-    fn default() -> Self {
-        Self { steps: 6, muted: false }
-    }
-}
-
-impl SoundSettings {
-    pub fn louder(&mut self) {
-        self.steps = (self.steps + 1).min(10);
-        self.muted = false;
-    }
-
-    pub fn quieter(&mut self) {
-        self.steps = self.steps.saturating_sub(1);
-        self.muted = false;
-    }
-
-    pub fn toggle_mute(&mut self) {
-        self.muted = !self.muted;
-    }
-
-    pub fn volume(&self) -> f32 {
-        if self.muted { 0.0 } else { f32::from(self.steps) / 10.0 }
-    }
-
-    /// For the resource bar.
-    pub fn label(&self) -> String {
-        if self.muted {
-            "[N] Muted".to_string()
-        } else {
-            format!("[N] Sound {}%   [-] [=]", u32::from(self.steps) * 10)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;

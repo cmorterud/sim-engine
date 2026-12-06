@@ -174,6 +174,8 @@ pub enum UiAction {
     SetPaused { units: Vec<SimId>, paused: bool },
     /// Stop or restart the game clock.
     TogglePause,
+    /// Open the game menu (Esc): resume, settings, save a replay, play again, leave.
+    OpenMenu,
     /// Shows each ally in their own color, or all in one shared ally color (`AllyColors`).
     ToggleAllyColors,
     /// Move the camera to look at this world point, in whole units, keeping its height.
@@ -2359,7 +2361,7 @@ fn team_state(result: Option<MatchResult>, team: Team) -> (&'static str, Color32
 
 fn paused_banner(ctx: &egui::Context) {
     egui::Area::new(egui::Id::new("paused")).anchor(Align2::CENTER_TOP, Vec2::new(0.0, 136.0)).interactable(false).show(ctx, |ui| {
-        ui.label(egui::RichText::new("PAUSED").size(32.0).strong().color(Color32::from_rgb(255, 230, 140)));
+        ui.add(egui::Label::new(egui::RichText::new("PAUSED").size(32.0).strong().color(Color32::from_rgb(255, 230, 140))).extend());
     });
 }
 
@@ -2379,6 +2381,9 @@ pub fn resource_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintD
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let (glyph, hint) = if paused { (Glyph::Resume, "[Ctrl+P] Resume\nRestart the game clock.") } else { (Glyph::Pause, "[Ctrl+P] Pause\nStop the game clock. Orders given while paused are carried out on resuming.") };
+            if glyph_button(ui, Glyph::Menu, "", false, "[Esc] Menu\nSettings, saving a replay, playing again, and leaving the match.").clicked() {
+                actions.push(UiAction::OpenMenu);
+            }
             if glyph_button(ui, glyph, "", paused, hint).clicked() {
                 actions.push(UiAction::TogglePause);
             }
@@ -3032,6 +3037,9 @@ pub fn watch_bar(ctx: &egui::Context, snapshot: &SimSnapshot, db: &BlueprintDb, 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let (glyph, hint) = if state.paused { (Glyph::Resume, "[Space] Resume") } else { (Glyph::Pause, "[Space] Pause") };
+            if glyph_button(ui, Glyph::Menu, "", false, "[Esc] Menu\nSettings, and leaving.").clicked() {
+                actions.push(UiAction::OpenMenu);
+            }
             if glyph_button(ui, glyph, "", state.paused, hint).clicked() {
                 actions.push(UiAction::TogglePause);
             }

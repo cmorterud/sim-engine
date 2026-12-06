@@ -193,6 +193,8 @@ pub enum Glyph {
     Launch,
     /// A spread attack: lines fanning in on a target.
     Spread,
+    /// The game menu: three bars.
+    Menu,
 }
 
 /// Draws a glyph inside `rect`. Each order has its own shape as well as its own color, so that
@@ -358,6 +360,12 @@ pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph) {
             for reach in [0.5, 0.85] {
                 let arc: Vec<Pos2> = (0..=8).map(|index| at(0.15, 0.0) + Vec2::angled(-0.8 + index as f32 / 8.0 * 1.6) * r * reach).collect();
                 painter.add(Shape::line(arc, Stroke::new(1.4_f32, gray)));
+            }
+        }
+        Glyph::Menu => {
+            let gray = Color32::from_rgb(200, 210, 222);
+            for y in [-0.6, 0.0, 0.6] {
+                painter.line_segment([at(-0.8, y), at(0.8, y)], Stroke::new((r * 0.22).max(1.8), gray));
             }
         }
     }

@@ -9,6 +9,7 @@ pub use sim_balance::{balance, experimentals, price_list, set_pieces, soak, stat
 
 pub mod audio;
 pub mod campaign_panel;
+pub mod game_menu;
 pub mod driver;
 pub mod hud;
 pub mod icons;
@@ -19,6 +20,7 @@ pub mod player_colors;
 pub mod render;
 pub mod net;
 pub mod scenario_page;
+pub mod settings;
 pub mod sim_worker;
 pub mod site;
 pub mod tutorial;

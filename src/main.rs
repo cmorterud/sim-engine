@@ -12,7 +12,9 @@ use sim_engine::ai_strategy::Strategy;
 use sim_engine::driver::{CommandSource, DriverOptions, DriverResult, SimDriver, TICK_DURATION};
 use sim_engine::replay::{MapRef, Replay};
 use sim_engine::sim_worker::MatchRecipe;
-use sim_engine::audio::{self, AttackAlarm, SoundEngine, SoundSettings};
+use sim_engine::audio::{self, AttackAlarm, SoundEngine};
+use sim_engine::game_menu::{GameMenu, MenuAction, MenuOptions};
+use sim_engine::settings::{self, Settings};
 use sim_engine::input::feedback::{MarkerKind, OrderFeedback};
 use sim_engine::input::hotkeys;
 use sim_engine::input::orders::{
@@ -319,7 +321,9 @@ Controls:
                        it to resume. Command works too, and so does the Pause button
   Scroll               Zoom, towards the cursor
   Arrow keys           Pan
-  Esc                  Cancel placement or attack-move, or clear the selection
+  Esc                  Cancel placement or attack-move, or clear the selection; with
+                       nothing to cancel, open the menu (settings, save replay, leave)
+  F10                  Open the menu
 
 A marker and a line of text confirm each order. A click that shows nothing never reached
 the game.";
@@ -388,6 +392,9 @@ struct Options {
     /// In the browser, keep the simulation on the page's thread instead of in a worker.
     no_worker: bool,
     bloom: bool,
+    /// Whether bloom was asked for or against (`--bloom`, `?bloom=`), rather than left to the
+    /// player's settings.
+    bloom_given: bool,
     /// Save each picture twice, without bloom and with it, for comparing (--bloom both).
     bloom_both: bool,
     /// Save pictures of the land and sea here, then exit. Not in the browser.
@@ -484,6 +491,7 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.campaign = params.has("campaign").then(|| params.get("campaign").filter(|id| !id.is_empty()));
     options.quality = params.get("quality").and_then(|name| Quality::parse(&name));
     options.bloom = params.get("bloom").and_then(|name| parse_switch(&name)) == Some(true);
+    options.bloom_given = params.get("bloom").and_then(|name| parse_switch(&name)).is_some();
     options.entrance = params.get("entrance").and_then(|name| parse_switch(&name));
     options.no_worker = params.get("worker").and_then(|name| parse_switch(&name)) == Some(false);
     Ok(Some(options))
@@ -608,8 +616,8 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--name" => options.name = Some(value("--name")?),
             "--view" => options.view = parse_view(&value("--view")?).ok_or("--view needs all, blue, or red")?,
             "--bloom" => match value("--bloom")?.as_str() {
-                "both" => (options.bloom, options.bloom_both) = (true, true),
-                name => options.bloom = parse_switch(name).ok_or("--bloom needs on, off, or both")?,
+                "both" => (options.bloom, options.bloom_both, options.bloom_given) = (true, true, true),
+                name => (options.bloom, options.bloom_given) = (parse_switch(name).ok_or("--bloom needs on, off, or both")?, true),
             },
             "--fog" => options.no_fog = !parse_switch(&value("--fog")?).ok_or("--fog needs on or off")?,
             "--entrance" => options.entrance = Some(parse_switch(&value("--entrance")?).ok_or("--entrance needs on or off")?),
@@ -1734,6 +1742,44 @@ fn toggle_pause(session: &Session) {
     }
 }
 
+/// Opens the game menu, stopping the clock if it is running and the match is not online, where
+/// the relay keeps the time.
+fn open_menu(menu: &mut GameMenu, session: &Session) {
+    if menu.is_open() {
+        return;
+    }
+    let pause = session.online.is_none() && session.driver.as_ref().is_some_and(|driver| !driver.is_paused());
+    if pause {
+        if let Some(driver) = &session.driver {
+            driver.set_paused(true);
+        }
+    }
+    menu.open(pause);
+}
+
+/// Closes the game menu, starting the clock again if opening it stopped it.
+fn close_menu(menu: &mut GameMenu, session: &Session) {
+    if menu.close() {
+        if let Some(driver) = &session.driver {
+            driver.set_paused(false);
+        }
+    }
+}
+
+/// Leaves the game: in the browser, back to the site's front page; on the desktop, it quits.
+fn leave_game(target: &winit::event_loop::EventLoopWindowTarget<()>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = target;
+        if let Some(location) = web_sys::window().map(|window| window.location()) {
+            let page = location.pathname().unwrap_or_else(|_| "/".to_string());
+            let _ = location.set_href(&page);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    target.exit();
+}
+
 /// The builders in a selection that can build a blueprint.
 fn builders_for(selected: &[SimId], snapshot: &SimSnapshot, blueprints: &BlueprintDb, blueprint: BlueprintId) -> Vec<SimId> {
     selected
@@ -1821,7 +1867,7 @@ fn sound_check() {
             std::process::exit(1);
         }
     };
-    engine.set_volume(SoundSettings::default().volume());
+    engine.set_volume(Settings::default().master_gain());
     let wait = |seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds));
     let quiet = [audio::BedLevel::default(); audio::BEDS];
     // Each continuous sound in turn, zoomed all the way in: a few, then a crowd, and the sea
@@ -2851,7 +2897,37 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     // The selection last frame, so that a new one opens the build bars at its highest level.
     let mut last_selected: Vec<SimId> = Vec::new();
     let mut attack_alarm = AttackAlarm::default();
-    let mut sound_settings = SoundSettings::default();
+    // The player's settings, kept between matches (src/settings.rs), and the menu that changes
+    // them. What was last saved and put into effect, to see what changed.
+    // Test runs neither read nor keep them, so that their pictures never depend on the machine.
+    let keep_settings = autotest.is_none();
+    let mut settings = if keep_settings { settings::load() } else { Settings::default() };
+    let mut saved_settings = settings.clone();
+    // Graphics asked for on the command line, or by the page's match setup, hold over the
+    // settings. The page's choices become the settings, as the page is where they are picked;
+    // the command line's are for this run only.
+    if let Some(quality) = options.quality {
+        settings.quality = match quality {
+            Quality::Low => settings::QualityChoice::Low,
+            Quality::High => settings::QualityChoice::High,
+        };
+    }
+    if options.bloom_given {
+        settings.bloom = options.bloom;
+    }
+    if !cfg!(target_arch = "wasm32") {
+        saved_settings.quality = settings.quality;
+        saved_settings.bloom = settings.bloom;
+    }
+    let mut game_menu = GameMenu::default();
+    // The interface size in effect: a new size waits until the mouse button is let go, so that
+    // the slider does not move under the pointer while being dragged.
+    let mut ui_scale = settings.ui_scale;
+    // The graphics settings put into effect, none at first.
+    let mut applied_quality = None;
+    let mut applied_bloom = None;
+    let mut cursor_inside = true;
+    egui_context.options_mut(|options| options.zoom_with_keyboard = false);
     // How fast each unit in view is moving, for the sound of ships, engines, and aircraft.
     let mut movement = audio::Movement::default();
     // The snapshot whose one-shot sounds have been played: each is heard once.
@@ -2907,6 +2983,19 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                     }
                     return;
                 }
+                // With the menu open, keys go to it: Esc or F10 steps back or closes it, and no
+                // key gives orders. Keys let go still count, so that none stays held.
+                if game_menu.is_open() {
+                    if let WindowEvent::KeyboardInput { event: key, .. } = &event {
+                        if key.state == ElementState::Pressed && !key.repeat && matches!(key.physical_key, PhysicalKey::Code(KeyCode::Escape | KeyCode::F10)) {
+                            let still_open = key.physical_key == PhysicalKey::Code(KeyCode::Escape) && game_menu.back();
+                            if !still_open {
+                                close_menu(&mut game_menu, &session);
+                            }
+                        }
+                        return;
+                    }
+                }
                 match event {
                     WindowEvent::CloseRequested => target.exit(),
                     WindowEvent::Resized(new_size) => {
@@ -2932,6 +3021,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         }
                         selection.move_cursor([position.x, position.y]);
                     }
+                    WindowEvent::CursorLeft { .. } => cursor_inside = false,
+                    WindowEvent::CursorEntered { .. } => cursor_inside = true,
                     // Space let go while the window was elsewhere: back to the usual view.
                     WindowEvent::Focused(false) => {
                         held_move = None;
@@ -3212,6 +3303,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         KeyCode::Minus => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, false))),
                                         KeyCode::Equal => hotkey_actions.push(UiAction::SetSpeed(ui::step_watch_speed(speed, true))),
                                         KeyCode::F9 => hotkey_actions.push(UiAction::ToggleAllyColors),
+                                        KeyCode::Escape | KeyCode::F10 => hotkey_actions.push(UiAction::OpenMenu),
                                         _ => {}
                                     }
                                 }
@@ -3224,14 +3316,23 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 order_drag = None;
                                 placing = None;
                             }
+                            // Esc lets go of what is armed or being placed, then of the selection,
+                            // and with nothing left to let go of, opens the menu.
                             PhysicalKey::Code(KeyCode::Escape) if pressed => {
                                 line_start = None;
                                 let was_armed = armed.take().is_some();
                                 patrol_points.clear();
                                 if placing.take().is_none() && !was_armed {
-                                    selection.clear();
+                                    if selection.selected().is_empty() {
+                                        if !event.repeat {
+                                            hotkey_actions.push(UiAction::OpenMenu);
+                                        }
+                                    } else {
+                                        selection.clear();
+                                    }
                                 }
                             }
+                            PhysicalKey::Code(KeyCode::F10) if pressed && !event.repeat => hotkey_actions.push(UiAction::OpenMenu),
                             // Ctrl (or Cmd) + S saves a replay of the match so far.
                             PhysicalKey::Code(KeyCode::KeyS) if pressed && command_held && is_match => {
                                 if !event.repeat {
@@ -3373,6 +3474,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             PhysicalKey::Code(KeyCode::F8) if pressed && !event.repeat => {
                                 let wanted = !renderer.bloom();
                                 let on = renderer.set_bloom(wanted);
+                                settings.bloom = on;
+                                applied_bloom = Some(on);
                                 let text = match (wanted, on) {
                                     (true, true) => "Bloom on",
                                     (true, false) => "Bloom is not available on this graphics card",
@@ -3384,7 +3487,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             PhysicalKey::Code(KeyCode::KeyN) if pressed && !event.repeat && !command_held => {
                                 match ui::hotkey_action(&session.current, selection.selected(), &map.blueprints, 'N', ui::build_tiers(&egui_context), placing) {
                                     Some(action) => hotkey_actions.push(ui::with_shift(action, shift_held, &map.blueprints)),
-                                    None => sound_settings.toggle_mute(),
+                                    None => settings.toggle_mute(),
                                 }
                             }
                             // - and = build what is in their slots of the bar shown, and set the volume otherwise.
@@ -3392,8 +3495,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 let letter = hotkeys::letter_for(code).expect("both are panel keys");
                                 match ui::hotkey_action(&session.current, selection.selected(), &map.blueprints, letter, ui::build_tiers(&egui_context), placing) {
                                     Some(action) => hotkey_actions.push(ui::with_shift(action, shift_held, &map.blueprints)),
-                                    None if code == KeyCode::Minus => sound_settings.quieter(),
-                                    None => sound_settings.louder(),
+                                    None if code == KeyCode::Minus => settings.quieter(),
+                                    None => settings.louder(),
                                 }
                             }
                             // ` shows the next tech level in the build bars.
@@ -3427,6 +3530,32 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         let frame_time = now - last_frame;
                         last_frame = now;
                         let dt = frame_time.as_secs_f64().min(0.1);
+
+                        // Settings changed in the menu or by a key: into effect, then kept. Not
+                        // while a mouse button is down, so a slider being dragged neither saves
+                        // on every step nor resizes the interface under the pointer.
+                        if !egui_context.input(|input| input.pointer.any_down()) {
+                            if ui_scale != settings.ui_scale {
+                                // Panels laid out at the old size would keep its widths, and wrap.
+                                egui_context.memory_mut(egui::Memory::reset_areas);
+                            }
+                            ui_scale = settings.ui_scale;
+                            if settings != saved_settings {
+                                if keep_settings {
+                                    settings::save(&settings);
+                                }
+                                saved_settings = settings.clone();
+                            }
+                        }
+                        if applied_quality != Some(settings.quality) {
+                            renderer.set_quality(settings.quality.quality());
+                            applied_quality = Some(settings.quality);
+                        }
+                        if applied_bloom != Some(settings.bloom) {
+                            settings.bloom = renderer.set_bloom(settings.bloom);
+                            applied_bloom = Some(settings.bloom);
+                        }
+                        egui_context.set_zoom_factor(ui_scale);
 
                         // Take the newest snapshots. The frame draws between the last two.
                         if let Some(driver) = session.driver.as_ref() {
@@ -3471,9 +3600,18 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
                         let alpha = ((now - session.current_arrived).as_secs_f64() * f64::from(speed) / TICK_DURATION.as_secs_f64()).clamp(0.0, 1.0);
 
-                        let pan_x = f64::from(u8::from(held_keys[3])) - f64::from(u8::from(held_keys[2]));
-                        let pan_y = f64::from(u8::from(held_keys[0])) - f64::from(u8::from(held_keys[1]));
-                        camera.pan(pan_x, pan_y, dt);
+                        let mut pan_x = f64::from(u8::from(held_keys[3])) - f64::from(u8::from(held_keys[2]));
+                        let mut pan_y = f64::from(u8::from(held_keys[0])) - f64::from(u8::from(held_keys[1]));
+                        // The window's edges pan too, if the player wants, but not under the menu,
+                        // while selecting, orbiting, or dragging an order.
+                        if settings.edge_scroll && !game_menu.is_open() && orbit_key.is_none() && order_drag.is_none() && selection.drag_box().is_none() && window.has_focus() {
+                            let [edge_x, edge_y] = settings::edge_pan(selection.cursor(), camera.viewport(), window.scale_factor(), cursor_inside);
+                            if pan_x == 0.0 && pan_y == 0.0 {
+                                (pan_x, pan_y) = (edge_x, edge_y);
+                            }
+                        }
+                        let pan_speed = f64::from(settings.pan_speed);
+                        camera.pan(pan_x * pan_speed, pan_y * pan_speed, dt);
 
                         // Test runs follow a fixed zoom sweep, with the commander selected
                         // so that screenshots show the build menu.
@@ -3583,14 +3721,19 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 })
                             };
                             let listener = audio::Listener { zoom: camera.zoom_from_closest(), across: &across, water: audio::water_view(&points), point: &point };
-                            sound.set_beds(&audio::scene_levels(&session.current, &movement, &map.blueprints, &listener));
+                            let mut beds = audio::scene_levels(&session.current, &movement, &map.blueprints, &listener);
+                            for bed in &mut beds {
+                                bed.level *= settings.ambience_gain();
+                            }
+                            sound.set_beds(&beds);
                             if heard_tick != Some(session.current.tick) {
-                                for event in audio::scene_events(&session.previous, &session.current, &map.blueprints, &listener) {
+                                for mut event in audio::scene_events(&session.previous, &session.current, &map.blueprints, &listener) {
+                                    event.gain *= settings.effects_gain();
                                     sound.play(event);
                                 }
                                 heard_tick = Some(session.current.tick);
                             }
-                            sound.set_volume(sound_settings.volume());
+                            sound.set_volume(settings.master_gain());
                             if attacked {
                                 sound.play_alarm();
                             }
@@ -3677,8 +3820,9 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         // The interface.
                         let mut actions = std::mem::take(&mut hotkey_actions);
                         let raw_input = egui_state.take_egui_input(&window);
-                        let pixels_per_point = window.scale_factor() as f32;
-                        camera.set_pixels_per_point(f64::from(pixels_per_point));
+                        camera.set_pixels_per_point(window.scale_factor());
+                        // Points on the interface, which the interface size scales.
+                        let pixels_per_point = window.scale_factor() as f32 * ui_scale;
                         let snapshot = demo_snapshot.unwrap_or_else(|| Arc::clone(&session.current));
                         let selected = selection.selected().to_vec();
                         if let Some(tutorial) = tutorial.as_mut() {
@@ -3736,6 +3880,15 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         let nuclear_missiles = ui::nuclear_missiles(&session.previous.projectiles, &snapshot.projectiles, alpha);
                         let player_palette = session.colors.shown(ally_colors);
                         let opening_time = entrance.as_ref().filter(|_| entrance_camera).map(Planetfall::time);
+                        let menu_options = MenuOptions {
+                            can_save_replay: is_match && !watching,
+                            can_restart: is_match && !watching && tutorial.is_none() && campaign.is_none() && session.online.is_none(),
+                            confirm_leave: is_match && !watching && snapshot.match_result.is_none(),
+                            bloom_supported: renderer.bloom_supported(),
+                            has_sound: sound.is_some(),
+                            in_browser: cfg!(target_arch = "wasm32"),
+                        };
+                        let mut menu_actions = Vec::new();
                         let output = egui_context.run(raw_input, |ctx| {
                             player_palette.clone().store(ctx);
                             ui::release_keyboard_focus(ctx);
@@ -3847,7 +4000,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 ui::watch_end_window(ctx, snapshot.match_result, stopped, snapshot.tick, seed, replay.is_some(), &mut actions);
                             } else if is_match {
                                 ui::world_overlay(ctx, &camera, &snapshot, &selected, &map.blueprints, pixels_per_point);
-                                let sound_label = sound.as_ref().map(|_| sound_settings.label());
+                                let sound_label = sound.as_ref().map(|_| settings.sound_label());
                                 ui::resource_bar(ctx, &snapshot, &map.blueprints, &map_name, sound_label.as_deref(), game_paused, player_team(), if session.online.is_some() { "opponent" } else { "AI" }, &mut range_toggles, &mut actions);
                                 minimap.show(ctx, &camera, &map.heights, f64::from(map.water_level), &climate, &snapshot, map.fog_side, &mut actions);
                                 ui::commander_alert(ctx, attack_alarm.alert_strength());
@@ -3884,8 +4037,20 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     online_banner(ctx, &status);
                                 }
                             }
+                            menu_actions = game_menu.show(ctx, &mut settings, &menu_options);
                         });
                         egui_state.handle_platform_output(&window, output.platform_output);
+                        for action in menu_actions {
+                            match action {
+                                MenuAction::Resume => close_menu(&mut game_menu, &session),
+                                MenuAction::SaveReplay => actions.push(UiAction::SaveReplay),
+                                MenuAction::Restart => {
+                                    close_menu(&mut game_menu, &session);
+                                    actions.push(UiAction::Restart);
+                                }
+                                MenuAction::Leave => leave_game(target),
+                            }
+                        }
                         let ui_frame = UiFrame {
                             primitives: egui_context.tessellate(output.shapes, output.pixels_per_point),
                             textures: output.textures_delta,
@@ -3983,6 +4148,12 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     session.send(SimCommand::Upgrade { units });
                                 }
                                 UiAction::TogglePause => toggle_pause(&session),
+                                UiAction::OpenMenu => {
+                                    // Keys held when it opens would stay held: the menu takes the keys.
+                                    held_keys = [false; 4];
+                                    patrol_held = false;
+                                    open_menu(&mut game_menu, &session);
+                                }
                                 UiAction::CenterCamera([x, y]) => camera.look_at(f64::from(x), f64::from(y), 0.0),
                                 UiAction::MinimapOrder([x, y]) if is_match => {
                                     issue_minimap_order(&session, &selection, &camera, &map, &mut feedback, [f64::from(x), f64::from(y)], alt_held, shift_held, command_held);
