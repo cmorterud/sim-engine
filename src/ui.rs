@@ -726,7 +726,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     };
     for order in ArmedOrder::ALL.into_iter().filter(offered) {
         // L launches when there are missiles to launch.
-        let key = if order == ArmedOrder::Discharge && launch { String::new() } else { order.letter().to_string() };
+        let key = if order == ArmedOrder::Discharge && launch { String::new() } else { hotkeys::key_name(order.letter()) };
         arm(ui, order, &key);
     }
     arm(ui, ArmedOrder::Spread, "^F");
@@ -739,7 +739,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     if unload {
         arm(ui, ArmedOrder::Unload, "^U");
     }
-    if glyph_button(ui, Glyph::Stop, &hotkeys::STOP.to_string(), false, &format!("[{}] Stop\nDrop all orders.", hotkeys::STOP)).clicked() {
+    if glyph_button(ui, Glyph::Stop, &hotkeys::key_name(hotkeys::STOP), false, &format!("[{}] Stop\nDrop all orders.", hotkeys::key_name(hotkeys::STOP))).clicked() {
         actions.push(UiAction::Stop);
     }
 }
@@ -748,7 +748,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
 /// turns dim with none stowed.
 fn launch_button(ui: &mut egui::Ui, armed: Option<ArmedOrder>, (stowed, room): (u32, u32), actions: &mut Vec<UiAction>) {
     let order = ArmedOrder::Launch;
-    let key = order.letter().to_string();
+    let key = hotkeys::key_name(order.letter());
     let hint = format!("[{key}] {}: {stowed} of {room} missiles stowed\n{}", order.name(), order.description());
     let count = format!("{stowed}/{room}");
     let response = hud::square_button(ui, Vec2::splat(ORDER_BUTTON), armed == Some(order), true, |painter, rect| {
@@ -2592,8 +2592,8 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             unreachable!("pause_action only returns a pause");
         };
         let (glyph, name) = if *paused { (Glyph::Pause, "Pause") } else { (Glyph::Resume, "Resume") };
-        let hint = format!("[{}] {name}\nStops spending and making progress, keeping the queue and what is done so far.", hotkeys::PAUSE);
-        if glyph_button(ui, glyph, &hotkeys::PAUSE.to_string(), !*paused, &hint).clicked() {
+        let hint = format!("[{}] {name}\nStops spending and making progress, keeping the queue and what is done so far.", hotkeys::key_name(hotkeys::PAUSE));
+        if glyph_button(ui, glyph, &hotkeys::key_name(hotkeys::PAUSE), !*paused, &hint).clicked() {
             actions.push(action.clone());
         }
     }
@@ -2602,7 +2602,7 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             unreachable!("cloak_action only returns a cloak");
         };
         // O pauses first, when there is something to pause.
-        let key = if pause.is_none() { hotkeys::PAUSE.to_string() } else { String::new() };
+        let key = if pause.is_none() { hotkeys::key_name(hotkeys::PAUSE) } else { String::new() };
         let name = if *on { "Cloak" } else { "Uncloak" };
         let hint = format!("{name}\nHidden from sight and radar, except from enemies within 100 or with deep scan on it. Costs energy while on.");
         if glyph_button(ui, Glyph::Cloak, &key, !*on, &hint).clicked() {
@@ -2622,7 +2622,7 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             actions.push(action);
         }
     }
-    let key = hotkeys::UPGRADE.to_string();
+    let key = hotkeys::key_name(hotkeys::UPGRADE);
     if let Some((upgrade, able)) = menu.and_then(|menu| menu.upgrade.as_ref()) {
         let menu = menu.expect("an upgrade comes from a factory menu");
         let partial = if able.len() < menu.factories.len() { format!("{} of {} factories can build this.\n", able.len(), menu.factories.len()) } else { String::new() };
@@ -2647,12 +2647,12 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
     }
     if let Some(menu) = menu {
         let mixed = if menu.repeat == RepeatState::Mixed { "\nSome of the selected factories repeat and some do not." } else { "" };
-        let hint = format!("[{}] Repeat\nBuild the queue over and over.{mixed}", hotkeys::REPEAT);
-        if glyph_button(ui, Glyph::Repeat, &hotkeys::REPEAT.to_string(), menu.repeat == RepeatState::On, &hint).clicked() {
+        let hint = format!("[{}] Repeat\nBuild the queue over and over.{mixed}", hotkeys::key_name(hotkeys::REPEAT));
+        if glyph_button(ui, Glyph::Repeat, &hotkeys::key_name(hotkeys::REPEAT), menu.repeat == RepeatState::On, &hint).clicked() {
             actions.push(repeat_action(menu));
         }
-        let hint = format!("[{}] Clear queue", hotkeys::CLEAR_QUEUE);
-        if glyph_button(ui, Glyph::ClearQueue, &hotkeys::CLEAR_QUEUE.to_string(), false, &hint).clicked() {
+        let hint = format!("[{}] Clear queue", hotkeys::key_name(hotkeys::CLEAR_QUEUE));
+        if glyph_button(ui, Glyph::ClearQueue, &hotkeys::key_name(hotkeys::CLEAR_QUEUE), false, &hint).clicked() {
             actions.push(clear_action(menu));
         }
     }

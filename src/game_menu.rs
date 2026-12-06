@@ -32,16 +32,18 @@ pub enum Tab {
     Sound,
     Graphics,
     Camera,
+    Controls,
 }
 
 impl Tab {
-    pub const ALL: [Self; 3] = [Self::Sound, Self::Graphics, Self::Camera];
+    pub const ALL: [Self; 4] = [Self::Sound, Self::Graphics, Self::Camera, Self::Controls];
 
     pub const fn name(self) -> &'static str {
         match self {
             Self::Sound => "Sound",
             Self::Graphics => "Graphics",
             Self::Camera => "Camera",
+            Self::Controls => "Keys",
         }
     }
 }
@@ -79,6 +81,8 @@ pub struct GameMenu {
     page: Page,
     /// The menu stopped the clock when it opened, and starts it again when it closes.
     paused_it: bool,
+    /// Waiting for a key to put this game letter on.
+    capturing: Option<char>,
 }
 
 impl GameMenu {
@@ -101,18 +105,34 @@ impl GameMenu {
         self.open = false;
         self.page = Page::Main;
         self.paused_it = false;
+        self.capturing = None;
         resume
     }
 
     /// Esc while it is open: back a page, or from the first page, closed. Whether it is still
     /// open.
     pub fn back(&mut self) -> bool {
+        if self.capturing.take().is_some() {
+            return true;
+        }
         match self.page {
             Page::Settings(_) | Page::ConfirmLeave => {
                 self.page = Page::Main;
                 true
             }
             Page::Main => false,
+        }
+    }
+
+    /// The game letter waiting for a key, while the Keys page asks for one.
+    pub const fn capturing(&self) -> Option<char> {
+        self.capturing
+    }
+
+    /// The player pressed a key for the letter being set: puts it there.
+    pub fn capture(&mut self, settings: &mut Settings, player: char) {
+        if let Some(game) = self.capturing.take() {
+            settings.bind_key(game, player);
         }
     }
 
@@ -217,7 +237,11 @@ impl GameMenu {
             Tab::Sound => sound_settings(ui, settings, options),
             Tab::Graphics => graphics_settings(ui, settings, options),
             Tab::Camera => camera_settings(ui, settings),
+            Tab::Controls => {}
         });
+        if tab == Tab::Controls {
+            self.key_settings(ui, settings);
+        }
         ui.separator();
         ui.horizontal(|ui| {
             if ui.button("Back").on_hover_text("[Esc]").clicked() {
@@ -249,6 +273,32 @@ pub fn reset(settings: &mut Settings, tab: Tab) {
             settings.pan_speed = defaults.pan_speed;
             settings.edge_scroll = defaults.edge_scroll;
         }
+        Tab::Controls => settings.keys = defaults.keys,
+    }
+}
+
+impl GameMenu {
+    /// The Keys page: each of the game's letter keys, the key it is on, and what it does. Click
+    /// a key, then press the one to put it on; the two swap.
+    fn key_settings(&mut self, ui: &mut egui::Ui, settings: &Settings) {
+        let keymap = settings.keymap();
+        ui.label(RichText::new("Click a key, then press the letter to move it to. The two keys swap. Ctrl shortcuts follow their letter.").color(hud::DIM_TEXT));
+        egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(320.0).min_scrolled_height(320.0).show(ui, |ui| {
+            egui::Grid::new("keys").num_columns(2).spacing([14.0, 6.0]).striped(true).show(ui, |ui| {
+                for letter in crate::input::hotkeys::rebindable() {
+                    let waiting = self.capturing == Some(letter);
+                    let text = if waiting { "Press a key".to_string() } else { keymap.physical_of(letter).to_string() };
+                    let moved = keymap.physical_of(letter) != letter;
+                    let label = RichText::new(text).monospace().size(14.0).color(if moved { hud::GLOW } else { hud::TEXT });
+                    let hint = if moved { format!("Usually {letter}. Click to change.") } else { "Click to change.".to_string() };
+                    if ui.add(egui::Button::new(label).selected(waiting).min_size(Vec2::new(96.0, 22.0))).on_hover_text(hint).clicked() {
+                        self.capturing = if waiting { None } else { Some(letter) };
+                    }
+                    ui.label(crate::input::hotkeys::uses_of(letter).join(", "));
+                    ui.end_row();
+                }
+            });
+        });
     }
 }
 
@@ -344,8 +394,24 @@ mod tests {
     }
 
     #[test]
+    fn a_key_pressed_while_asking_moves_the_letter() {
+        let mut menu = GameMenu::default();
+        let mut settings = Settings::default();
+        menu.open(false);
+        menu.page = Page::Settings(Tab::Controls);
+        menu.capturing = Some('M');
+        menu.capture(&mut settings, 'H');
+        assert_eq!(settings.keymap().physical_of('M'), 'H');
+        assert_eq!(menu.capturing(), None);
+        menu.capturing = Some('X');
+        assert!(menu.back(), "Esc stops asking, and stays on the page");
+        assert!(menu.on_settings());
+        assert_eq!(menu.capturing(), None);
+    }
+
+    #[test]
     fn reset_puts_back_only_its_own_page() {
-        let mut settings = Settings { volume: 10, muted: true, ambience: 5, effects: 7, quality: QualityChoice::Low, bloom: true, ui_scale: 1.3, pan_speed: 1.7, edge_scroll: true };
+        let mut settings = Settings { volume: 10, muted: true, ambience: 5, effects: 7, quality: QualityChoice::Low, bloom: true, ui_scale: 1.3, pan_speed: 1.7, edge_scroll: true, keys: [("M".to_string(), "H".to_string()), ("H".to_string(), "M".to_string())].into_iter().collect() };
         reset(&mut settings, Tab::Sound);
         assert_eq!((settings.volume, settings.muted, settings.ambience, settings.effects), (60, false, 100, 100));
         assert_eq!(settings.quality, QualityChoice::Low);
@@ -353,6 +419,8 @@ mod tests {
         assert_eq!((settings.quality, settings.bloom), (QualityChoice::Automatic, false));
         assert!((settings.pan_speed - 1.7).abs() < f32::EPSILON);
         reset(&mut settings, Tab::Camera);
+        assert!(!settings.keys.is_empty());
+        reset(&mut settings, Tab::Controls);
         assert_eq!(settings, Settings::default());
     }
 
@@ -373,7 +441,7 @@ mod tests {
         let mut settings = Settings::default();
         let options = MenuOptions { can_save_replay: true, can_restart: true, confirm_leave: true, bloom_supported: false, has_sound: false, in_browser: true };
         menu.open(false);
-        for page in [Page::Main, Page::Settings(Tab::Sound), Page::Settings(Tab::Graphics), Page::Settings(Tab::Camera), Page::ConfirmLeave] {
+        for page in [Page::Main, Page::Settings(Tab::Sound), Page::Settings(Tab::Graphics), Page::Settings(Tab::Camera), Page::Settings(Tab::Controls), Page::ConfirmLeave] {
             menu.page = page;
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 menu.show(ctx, &mut settings, &options);

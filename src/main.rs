@@ -2921,6 +2921,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
         saved_settings.bloom = settings.bloom;
     }
     let mut game_menu = GameMenu::default();
+    // Which letter key does which letter's work, and the keys put into effect.
+    let mut keymap = settings.keymap();
+    hotkeys::show_keymap(keymap);
+    let mut applied_keys = settings.keys.clone();
     // The interface size in effect: a new size waits until the mouse button is let go, so that
     // the slider does not move under the pointer while being dragged.
     let mut ui_scale = settings.ui_scale;
@@ -2988,6 +2992,15 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                 // key gives orders. Keys let go still count, so that none stays held.
                 if game_menu.is_open() {
                     if let WindowEvent::KeyboardInput { event: key, .. } = &event {
+                        // The Keys page waiting for a key: a letter key takes the letter asked about.
+                        let letter = match key.physical_key {
+                            PhysicalKey::Code(code) => hotkeys::LETTER_CODES.iter().position(|&letter| letter == code).map(|index| (b'A' + index as u8) as char),
+                            PhysicalKey::Unidentified(_) => None,
+                        };
+                        if let (Some(letter), true, true) = (letter, game_menu.capturing().is_some(), key.state == ElementState::Pressed) {
+                            game_menu.capture(&mut settings, letter);
+                            return;
+                        }
                         if key.state == ElementState::Pressed && !key.repeat && matches!(key.physical_key, PhysicalKey::Code(KeyCode::Escape | KeyCode::F10)) {
                             let still_open = key.physical_key == PhysicalKey::Code(KeyCode::Escape) && game_menu.back();
                             if !still_open {
@@ -3262,7 +3275,12 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                     },
                     WindowEvent::KeyboardInput { event, .. } if !response.consumed => {
                         let pressed = event.state == ElementState::Pressed;
-                        match event.physical_key {
+                        // Letter keys the player moved do the work of the key they are on.
+                        let physical_key = match event.physical_key {
+                            PhysicalKey::Code(code) => PhysicalKey::Code(keymap.translate(code)),
+                            other => other,
+                        };
+                        match physical_key {
                             PhysicalKey::Code(KeyCode::ArrowUp) => held_keys[0] = pressed,
                             PhysicalKey::Code(KeyCode::ArrowDown) => held_keys[1] = pressed,
                             PhysicalKey::Code(KeyCode::ArrowLeft) => held_keys[2] = pressed,
@@ -3557,6 +3575,11 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             applied_bloom = Some(settings.bloom);
                         }
                         egui_context.set_zoom_factor(ui_scale);
+                        if settings.keys != applied_keys {
+                            keymap = settings.keymap();
+                            hotkeys::show_keymap(keymap);
+                            applied_keys = settings.keys.clone();
+                        }
 
                         // Take the newest snapshots. The frame draws between the last two.
                         if let Some(driver) = session.driver.as_ref() {
