@@ -274,9 +274,9 @@
           <img src="media/torpedo_swarm.webp" alt="">
         </video>
         <div class="wrap">
-          <p class="eyebrow">Free &middot; in your browser &middot; nothing to install</p>
-          <h1>Command armies of hundreds on land, at sea and in the air.</h1>
-          <p class="lede">A real-time strategy game of factories, engineers and huge battles. Build an economy, out-produce your opponent, and destroy their commander to win. Every unit's cost comes from a mathematical model, not guesswork.</p>
+          <p class="eyebrow"><i>Calculemus</i> &middot; free &middot; in your browser &middot; nothing to install</p>
+          <h1>Every shot simulated.</h1>
+          <p class="lede">A real-time strategy game built on a real war simulation: shells fly true arcs, turrets solve for lead and aircraft carry their momentum, across land, sea and air. Build an economy, out-produce your opponent, and destroy their commander to win. Every unit's cost comes from a mathematical model, not guesswork.</p>
           <div class="actions">
             <a class="button primary big" href="#play">Set up a match</a>
             <a class="button ghost big" href="?tutorial">New here? Play the tutorial</a>
@@ -841,9 +841,9 @@
     // and the AI match to watch (#watch). A # never starts the game.
     const playing = location.search.length > 1;
     // A local build (trunk serve) has the site's placeholders as they are, unfilled: show the
-    // repository's name in their place there. The published site has them filled already.
+    // game's name in their place there. The published site has them filled already.
     if (document.title.startsWith('__SITE')) {
-      const fill = (text) => text.replaceAll('__SITE_TITLE__', 'sim-engine (local build)').replaceAll('__SITE_NAME__', 'sim-engine');
+      const fill = (text) => text.replaceAll('__SITE_TITLE__', 'Calculus Belli (local build)').replaceAll('__SITE_NAME__', 'Calculus Belli');
       document.title = fill(document.title);
       for (const element of document.querySelectorAll('[data-title]')) element.dataset.title = fill(element.dataset.title);
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -933,7 +933,7 @@
       const size = Number(get('size'));
       const id = `${kind}_${size}km_${get('mapseed') || 1}`;
       const lines = [
-        '# A map file for sim-engine: a kind of map and its settings, from which the game generates',
+        '# A map file for Calculus Belli: a kind of map and its settings, from which the game generates',
         '# the map, the same on every machine. Play it from "Your own map file" on the setup page, or',
         '# with --map <this file> on the command line. See docs/map-files.md.',
         `id = "${id}"`,

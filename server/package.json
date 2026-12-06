@@ -1,8 +1,8 @@
 {
-  "name": "sim-engine-multiplayer",
+  "name": "calculus-belli",
   "private": true,
   "version": "0.1.0",
-  "description": "Relays orders between players of an online sim-engine match (lockstep over Cloudflare Durable Objects).",
+  "description": "Relays orders between players of an online Calculus Belli match (lockstep over Cloudflare Durable Objects).",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",

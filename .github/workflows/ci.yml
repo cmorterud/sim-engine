@@ -7,8 +7,9 @@ name: CI
 #   the determinism matrix, the browser build), the small soak when it changes something the
 #   soak plays, and the relay test and landscape pictures when it touches what they cover.
 #   Nothing is ever deployed from a pull request.
-# - A push to main: the same checks, Autotest, and the website: built for GitHub Pages beside the
-#   tests and published as soon as the checks pass, if that commit is still main's newest.
+# - A push to main: the same checks, Autotest, and the website: built beside the tests and
+#   published to Cloudflare (https://calculusbelli.com, with the online relay) as soon as the
+#   checks pass, if that commit is still main's newest; the old GitHub Pages address redirects.
 # - The nights: the full soak (07:17 UTC, with a second chance at 09:43) and coverage (05:11).
 # - A release tag (v*): the set pieces, rendered again into a pull request.
 # - By hand (Actions tab, or `gh workflow run ci.yml -f run=<what>`): `checks` (the default,
@@ -590,6 +591,7 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           cargo build --locked --release --test online_test
+          mkdir -p dist  # the site's files, which the Worker also serves; the relay needs none
           (cd server && npx wrangler dev --port 8787 --ip 127.0.0.1 > ../wrangler.log 2>&1 &)
           for i in $(seq 90); do curl -sf http://127.0.0.1:8787/api/health && break; sleep 1; done
           RELAY_URL=http://127.0.0.1:8787 cargo test --locked --release --test online_test -- --nocapture
@@ -764,9 +766,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The website, https://codymorterud.com/sim-engine/: built for GitHub Pages beside the tests on
-  # each push to main, so that it is ready the moment they pass.
-  pages-build:
+  # The website, https://calculusbelli.com (data/site.toml's url): built beside the tests on each
+  # push to main, so that it is ready the moment they pass, and served by Cloudflare with the
+  # online relay (server/wrangler.toml).
+  site-build:
     name: Build for the browser
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.run == 'pages') }}
     runs-on: ubuntu-latest
@@ -809,9 +812,9 @@ jobs:
           curl -fsSL --retry 3 "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | sudo tar -xz -C /usr/local/bin trunk
           trunk --version
 
-      # The page lives under /sim-engine/ on GitHub Pages, so its files are linked from there.
+      # The site is the whole of its domain, so its files are linked from the root.
       - name: Build
-        run: trunk build --release --locked --public-url /sim-engine/
+        run: trunk build --release --locked --public-url /
 
       # The landing page names the commit it was built from, and links to it: the one checked
       # out above, so what it names is what was built.
@@ -845,41 +848,69 @@ jobs:
           ! grep -q "<title>__SITE_" dist/index.html
           test -s dist/units/index.html && test -s dist/scenarios/index.html && test -s dist/sitemap.xml
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist
+          retention-days: 7
+
+      # The old address, https://codymorterud.com/sim-engine/ (GitHub Pages), sends every page on
+      # to the same page at the new one, keeping the rest of the address, so old links still work.
+      # GitHub Pages serves 404.html for any address it has no file for, so that one page covers
+      # them all.
+      - name: The old address's redirect
+        run: |
+          url=$(sed -n 's/^url = "\(.*\)\/"$/\1/p' data/site.toml)
+          test -n "$url"
+          mkdir redirect
+          cat > redirect/index.html <<EOF
+          <!DOCTYPE html>
+          <html lang="en"><head><meta charset="utf-8">
+          <title>Moved to $url</title>
+          <meta name="robots" content="noindex">
+          <link rel="canonical" href="$url/">
+          <meta http-equiv="refresh" content="0; url=$url/">
+          <script>location.replace('$url' + location.pathname.replace(/^\/sim-engine/, '') + location.search + location.hash);</script>
+          </head><body><p>The game has moved to <a href="$url/">$url</a>.</p></body></html>
+          EOF
+          cp redirect/index.html redirect/404.html
+          cat redirect/index.html
+
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: redirect
 
   # Published only once every check main requires has passed on this commit, and only if it is
   # still main's newest, so that a broken build or an older one never replaces what is there.
   # The soak does not hold it back: each pull request played its smaller soak before it merged,
   # and the full soak runs nightly. A publish run by hand (`-f run=pages`) skips the checks.
-  pages-deploy:
+  # It deploys the site and the relay as one Cloudflare Worker (server/wrangler.toml), with the
+  # repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (server/README.md).
+  site-deploy:
     name: Publish
-    needs: [pages-build, provenance, build-and-test, release-gate, determinism-summary, browser-build, relay]
+    needs: [site-build, provenance, build-and-test, release-gate, determinism-summary, browser-build, relay]
     if: >-
-      ${{ !cancelled() && needs.pages-build.result == 'success'
+      ${{ !cancelled() && needs.site-build.result == 'success'
       && (inputs.run == 'pages'
           || needs.provenance.result == 'success' && needs.build-and-test.result == 'success'
              && needs.release-gate.result == 'success' && needs.determinism-summary.result == 'success'
              && needs.browser-build.result == 'success'
              && (needs.relay.result == 'success' || needs.relay.result == 'skipped')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     # One publish at a time, never cut off partway; a newer one waits in place of an older.
     concurrency:
-      group: pages
+      group: site
       cancel-in-progress: false
     permissions:
       contents: read
-      pages: write
-      id-token: write
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: cloudflare
+      url: https://calculusbelli.com/
     outputs:
-      published: ${{ steps.newest.outputs.publish == 'true' && steps.deployment.outcome == 'success' }}
+      published: ${{ steps.newest.outputs.publish == 'true' && steps.deploy.outcome == 'success' }}
     steps:
       - id: newest
         env:
@@ -893,8 +924,55 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - id: deployment
+      - uses: actions/checkout@v7
         if: steps.newest.outputs.publish == 'true'
+
+      - uses: actions/download-artifact@v8
+        if: steps.newest.outputs.publish == 'true'
+        with:
+          name: site
+          path: dist
+
+      - uses: actions/setup-node@v5
+        if: steps.newest.outputs.publish == 'true'
+        with:
+          node-version: 22
+
+      - id: deploy
+        if: steps.newest.outputs.publish == 'true'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (server/README.md) to publish."
+            exit 1
+          fi
+          npm ci
+          npx wrangler deploy | tee deploy.txt
+          echo "Published to https://calculusbelli.com/" >> "$GITHUB_STEP_SUMMARY"
+
+  # Once the new address is live, the old one (GitHub Pages) becomes a redirect to it.
+  pages-redirect:
+    name: Redirect the old address
+    needs: [site-deploy]
+    if: ${{ !cancelled() && needs.site-deploy.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
         uses: actions/deploy-pages@v5
 
   # Once a publish is live, it becomes a release: the tag release-YYYY.MM.DD.N on the commit
@@ -903,8 +981,8 @@ jobs:
   # workflow, so a release never sets off another run.
   release:
     name: Stamp the release
-    needs: [pages-build, pages-deploy]
-    if: ${{ !cancelled() && needs.pages-deploy.outputs.published == 'true' }}
+    needs: [site-build, site-deploy]
+    if: ${{ !cancelled() && needs.site-deploy.outputs.published == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -917,7 +995,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.pages-build.outputs.version }}
+          VERSION: ${{ needs.site-build.outputs.version }}
         run: |
           tag="release-$VERSION"
           # Two publishes picking the same number is all but impossible, as they go one at a

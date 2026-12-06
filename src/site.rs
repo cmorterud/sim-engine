@@ -15,6 +15,8 @@ use crate::unit_database::escape;
 #[derive(Debug, Clone, Deserialize)]
 pub struct Site {
     pub name: String,
+    /// The motto, shown beside the name.
+    pub motto: String,
     /// The published site's address, ending in a slash.
     pub url: String,
     pub tagline: String,
@@ -134,6 +136,12 @@ impl Site {
             .replace("__SITE_URL__", &escape(&self.url))
     }
 
+    /// The site's address as people write it: no scheme and no closing slash.
+    pub fn bare_address(&self) -> &str {
+        let url = self.url.strip_prefix("https://").unwrap_or(&self.url);
+        url.strip_suffix('/').unwrap_or(url)
+    }
+
     /// The sitemap: the pages a search engine should know, all under the site's address.
     pub fn sitemap(&self, paths: &[&str], last_modified: Option<&str>) -> String {
         let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
@@ -195,6 +203,14 @@ mod tests {
         let site = site();
         assert!(site.url.starts_with("https://") && site.url.ends_with('/'), "{}", site.url);
         assert!((50..=170).contains(&site.description.len()), "description is {} characters", site.description.len());
+        assert!(!site.motto.is_empty());
+    }
+
+    #[test]
+    fn the_bare_address_drops_the_scheme_and_closing_slash() {
+        let mut site = site().clone();
+        site.url = "https://example.com/game/".into();
+        assert_eq!(site.bare_address(), "example.com/game");
     }
 
     #[test]

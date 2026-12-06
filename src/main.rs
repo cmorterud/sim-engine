@@ -1962,7 +1962,7 @@ fn run_landscape(seed: u64, options: &Options, map_source: &MapSource, directory
         return cannot_start(&format!("cannot make {}: {error}", directory.display()));
     }
     let event_loop = EventLoop::new().expect("event loop starts");
-    let window = Arc::new(WindowBuilder::new().with_title("sim-engine landscape").with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
+    let window = Arc::new(WindowBuilder::new().with_title(format!("{} landscape", sim_engine::site::site().name)).with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
     let size = window.inner_size();
     let mut renderer = Renderer::new(Arc::clone(&window), &map.heights, None);
     renderer.set_water_level(map.water_level);
@@ -2051,7 +2051,7 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
         }
     }
     let event_loop = EventLoop::new().expect("event loop starts");
-    let window = Arc::new(WindowBuilder::new().with_title("sim-engine polish").with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
+    let window = Arc::new(WindowBuilder::new().with_title(format!("{} polish", sim_engine::site::site().name)).with_inner_size(LogicalSize::new(1440.0, 900.0)).build(&event_loop).expect("window opens"));
     let size = window.inner_size();
     let mut profiles = Vec::new();
     for view in views.view.iter().filter(|view| wanted(&view.name)) {
@@ -2239,7 +2239,7 @@ fn run_set_pieces(options: &Options, directory: &std::path::Path) {
     let fps = options.set_pieces_fps.unwrap_or(20.0);
     let event_loop = EventLoop::new().expect("event loop starts");
     let [width, height] = options.set_pieces_size.unwrap_or([1440, 900]);
-    let window = Arc::new(WindowBuilder::new().with_title("sim-engine set pieces").with_inner_size(winit::dpi::PhysicalSize::new(width, height)).build(&event_loop).expect("window opens"));
+    let window = Arc::new(WindowBuilder::new().with_title(format!("{} set pieces", sim_engine::site::site().name)).with_inner_size(winit::dpi::PhysicalSize::new(width, height)).build(&event_loop).expect("window opens"));
     let size = window.inner_size();
     for piece in pieces.iter().filter(|piece| wanted(&piece.name)) {
         // A map's own looks (climate, trees, rocks) go with it, on a map.
@@ -2548,7 +2548,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     let replay_figures = replay.map(sim_engine::observer::backfill);
 
     let event_loop = EventLoop::new().expect("event loop starts");
-    let builder = WindowBuilder::new().with_title("sim-engine");
+    let builder = WindowBuilder::new().with_title(sim_engine::site::site().name.as_str());
     #[cfg(not(target_arch = "wasm32"))]
     let builder = builder.with_inner_size(LogicalSize::new(1440.0, 900.0));
     // In the browser, a canvas the page sizes, which keeps the keys and right-clicks it is given.
@@ -4033,7 +4033,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             let blue = session.current.units.iter().filter(|unit| unit.team == Team::Blue).count();
                             let red = session.current.units.len() - blue;
                             window.set_title(&format!(
-                                "sim-engine | {fps:.0} FPS | tick {tick_ms:.1} ms | Blue {blue} vs Red {red} visible | {} shells | {} selected | {:?}",
+                                "{} | {fps:.0} FPS | tick {tick_ms:.1} ms | Blue {blue} vs Red {red} visible | {} shells | {} selected | {:?}",
+                                sim_engine::site::site().name,
                                 session.current.projectiles.len(),
                                 selection.selected().len(),
                                 renderer.backend(),

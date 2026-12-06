@@ -1,8 +1,21 @@
-# The relay for online matches. Deploy with `npx wrangler deploy` from this folder after
-# `npx wrangler login`; see server/README.md.
-name = "sim-engine-multiplayer"
+# The website and the relay for online matches, as one Worker on one address,
+# https://calculusbelli.com: the site's files (trunk's build, finished by examples/site.rs, in
+# ../dist) are served as static assets, and only /api/* runs the relay's code (src/index.ts).
+# CI deploys it from main once every required check passes (the Publish job in
+# .github/workflows/ci.yml); see server/README.md to deploy it by hand.
+name = "calculus-belli"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
+
+[assets]
+# Built by CI before it deploys; an empty folder is enough for `wrangler dev` and the relay tests.
+directory = "../dist"
+# Only the relay's routes run the Worker. Everything else is a file of the site, or a 404.
+run_worker_first = ["/api/*"]
+
+[[routes]]
+pattern = "calculusbelli.com"
+custom_domain = true
 
 [[durable_objects.bindings]]
 name = "MATCH"
