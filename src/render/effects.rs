@@ -194,6 +194,16 @@ fn noise(seed: u64) -> f64 {
     (value >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// How long after the tick it struck in a shell's burst is drawn, in seconds: a share of one
+/// tick, from its id. The simulation only says a shell struck at some moment since the tick
+/// before, and every shell that struck in the same tick would otherwise burst at the same
+/// instant, so that several guns firing together at one target went off as one stacked
+/// explosion. Each is drawn at its own moment within the tick instead. Drawing only: the
+/// damage, and so the balance, is the simulation's, as it was.
+fn strike_offset(id: SimId) -> f64 {
+    noise(u64::from(id.0) ^ 0x5717_ce0f) / crate::sim::blueprints::TICKS_PER_SECOND as f64
+}
+
 fn raw_point(x: i32, y: i32, z: i32) -> [f64; 3] {
     [f64::from(x) * RAW_TO_WORLD, f64::from(y) * RAW_TO_WORLD, f64::from(z) * RAW_TO_WORLD]
 }
@@ -1038,7 +1048,7 @@ impl Effects {
                 direction,
                 length: 7.0 + (0.12 * splash).min(8.0),
                 width: 18.0 + (0.55 * splash).min(24.0),
-                born: arrival,
+                born: arrival + strike_offset(hit.projectile),
                 life: 0.30,
                 color,
             });
@@ -1053,6 +1063,7 @@ impl Effects {
                 Some(struck) => (struck, arrival),
                 None => (last_seen, time),
             };
+            let time = time + strike_offset(projectile.id);
             let least: f32 = match projectile.kind {
                 ProjectileKind::Shell | ProjectileKind::Beam => 2.5,
                 ProjectileKind::Discharge => 8.0,
@@ -1130,8 +1141,10 @@ impl Effects {
             let from = raw_point(from[0], from[1], from[2]);
             let shooter = current.units.binary_search_by_key(&struck.source, |unit| unit.id).ok().map(|index| &current.units[index]);
             let from = shooter.and_then(|unit| looks.get(usize::from(unit.blueprint)).map(|look| super::instances::laser_muzzle(look, unit, from, to))).unwrap_or(from);
-            self.beams.push_back(LaserBeam { from, to, born: arrival, color: team.map(|channel| channel + (1.0 - channel) * LASER_WHITEN) });
-            self.explode(to, 3.0, arrival, u64::from(struck.id.0));
+            // Beams fired in the same tick flash one after another within it, as shells burst.
+            let born = arrival + strike_offset(struck.id);
+            self.beams.push_back(LaserBeam { from, to, born, color: team.map(|channel| channel + (1.0 - channel) * LASER_WHITEN) });
+            self.explode(to, 3.0, born, u64::from(struck.id.0));
         }
         // A unit that dies leaves a wreck where it stood. One that only goes out of sight does not,
         // nor a remembered structure found gone: it died out of sight, long since.
@@ -2019,11 +2032,12 @@ mod tests {
         }
         assert_eq!(effects.flashes.len(), 1);
         assert_eq!(effects.flashes[0].at, [155.0, 0.0, 5.0]);
+        let flash = 0.2 + strike_offset(shell.id);
         assert_eq!(count(&mut effects, 0.15, Shape::MuzzleFlash), 0);
-        assert_eq!(count(&mut effects, 0.21, Shape::MuzzleFlash), 1);
-        assert_eq!(count(&mut effects, 0.21, Shape::Fireball), 0);
+        assert_eq!(count(&mut effects, flash + 0.01, Shape::MuzzleFlash), 1);
+        assert_eq!(count(&mut effects, flash + 0.01, Shape::Fireball), 0);
         assert!(effects.scars.is_empty());
-        assert_eq!(count(&mut effects, 0.51, Shape::MuzzleFlash), 0);
+        assert_eq!(count(&mut effects, flash + 0.31, Shape::MuzzleFlash), 0);
     }
 
     /// A shell's last position is a tick's flight short of what it hits: its burst used to be
@@ -2042,7 +2056,7 @@ mod tests {
         effects.note_events(&before, &after, 0.1, &|_, _| 0.0, None, &[]);
         assert_eq!(count(&mut effects, 0.15, Shape::Fireball), 0, "not before it gets there");
         let mut out = InstanceBatches::default();
-        effects.build(0.21, [0.0; 3], &mut out);
+        effects.build(0.21 + strike_offset(struck.id), [0.0; 3], &mut out);
         let fireballs = out.shape(Shape::Fireball);
         assert_eq!(fireballs.len(), 1);
         assert_eq!(fireballs[0].model_matrix[3][0], 155.0, "where it struck, not 55 short");
@@ -2063,6 +2077,30 @@ mod tests {
         assert!((shells[0].model_matrix[3][0] - 127.5).abs() < 0.01, "halfway there");
     }
 
+    /// Shells from several guns that strike in the same tick burst one after another within
+    /// that tick, not all at once in one stacked explosion: each at its own moment, from its id,
+    /// none later than the next tick.
+    #[test]
+    fn shells_striking_in_the_same_tick_burst_at_their_own_moments_within_it() {
+        let ids = 10..30;
+        let mut before = snapshot(1);
+        before.projectiles = ids.clone().map(|id| shell(id, ProjectileKind::Shell)).collect();
+        let mut after = snapshot(2);
+        after.landed = ids.clone().map(|id| ProjectileView { x: 4096 * 102, ..shell(id, ProjectileKind::Shell) }).collect();
+        let mut effects = Effects::new();
+        effects.note_events(&before, &after, 0.1, &|_, _| 0.0, None, &[]);
+        let tick = 1.0 / crate::sim::blueprints::TICKS_PER_SECOND as f64;
+        let mut moments: Vec<f64> = effects.puffs.iter().filter(|puff| puff.shape == Shape::Fireball).map(|puff| puff.born).collect();
+        moments.sort_by(f64::total_cmp);
+        moments.dedup();
+        assert_eq!(moments.len(), ids.len(), "every shell at its own moment: {moments:?}");
+        assert!(moments.iter().all(|&moment| (0.2..0.2 + tick).contains(&moment)), "all within the tick: {moments:?}");
+        assert!(moments[moments.len() - 1] - moments[0] > tick * 0.5, "spread over it: {moments:?}");
+        // Seen frame by frame, no more than a few go off together.
+        let most = (0..20).map(|frame| 0.2 + tick * f64::from(frame) / 20.0).map(|time| moments.iter().filter(|&&moment| (time..time + tick / 20.0).contains(&moment)).count()).max();
+        assert!(most.unwrap() <= 4, "{moments:?}");
+    }
+
     #[test]
     fn a_shell_that_hits_bursts_into_fire_once() {
         let mut before = snapshot(1);
@@ -2071,7 +2109,7 @@ mod tests {
         let mut effects = Effects::new();
         effects.note_events(&before, &after, 0.0, &|_, _| 0.0, None, &[]);
         effects.note_events(&before, &after, 0.01, &|_, _| 0.0, None, &[]);
-        assert_eq!(count(&mut effects, 0.01, Shape::Fireball), 1, "one hit, however many frames show it");
+        assert_eq!(count(&mut effects, 0.11, Shape::Fireball), 1, "one hit, however many frames show it");
         assert_eq!(count(&mut effects, 5.0, Shape::Fireball), 0, "and it burns out");
         assert!(effects.is_empty());
     }
@@ -2092,7 +2130,7 @@ mod tests {
             effects.note_events(&before, &after, 0.0, &|_, _| 0.0, None, &[]);
             // It bursts when the snapshot it landed in is due.
             let due = 2.0 / crate::sim::blueprints::TICKS_PER_SECOND as f64;
-            count(&mut effects, due + 0.05, Shape::MuzzleFlash)
+            count(&mut effects, due + strike_offset(SimId(5)) + 0.05, Shape::MuzzleFlash)
         };
         assert!(sparks(Some(Team::Red)) > 0, "sparks off an enemy's armor");
         assert_eq!(sparks(None), 0, "none off bare ground");
