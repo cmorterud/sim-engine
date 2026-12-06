@@ -69,7 +69,7 @@ tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 wgpu = { version = "0.20", features = ["webgl"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Location", "UrlSearchParams", "Document", "HtmlDocument", "Element", "Node", "Url", "WebSocket", "MessageEvent", "CloseEvent", "Event", "Storage", "Worker", "WorkerOptions", "WorkerType", "Blob", "BlobPropertyBag", "DedicatedWorkerGlobalScope"] }
+web-sys = { version = "0.3", features = ["Window", "Location", "History", "UrlSearchParams", "Document", "HtmlDocument", "Element", "Node", "Url", "WebSocket", "MessageEvent", "CloseEvent", "Event", "Storage", "Worker", "WorkerOptions", "WorkerType", "Blob", "BlobPropertyBag", "DedicatedWorkerGlobalScope"] }
 # Timers for waiting on an online match to start (src/net/).
 js-sys = "0.3"
 # Sound through the browser's Web Audio.

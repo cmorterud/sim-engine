@@ -5,10 +5,16 @@
 // player who sent it and the turn it lands in. Every client applies a turn's commands in the
 // order given, which is slot order and then the order each player sent them.
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** How long a turn lasts: one simulation tick. */
 export const TURN_MS = 100;
+
+/** A player who drops for less than this does not pause the match: a blip, not a departure. */
+export const PAUSE_GRACE_MS = 2000;
+
+/** How long a match waits, paused, for a dropped player before it carries on without them. */
+export const RECONNECT_WAIT_MS = 60_000;
 
 /** How often clients report a world checksum, in ticks, matching the replay file's cadence. */
 export const HASH_EVERY = 100;
@@ -51,7 +57,11 @@ export type ServerMessage =
   | { t: "desync"; tick: number; checksums: { slot: number; checksum: string }[] }
   | { t: "ended"; reason: string }
   | { t: "error"; message: string }
-  | { t: "pong"; id: number };
+  | { t: "pong"; id: number }
+  /** The match is paused until these players come back, or until each one's wait runs out. */
+  | { t: "paused"; waiting: { slot: number; name: string; seconds_left: number }[] }
+  /** The match goes on: everyone is back, or the wait for those still away ran out. */
+  | { t: "resumed" };
 
 /** The most commands one player may send in a turn, and the largest message accepted. */
 export const MAX_COMMANDS_PER_TURN = 256;

@@ -1,6 +1,7 @@
 // Plays two fake clients through the relay under `wrangler dev`: create a match, both join, the
-// match starts, orders land in turns in slot order, a checksum mismatch is reported, and a
-// player who drops comes back to the whole log. Run with `npm test`.
+// match starts, orders land in turns in slot order, a checksum mismatch is reported, a player
+// who drops comes back to the whole log, and the match pauses while they are away. Run with
+// `npm test` (or set RELAY_PORT to use a `wrangler dev --var RECONNECT_WAIT_MS:4000` of your own).
 
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -11,13 +12,15 @@ import assert from "node:assert/strict";
 const PORT = Number(process.env.RELAY_PORT) || 8790 + Math.floor(Math.random() * 100);
 const BASE = `http://127.0.0.1:${PORT}`;
 const VERSION = "test-build";
+// The relay waits this long for a dropped player here, instead of a minute (RECONNECT_WAIT_MS).
+const WAIT_MS = 4000;
 let dev;
 
 before(async () => {
   if (process.env.RELAY_PORT) return;
   // The Worker serves the website's files from ../dist (wrangler.toml); the relay needs none.
   mkdirSync(new URL("../../dist", import.meta.url), { recursive: true });
-  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", `.wrangler/test-${PORT}`], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
+  dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", `.wrangler/test-${PORT}`, "--var", `RECONNECT_WAIT_MS:${WAIT_MS}`], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
   let log = "";
   dev.stdout.on("data", (d) => (log += d));
   dev.stderr.on("data", (d) => (log += d));
@@ -55,7 +58,7 @@ function client(id, token, url = `ws://127.0.0.1:${PORT}/api/matches/${id}/ws`) 
     inbox,
     async hello(name) {
       await opened;
-      socket.send(JSON.stringify({ t: "hello", protocol: 1, version: VERSION, name, token }));
+      socket.send(JSON.stringify({ t: "hello", protocol: 2, version: VERSION, name, token }));
     },
     send(message) {
       socket.send(JSON.stringify(message));
@@ -175,7 +178,7 @@ test("a client on another build is refused", async () => {
   const socket = new WebSocket(`ws://127.0.0.1:${PORT}/api/matches/${match.id}/ws`);
   await new Promise((resolve) => socket.addEventListener("open", resolve));
   const reply = new Promise((resolve) => socket.addEventListener("message", (e) => resolve(JSON.parse(e.data))));
-  socket.send(JSON.stringify({ t: "hello", protocol: 1, version: "other-build", name: "Old" }));
+  socket.send(JSON.stringify({ t: "hello", protocol: 2, version: "other-build", name: "Old" }));
   assert.match((await reply).message, /build test-build/);
 });
 
@@ -194,4 +197,65 @@ test("a host creates and joins a match in one WebSocket", async () => {
   assert.equal((await b.next((m) => m.t === "start")).settings.seed, 3);
   a.send({ t: "leave" });
   b.send({ t: "leave" });
+});
+
+/** Starts a two-player match and returns both clients once turns are flowing. */
+async function startedMatch() {
+  const match = await createMatch();
+  const a = client(match.id);
+  await a.hello("Ann");
+  await a.next((m) => m.t === "welcome");
+  const b = client(match.id);
+  await b.hello("Ben");
+  const welcomeB = await b.next((m) => m.t === "welcome");
+  await a.next((m) => m.t === "turn");
+  return { match, a, b, tokenB: welcomeB.token };
+}
+
+/** The highest turn number in a client's inbox so far. */
+const lastTurn = (c) => Math.max(-1, ...c.inbox.filter((m) => m.t === "turn").map((m) => m.turn));
+
+test("the match pauses for a player who drops, and goes on when they are back", async () => {
+  const { a, b, tokenB } = await startedMatch();
+  b.socket.close();
+  const paused = await a.next((m) => m.t === "paused", 5000);
+  assert.deepEqual(paused.waiting.map((w) => [w.slot, w.name]), [[1, "Ben"]]);
+  assert.ok(paused.waiting[0].seconds_left > 0 && paused.waiting[0].seconds_left <= WAIT_MS / 1000);
+
+  // While paused, no turns close.
+  const heldAt = lastTurn(a);
+  await sleep(600);
+  assert.ok(lastTurn(a) <= heldAt + 1, `turns went on while paused: ${heldAt} -> ${lastTurn(a)}`);
+
+  // Ben comes back: everyone hears the match resume, and turns flow again.
+  const back = client(null, tokenB, b.socket.url);
+  await back.hello("Ben");
+  await back.next((m) => m.t === "catchup");
+  await a.next((m) => m.t === "resumed", 3000);
+  const resumedAt = lastTurn(a);
+  await a.next((m) => m.t === "turn" && m.turn === resumedAt + 5, 3000);
+  a.send({ t: "leave" });
+  back.send({ t: "leave" });
+});
+
+test("after the wait runs out the match goes on without the missing player", async () => {
+  const { a, b } = await startedMatch();
+  b.socket.close();
+  await a.next((m) => m.t === "paused", 5000);
+  await a.next((m) => m.t === "resumed", WAIT_MS + 2000);
+  const at = lastTurn(a);
+  await a.next((m) => m.t === "turn" && m.turn === at + 5, 3000);
+  a.send({ t: "leave" });
+});
+
+test("a blip shorter than the grace does not pause the match", async () => {
+  const { a, b, tokenB } = await startedMatch();
+  b.socket.close();
+  const back = client(null, tokenB, b.socket.url);
+  await back.hello("Ben");
+  await back.next((m) => m.t === "welcome");
+  await sleep(2500);
+  assert.ok(!a.inbox.some((m) => m.t === "paused"), "a short drop paused the match");
+  a.send({ t: "leave" });
+  back.send({ t: "leave" });
 });
