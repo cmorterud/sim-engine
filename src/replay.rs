@@ -179,6 +179,15 @@ impl Replay {
         self.end = ReplayEnd { tick, checksum: None, result: world.match_result };
     }
 
+    /// `after_tick` for a world kept elsewhere, as in the browser's simulation worker: the
+    /// tick it reached, its checksum there when one is due, and its result.
+    pub fn after_tick_at(&mut self, tick: u32, checksum: Option<u64>, result: Option<MatchResult>) {
+        if let Some(checksum) = checksum.filter(|_| tick > self.end.tick && tick.is_multiple_of(CHECKSUM_INTERVAL)) {
+            self.checksums.push(checksum);
+        }
+        self.end = ReplayEnd { tick, checksum: None, result };
+    }
+
     /// Finishes the recording at `world`'s state, for saving.
     pub fn finish(&mut self, world: &SimWorld) {
         self.end = ReplayEnd { tick: world.current_tick, checksum: Some(world.compute_checksum()), result: world.match_result };

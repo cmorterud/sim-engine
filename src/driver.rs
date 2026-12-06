@@ -98,7 +98,7 @@ pub enum CommandSource {
 }
 
 /// Extra settings for `SimDriver::start_with`.
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct DriverOptions {
     /// Whose fog of war snapshots respect. `None` shows everything.
     pub viewer: Option<Team>,
@@ -112,7 +112,7 @@ pub struct DriverOptions {
 }
 
 /// The simulation's state when its thread ended.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DriverResult {
     pub tick: u32,
     pub checksum: u64,
@@ -543,30 +543,54 @@ fn source_done(world: &SimWorld, source: CommandSource) -> bool {
     }
 }
 
-/// The browser's driver: the simulation runs on the page's own thread, a tick at a time when
-/// one is due, whenever a frame asks for the latest snapshot.
+/// The browser's driver: the simulation runs in a Web Worker where the page can start one
+/// (`sim_worker`), and otherwise on the page's own thread, a tick at a time when one is due,
+/// whenever a frame asks for the latest snapshot.
 #[cfg(target_arch = "wasm32")]
 pub struct SimDriver {
-    state: std::cell::RefCell<Inline>,
+    mode: std::cell::RefCell<Mode>,
 }
 
 #[cfg(target_arch = "wasm32")]
-struct Inline {
+enum Mode {
+    Inline(Box<Inline>),
+    /// In a worker, with what it takes to start the match again on the page should it fail.
+    Worker(Box<Remote>),
+}
+
+/// A match in a worker, as the page sees it.
+#[cfg(target_arch = "wasm32")]
+struct Remote {
+    worker: crate::sim_worker::Remote,
+    recipe: crate::sim_worker::MatchRecipe,
+    source: CommandSource,
+    paced: bool,
+    options: DriverOptions,
+    /// The page's copy of the recording, from what each tick in the worker applied.
+    recording: Option<Replay>,
+    record_header: Option<ReplayHeader>,
+}
+
+/// The page's own simulation, or the worker's, which runs the same one.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct Inline {
     world: SimWorld,
     source: CommandSource,
     opening: Vec<SimCommand>,
     brains: Vec<AiBrain>,
     director: Option<Director>,
     viewer: Option<Team>,
-    speed: u32,
+    pub(crate) speed: u32,
     linger: bool,
     paced: bool,
-    paused: bool,
-    finished: bool,
-    pending: Vec<SimCommand>,
-    snapshots: std::collections::VecDeque<Arc<SimSnapshot>>,
+    pub(crate) paused: bool,
+    pub(crate) finished: bool,
+    pub(crate) pending: Vec<SimCommand>,
+    pub(crate) snapshots: std::collections::VecDeque<Arc<SimSnapshot>>,
+    /// In the worker, what each tick behind `snapshots` applied, one for each snapshot.
+    pub(crate) ticks: Option<std::collections::VecDeque<Option<crate::sim_worker::Tick>>>,
     next_tick: Instant,
-    tick_micros: u32,
+    pub(crate) tick_micros: u32,
     recording: Option<Replay>,
     /// A replay's copies for seeking, and the seek asked for and the one under way.
     timeline: Option<Timeline>,
@@ -578,7 +602,7 @@ struct Inline {
 
 #[cfg(target_arch = "wasm32")]
 impl SimDriver {
-    /// Starts the simulation. `paced` runs at 10 Hz; otherwise each frame runs a tick.
+    /// Starts the simulation on the page. `paced` runs at 10 Hz; otherwise each frame runs a tick.
     pub fn start(scenario: Scenario, source: CommandSource, paced: bool) -> Self {
         Self::start_with(scenario, source, paced, DriverOptions::default())
     }
@@ -590,6 +614,183 @@ impl SimDriver {
     /// `start_with`, recording every command applied into a replay with this header, when
     /// there is one (`SimDriver::replay`).
     pub fn start_recorded(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions, record_header: Option<ReplayHeader>) -> Self {
+        Self { mode: std::cell::RefCell::new(Mode::Inline(Box::new(Inline::new(scenario, source, paced, options, record_header, false)))) }
+    }
+
+    /// Starts an online match on the page: ticks run as their turns arrive from the relay, and
+    /// commands sent go to the relay. Pausing and speed do nothing online.
+    pub fn start_online(scenario: Scenario, online: OnlineMatch, viewer: Option<Team>) -> Self {
+        let mut state = Inline::new(scenario, CommandSource::Player, true, DriverOptions { viewer, ..DriverOptions::default() }, None, false);
+        state.online = Some(online);
+        Self { mode: std::cell::RefCell::new(Mode::Inline(Box::new(state))) }
+    }
+
+    /// `start_recorded`, with the simulation in a Web Worker, built there again from `recipe`,
+    /// which must be what built `scenario`. On the page where no worker can start or run it,
+    /// and for a replay, which seeks on the page.
+    pub fn start_in_worker(recipe: crate::sim_worker::MatchRecipe, scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions, record_header: Option<ReplayHeader>) -> Self {
+        match crate::sim_worker::Remote::start(recipe.clone(), &scenario, source, paced, options) {
+            Some(worker) => {
+                let recording = record_header.clone().map(Replay::new);
+                Self { mode: std::cell::RefCell::new(Mode::Worker(Box::new(Remote { worker, recipe, source, paced, options, recording, record_header }))) }
+            }
+            None => {
+                if !matches!(source, CommandSource::Replay(_)) {
+                    log::warn!("no worker for the simulation: it runs on the page");
+                }
+                Self::start_recorded(scenario, source, paced, options, record_header)
+            }
+        }
+    }
+
+    /// Whether the simulation runs in a worker.
+    pub fn in_worker(&self) -> bool {
+        matches!(*self.mode.borrow(), Mode::Worker(..))
+    }
+
+    /// Where the worker has failed, the match starts again on the page.
+    fn fall_back(&self) {
+        let mode = self.mode.borrow();
+        let Mode::Worker(remote) = &*mode else {
+            return;
+        };
+        let Some(why) = remote.worker.failure() else {
+            return;
+        };
+        log::warn!("the simulation's worker failed ({why}): it runs on the page");
+        let (source, paced, options, header) = (remote.source, remote.paced, remote.options, remote.record_header.clone());
+        let built = remote.recipe.scenario();
+        drop(mode);
+        match built {
+            Ok(scenario) => *self.mode.borrow_mut() = Mode::Inline(Box::new(Inline::new(scenario, source, paced, options, header, false))),
+            Err(why) => log::error!("the match cannot be built again: {why}"),
+        }
+    }
+
+    /// The match so far, as a replay, if it is being recorded.
+    pub fn replay(&self) -> Option<Replay> {
+        match &*self.mode.borrow() {
+            Mode::Inline(state) => state.recording.clone(),
+            Mode::Worker(remote) => remote.recording.clone(),
+        }
+    }
+
+    pub fn send(&self, command: SimCommand) {
+        match &mut *self.mode.borrow_mut() {
+            Mode::Inline(state) => state.pending.push(command),
+            Mode::Worker(remote) => remote.worker.send(command),
+        }
+    }
+
+    /// The oldest snapshot not yet taken: on the page, after running a tick if one is due.
+    pub fn try_snapshot(&self) -> Option<Arc<SimSnapshot>> {
+        self.fall_back();
+        match &mut *self.mode.borrow_mut() {
+            Mode::Inline(state) => {
+                state.advance();
+                state.snapshots.pop_front()
+            }
+            Mode::Worker(remote) => {
+                let (snapshot, tick) = remote.worker.try_snapshot()?;
+                if let (Some(replay), Some(tick)) = (&mut remote.recording, tick) {
+                    replay.record(snapshot.tick - 1, &tick.given);
+                    replay.after_tick_at(snapshot.tick, tick.checksum, snapshot.match_result);
+                }
+                Some(snapshot)
+            }
+        }
+    }
+
+    /// Stops or restarts the clock. While paused no tick runs, and commands wait for the next.
+    pub fn set_paused(&self, paused: bool) {
+        match &mut *self.mode.borrow_mut() {
+            Mode::Inline(state) => state.paused = paused,
+            Mode::Worker(remote) => remote.worker.set_paused(paused),
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        match &*self.mode.borrow() {
+            Mode::Inline(state) => state.paused,
+            Mode::Worker(remote) => remote.worker.is_paused(),
+        }
+    }
+
+    /// Changes whose sight the snapshots show, at once, even while paused.
+    pub fn set_viewer(&self, viewer: Option<Team>) {
+        match &mut *self.mode.borrow_mut() {
+            Mode::Inline(state) => state.set_viewer(viewer),
+            Mode::Worker(remote) => remote.worker.set_viewer(viewer),
+        }
+    }
+
+    pub fn viewer(&self) -> Option<Team> {
+        match &*self.mode.borrow() {
+            Mode::Inline(state) => state.viewer,
+            Mode::Worker(remote) => remote.worker.viewer(),
+        }
+    }
+
+    /// Sets how many ticks run for each tick of real time, from 1 to `MAX_SPEED`.
+    pub fn set_speed(&self, speed: u32) {
+        match &mut *self.mode.borrow_mut() {
+            Mode::Inline(state) => state.speed = speed.clamp(1, MAX_SPEED),
+            Mode::Worker(remote) => remote.worker.set_speed(speed),
+        }
+    }
+
+    pub fn speed(&self) -> u32 {
+        match &*self.mode.borrow() {
+            Mode::Inline(state) => state.speed,
+            Mode::Worker(remote) => remote.worker.speed(),
+        }
+    }
+
+    /// Goes to a tick of a replay, a frame's worth of work at a time. A newer seek replaces
+    /// one under way. Only a replay seeks, and a replay plays on the page.
+    pub fn seek(&self, tick: u32) {
+        if let Mode::Inline(state) = &mut *self.mode.borrow_mut() {
+            if state.timeline.is_some() {
+                state.seek_asked = Some(tick);
+            }
+        }
+    }
+
+    /// Whether a seek is under way.
+    pub fn seeking(&self) -> bool {
+        match &*self.mode.borrow() {
+            Mode::Inline(state) => state.seek_asked.is_some() || state.seek_to.is_some(),
+            Mode::Worker(_) => false,
+        }
+    }
+
+    pub fn last_tick_micros(&self) -> u32 {
+        match &*self.mode.borrow() {
+            Mode::Inline(state) => state.tick_micros,
+            Mode::Worker(remote) => remote.worker.last_tick_micros(),
+        }
+    }
+
+    pub fn is_finished(&self) -> bool {
+        match &*self.mode.borrow() {
+            Mode::Inline(state) => state.finished,
+            Mode::Worker(remote) => remote.worker.is_finished(),
+        }
+    }
+
+    /// Stops the simulation and returns its final state.
+    pub fn finish(self) -> DriverResult {
+        match self.mode.into_inner() {
+            Mode::Inline(state) => state.result(),
+            Mode::Worker(remote) => remote.worker.finish(),
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Inline {
+    /// `report` keeps what each tick applied beside its snapshot, for the worker to send.
+    pub(crate) fn new(scenario: Scenario, source: CommandSource, paced: bool, options: DriverOptions, record_header: Option<ReplayHeader>, report: bool) -> Self {
         let Scenario { mut world, opening_commands } = scenario;
         let mut brains = brains_for(&world, source);
         let mut director = director_for(&world, source);
@@ -610,123 +811,66 @@ impl SimDriver {
         }
         let first = snapshot_of(&world, options.viewer, director.as_ref());
         Self {
-            state: std::cell::RefCell::new(Inline {
-                world,
-                source,
-                opening: opening_commands,
-                brains,
-                director,
-                viewer: options.viewer,
-                speed: 1,
-                linger: options.linger,
-                paced,
-                paused: options.start_paused,
-                finished: false,
-                pending: Vec::new(),
-                snapshots: std::collections::VecDeque::from([first]),
-                next_tick: Instant::now(),
-                tick_micros: 0,
-                recording,
-                timeline,
-                seek_asked: None,
-                seek_to: None,
-                online: None,
-            }),
+            world,
+            source,
+            opening: opening_commands,
+            brains,
+            director,
+            viewer: options.viewer,
+            speed: 1,
+            linger: options.linger,
+            paced,
+            paused: options.start_paused,
+            finished: false,
+            pending: Vec::new(),
+            snapshots: std::collections::VecDeque::from([first]),
+            ticks: report.then(|| std::collections::VecDeque::from([None])),
+            next_tick: Instant::now(),
+            tick_micros: 0,
+            recording,
+            timeline,
+            seek_asked: None,
+            seek_to: None,
+            online: None,
         }
     }
 
-    /// Starts an online match: ticks run as their turns arrive from the relay, and commands
-    /// sent go to the relay. Pausing and speed do nothing online.
-    pub fn start_online(scenario: Scenario, online: OnlineMatch, viewer: Option<Team>) -> Self {
-        let driver = Self::start_with(scenario, CommandSource::Player, true, DriverOptions { viewer, ..DriverOptions::default() });
-        driver.state.borrow_mut().online = Some(online);
-        driver
-    }
-
-    /// The match so far, as a replay, if it is being recorded.
-    pub fn replay(&self) -> Option<Replay> {
-        self.state.borrow().recording.clone()
-    }
-
-    pub fn send(&self, command: SimCommand) {
-        self.state.borrow_mut().pending.push(command);
-    }
-
-    /// Runs a tick if one is due, then hands over the oldest snapshot not yet taken.
-    pub fn try_snapshot(&self) -> Option<Arc<SimSnapshot>> {
-        let mut state = self.state.borrow_mut();
-        state.advance();
-        state.snapshots.pop_front()
-    }
-
-    /// Stops or restarts the clock. While paused no tick runs, and commands wait for the next.
-    pub fn set_paused(&self, paused: bool) {
-        self.state.borrow_mut().paused = paused;
-    }
-
-    pub fn is_paused(&self) -> bool {
-        self.state.borrow().paused
-    }
-
-    /// Changes whose sight the snapshots show, at once, even while paused.
-    pub fn set_viewer(&self, viewer: Option<Team>) {
-        let mut state = self.state.borrow_mut();
-        if state.viewer != viewer {
-            state.viewer = viewer;
-            let snapshot = snapshot_of(&state.world, viewer, state.director.as_ref());
-            state.snapshots.push_back(snapshot);
+    /// Queues a snapshot of the world, with what the tick behind it applied, if it ran one.
+    fn push_snapshot(&mut self, tick: Option<crate::sim_worker::Tick>) {
+        self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));
+        if let Some(ticks) = &mut self.ticks {
+            ticks.push_back(tick);
         }
     }
 
-    pub fn viewer(&self) -> Option<Team> {
-        self.state.borrow().viewer
-    }
-
-    /// Sets how many ticks run for each tick of real time, from 1 to `MAX_SPEED`.
-    pub fn set_speed(&self, speed: u32) {
-        self.state.borrow_mut().speed = speed.clamp(1, MAX_SPEED);
-    }
-
-    pub fn speed(&self) -> u32 {
-        self.state.borrow().speed
-    }
-
-    /// Goes to a tick of a replay, a frame's worth of work at a time. A newer seek replaces
-    /// one under way. Only a replay seeks.
-    pub fn seek(&self, tick: u32) {
-        let mut state = self.state.borrow_mut();
-        if state.timeline.is_some() {
-            state.seek_asked = Some(tick);
+    /// Shows another side's sight from the next snapshot, which comes at once.
+    pub(crate) fn set_viewer(&mut self, viewer: Option<Team>) {
+        if self.viewer != viewer {
+            self.viewer = viewer;
+            self.push_snapshot(None);
         }
     }
 
-    /// Whether a seek is under way.
-    pub fn seeking(&self) -> bool {
-        let state = self.state.borrow();
-        state.seek_asked.is_some() || state.seek_to.is_some()
+    pub(crate) fn result(&self) -> DriverResult {
+        DriverResult { tick: self.world.current_tick, checksum: self.world.compute_checksum() }
     }
 
-    pub fn last_tick_micros(&self) -> u32 {
-        self.state.borrow().tick_micros
+    /// Milliseconds until the next tick is due: a short wait while paused or done, to hear
+    /// orders and changes of view promptly.
+    pub(crate) fn wait_ms(&self) -> i32 {
+        if self.paused || self.finished || source_done(&self.world, self.source) {
+            return 20;
+        }
+        if !self.paced {
+            return 0;
+        }
+        self.next_tick.saturating_duration_since(Instant::now()).as_millis().min(1_000) as i32
     }
 
-    pub fn is_finished(&self) -> bool {
-        self.state.borrow().finished
-    }
-
-    /// Stops the simulation and returns its final state.
-    pub fn finish(self) -> DriverResult {
-        let state = self.state.into_inner();
-        DriverResult { tick: state.world.current_tick, checksum: state.world.compute_checksum() }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Inline {
     /// Runs the ticks that are due, if any: at most one a frame at normal speed, and when sped
     /// up, at most the speed's worth and no more than `FRAME_TICK_BUDGET` of work, so slow
     /// ticks slow the game instead of stalling the page to catch up.
-    fn advance(&mut self) {
+    pub(crate) fn advance(&mut self) {
         const FRAME_TICK_BUDGET: Duration = Duration::from_millis(12);
         let started = Instant::now();
         if let Some(online) = self.online.as_mut() {
@@ -758,7 +902,7 @@ impl Inline {
                 while !arrived && started.elapsed() < FRAME_TICK_BUDGET {
                     arrived = timeline.advance_towards(&mut self.world, target, 5);
                 }
-                self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));
+                self.push_snapshot(None);
                 if arrived {
                     self.seek_to = None;
                     self.finished = false;
@@ -790,6 +934,7 @@ impl Inline {
         }
         let started = Instant::now();
         // A finished match stays on screen until the player leaves it.
+        let mut ran = None;
         if self.world.match_result.is_none() {
             let commands = std::mem::take(&mut self.pending);
             let given = step(&mut self.world, self.source, &self.opening, commands, &mut self.brains, &mut self.director);
@@ -797,9 +942,13 @@ impl Inline {
             if let Some(timeline) = &mut self.timeline {
                 timeline.note(&self.world);
             }
+            if self.ticks.is_some() {
+                let checksum = self.world.current_tick.is_multiple_of(crate::replay::CHECKSUM_INTERVAL).then(|| self.world.compute_checksum());
+                ran = Some(crate::sim_worker::Tick { given, checksum });
+            }
         }
         self.tick_micros = started.elapsed().as_micros() as u32;
-        self.snapshots.push_back(snapshot_of(&self.world, self.viewer, self.director.as_ref()));
+        self.push_snapshot(ran);
         let interval = tick_interval(self.speed);
         self.next_tick = if self.next_tick + interval > now { self.next_tick + interval } else { now + interval };
         true

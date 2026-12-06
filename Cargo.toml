@@ -24,12 +24,14 @@ glam = "0.27"
 twox-hash = "1.6"
 
 # Unit data files
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 toml = "0.8"
 
 # Replay files: gzip'd JSON (src/replay.rs).
 serde_json = "1"
 flate2 = "1"
+# The browser's simulation worker's messages (src/sim_worker.rs): compact bytes.
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 
 # Menus, resource bar, and overlays
 egui = "0.28"
@@ -56,7 +58,7 @@ tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 wgpu = { version = "0.20", features = ["webgl"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Location", "UrlSearchParams", "Document", "HtmlDocument", "Element", "Node", "Url", "WebSocket", "MessageEvent", "CloseEvent", "Event", "Storage"] }
+web-sys = { version = "0.3", features = ["Window", "Location", "UrlSearchParams", "Document", "HtmlDocument", "Element", "Node", "Url", "WebSocket", "MessageEvent", "CloseEvent", "Event", "Storage", "Worker", "WorkerOptions", "WorkerType", "Blob", "BlobPropertyBag", "DedicatedWorkerGlobalScope"] }
 # Timers for waiting on an online match to start (src/net/).
 js-sys = "0.3"
 # Sound through the browser's Web Audio.

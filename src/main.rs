@@ -11,6 +11,7 @@ use sim_engine::ai::{advance_ai_vs_ai, AiBrain, Difficulty};
 use sim_engine::ai_strategy::Strategy;
 use sim_engine::driver::{CommandSource, DriverOptions, DriverResult, SimDriver, TICK_DURATION};
 use sim_engine::replay::{MapRef, Replay};
+use sim_engine::sim_worker::MatchRecipe;
 use sim_engine::audio::{self, AttackAlarm, SoundEngine, SoundSettings};
 use sim_engine::input::feedback::{MarkerKind, OrderFeedback};
 use sim_engine::input::hotkeys;
@@ -371,6 +372,8 @@ struct Options {
     /// How much the land and sea draw, if not the platform's default.
     quality: Option<Quality>,
     /// Draw with bloom, which is off unless asked for (render/bloom.rs).
+    /// In the browser, keep the simulation on the page's thread instead of in a worker.
+    no_worker: bool,
     bloom: bool,
     /// Save each picture twice, without bloom and with it, for comparing (--bloom both).
     bloom_both: bool,
@@ -466,6 +469,7 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.campaign = params.has("campaign").then(|| params.get("campaign").filter(|id| !id.is_empty()));
     options.quality = params.get("quality").and_then(|name| Quality::parse(&name));
     options.bloom = params.get("bloom").and_then(|name| parse_switch(&name)) == Some(true);
+    options.no_worker = params.get("worker").and_then(|name| parse_switch(&name)) == Some(false);
     Ok(Some(options))
 }
 
@@ -653,6 +657,14 @@ fn publish_frame_stats(fps: f64, tick_ms: f64, tick: u32, backend: wgpu::Backend
         let _ = js_sys::Reflect::set(&stats, &key.into(), &value);
     }
     let _ = js_sys::Reflect::set(&js_sys::global(), &"simEngineStats".into(), &stats);
+}
+
+/// The browser's simulation worker starts here (`sim_worker`), with the messages that came
+/// while the game was loading.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn sim_worker_main(queued: js_sys::Array) {
+    sim_engine::sim_worker::worker_main(queued);
 }
 
 /// Why a match cannot start, from options that ask for one that cannot be: a map or scenario
@@ -1436,14 +1448,27 @@ struct RecordAs {
 }
 
 impl Session {
-    fn start(scenario: Scenario, source: CommandSource, options: DriverOptions, record: Option<RecordAs>) -> Self {
+    /// `recipe` is what built `scenario`, where it can be built again: in the browser, the
+    /// match then runs in a worker, off the page's thread (`sim_worker`).
+    fn start(scenario: Scenario, source: CommandSource, options: DriverOptions, record: Option<RecordAs>, recipe: Option<MatchRecipe>) -> Self {
         let header = record.map(|record| {
             let players = scenario.world.players.clone();
             Replay::header_for(&scenario.world, record.seed, record.map, record.per_team, |slot| if slot == 0 && record.human { "Player".to_string() } else { sim_engine::observer::default_name(&players, slot, false) })
         });
+        let colors = PlayerColors::assign(&scenario.world.players);
+        #[cfg(target_arch = "wasm32")]
+        let driver = match recipe {
+            Some(recipe) => SimDriver::start_in_worker(recipe, scenario, source, true, options, header),
+            None => SimDriver::start_recorded(scenario, source, true, options, header),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let driver = {
+            let _ = recipe;
+            SimDriver::start_recorded(scenario, source, true, options, header)
+        };
         Self {
-            colors: PlayerColors::assign(&scenario.world.players),
-            driver: Some(SimDriver::start_recorded(scenario, source, true, options, header)),
+            colors,
+            driver: Some(driver),
             previous: Arc::new(SimSnapshot::default()),
             current: Arc::new(SimSnapshot::default()),
             current_arrived: Instant::now(),
@@ -2455,9 +2480,15 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     // the battle and the playtest scenarios are not.
     let players_of_match = scenario.world.players.clone();
     let record = (is_match && replay.is_none() && online.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
+    // What built the match, to build it again in a worker in the browser. Not for test runs,
+    // which report the world's own checksum, nor the tutorial or a campaign level, whose
+    // scripts run on the page, nor online play, whose ticks come from the relay, nor where the page is asked to keep it (`?worker=off`).
+    let worker_map = (autotest_seconds.is_none() && tutorial.is_none() && campaign.is_none() && online.is_none() && !options.no_worker).then(|| map_ref.clone());
+    let per_team = map_source.per_team();
+    let recipe_for = move |seed: u64, battle: bool| worker_map.clone().map(|map| MatchRecipe { map, seed, per_team, fog, battle });
     let mut session = match online {
         Some(online) => Session::start_online(scenario, online, viewer),
-        None => Session::start(scenario, source, driver_options, record.clone()),
+        None => Session::start(scenario, source, driver_options, record.clone(), recipe_for(seed, battle)),
     };
     // The tick a replay's timeline is being dragged to, while it is.
     let mut scrub: Option<u32> = None;
@@ -3728,7 +3759,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     observer_history.clear();
                                     let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });
-                                    session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units()), driver_options, record);
+                                    session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units()), driver_options, record, recipe_for(seed, false));
                                     if let Some(driver) = &session.driver {
                                         driver.set_speed(speed);
                                     }
@@ -3751,7 +3782,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         },
                                     };
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });
-                                    session = Session::start(scenario, source, driver_options, record);
+                                    session = Session::start(scenario, source, driver_options, record, recipe_for(seed, false));
                                     // A campaign level starts again behind its briefing.
                                     if let Some(campaign) = campaign.as_mut() {
                                         campaign.reset();
