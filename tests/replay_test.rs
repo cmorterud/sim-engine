@@ -1,4 +1,4 @@
-//! Recording matches as replays and playing them back (src/replay.rs, src/driver.rs).
+//! Recording matches as replays and playing them back (crates/sim-core/src/replay.rs, src/driver.rs).
 #![allow(clippy::disallowed_types)]
 
 use sim_engine::ai::Difficulty;

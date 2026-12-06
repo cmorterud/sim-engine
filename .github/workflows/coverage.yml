@@ -105,7 +105,7 @@ jobs:
       # Release, as some tests run only there, such as the full-length determinism checks. The
       # tests, examples, and benchmarks themselves are not counted, only what they exercise.
       - name: Run the tests, measuring
-        run: cargo llvm-cov --locked --release --no-report
+        run: cargo llvm-cov --locked --release --workspace --no-report
 
       - name: Report
         run: |
@@ -119,8 +119,8 @@ jobs:
             echo "| Area | Lines run | Lines | Share |"
             echo "|---|---:|---:|---:|"
             jq -r '
-              def area: if test("/src/sim/") then "Simulation (src/sim)"
-                elif test("/src/ai\\.rs$") then "AI (src/ai.rs)"
+              def area: if test("/crates/sim-core/src/sim/") then "Simulation (src/sim)"
+                elif test("/crates/sim-core/src/ai\\.rs$") then "AI (src/ai.rs)"
                 elif test("/src/(balance|soak)\\.rs$") then "Balance and soak"
                 elif test("/src/(render|input)/") or test("/src/(ui|hud|minimap|icons|audio|main)\\.rs$") then "Rendering, input, and interface"
                 else "Everything else" end;

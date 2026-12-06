@@ -10,6 +10,8 @@ use sim_engine::sim::config::{SimConfig, TerrainStyle};
 use sim_engine::sim::scenario::{self, Scenario};
 use sim_engine::sim::world::SimWorld;
 
+// Shared with the simulation core's tests, where most users of it live.
+#[path = "../crates/sim-core/tests/common/mod.rs"]
 mod common;
 
 const SEED: u64 = 0x5EED_2026;

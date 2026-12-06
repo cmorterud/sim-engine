@@ -2639,6 +2639,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "sim-core"
+version = "0.1.0"
+dependencies = [
+ "fixed",
+ "flate2",
+ "hecs",
+ "serde",
+ "serde_json",
+ "toml",
+ "twox-hash",
+]
+
+[[package]]
 name = "sim-engine"
 version = "0.1.0"
 dependencies = [
@@ -2664,6 +2677,7 @@ dependencies = [
  "postcard",
  "serde",
  "serde_json",
+ "sim-core",
  "toml",
  "tungstenite",
  "twox-hash",

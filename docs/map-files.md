@@ -35,4 +35,4 @@ water = "lots"          # central_lake and islands only: some or lots
 ```
 
 The matches a map offers follow from `players`: 2 starts hold a 1v1, 4 a 2v2, 6 a 3v3 and 8 a
-4v4. The checks are `MapSettings::from_file` in `src/sim/maps.rs`, with its tests.
+4v4. The checks are `MapSettings::from_file` in `crates/sim-core/src/sim/maps.rs`, with its tests.

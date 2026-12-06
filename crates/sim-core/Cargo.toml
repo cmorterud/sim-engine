@@ -1,0 +1,20 @@
+# The deterministic simulation: fixed-point math, the world and its rules, the AI that plays it,
+# the replay format and the campaign director. Nothing here draws, plays sound or reads a clock,
+# and the dependency list below is what keeps it that way: the graphics, window and audio crates
+# aren't reachable from this crate at all (SPECIFICATION.md, determinism).
+[package]
+name = "sim-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+fixed = { version = "1.28", features = ["serde"] }
+hecs = "0.10"
+twox-hash = "1.6"
+serde = { version = "1", features = ["derive", "rc"] }
+toml = "0.8"
+# Replay files: gzip'd JSON (src/replay.rs).
+serde_json = "1"
+flate2 = "1"
