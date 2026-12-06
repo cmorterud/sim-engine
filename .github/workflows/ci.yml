@@ -365,6 +365,77 @@ jobs:
       - name: Compare all simulation checkpoints
         run: python3 scripts/compare_determinism.py determinism-results
 
+  # The README's lines-of-code and determinism badges, from this run: lines of code counted by
+  # tokei (code only, no comments or blank lines; prose, data, and lock files left out), and how
+  # many platforms of the determinism matrix passed and agreed. Measured on pull requests too,
+  # to show in the run's summary, but only main's pushes update the badges branch
+  # (scripts/update_badges.sh). It never fails a build.
+  badges:
+    name: README badges
+    needs: [determinism, determinism-summary]
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tokei
+        uses: taiki-e/install-action@v2
+        with:
+          tool: tokei
+
+      - name: Measure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE: ${{ needs.determinism-summary.result }}
+        run: |
+          mkdir badges
+          tokei --exclude '*.md' --exclude '*.txt' --exclude '*.toml' --exclude '*.json' --exclude '*.yml' \
+            --exclude '*.lock' --output json . > tokei.json
+          lines=$(jq '.Total.code' tokei.json)
+          jq -n --arg msg "$(awk -v n="$lines" 'BEGIN { if (n >= 1000) printf "%.0fk", n / 1000; else print n }')" \
+            '{schemaVersion: 1, label: "lines of code", message: $msg, color: "blue"}' > badges/lines-of-code.json
+
+          # Every platform in the matrix, from this run's own jobs, so the badge follows the matrix.
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.name | startswith("Determinism ("))]')
+          total=$(jq length <<< "$jobs")
+          passed=$(jq '[.[] | select(.conclusion == "success")] | length' <<< "$jobs")
+          if [ "$GATE" = success ] && [ "$passed" = "$total" ] && [ "$total" -gt 0 ]; then
+            msg="$total platforms"; color=brightgreen
+          else
+            msg="$passed of $total platforms"; color=red
+          fi
+          jq -n --arg msg "$msg" --arg color "$color" \
+            '{schemaVersion: 1, label: "deterministic on", message: $msg, color: $color}' > badges/determinism.json
+
+          {
+            echo "## README badges"
+            echo
+            echo "| Badge | Shows |"
+            echo "|---|---|"
+            for file in badges/*.json; do
+              jq -r '"| \(.label) | \(.message) |"' "$file"
+            done
+            echo
+            echo "<details><summary>Lines of code by language</summary>"
+            echo
+            echo "| Language | Code |"
+            echo "|---|---:|"
+            jq -r 'to_entries[] | select(.key != "Total") | "| \(.key) | \(.value.code) |"' tokei.json
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Update the badges
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/update_badges.sh badges/lines-of-code.json badges/determinism.json
+
   # The browser build is published only once every gate passes, so it must be one of them.
   browser-build:
     name: Browser build compiles
@@ -819,8 +890,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For scripts/update_badges.sh, which puts the README's latest-release badge on the badges
+      # branch.
+      - uses: actions/checkout@v7
+
       - env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.pages-build.outputs.version }}
         run: |
           tag="release-$VERSION"
@@ -833,6 +909,10 @@ jobs:
           url=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
             -f name="Release ${tag#release-}" -F generate_release_notes=true -f make_latest=true --jq .html_url)
           echo "Released $tag: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          mkdir badges
+          jq -n --arg msg "${tag#release-}" '{schemaVersion: 1, label: "latest release", message: $msg, color: "blue"}' > badges/release.json
+          scripts/update_badges.sh badges/release.json
 
   # Splits the matches into shards of seeds. A pull request plays 14 skirmish matches, 7 on each
   # bundled map, 4 of each team match, and 2 4v4s, packed onto four runners: the account runs only
@@ -1557,25 +1637,21 @@ jobs:
           retention-days: 30
 
       # The README's badge: shields.io draws it from a small JSON file kept on its own branch,
-      # badges, which holds nothing else, so no account or token beyond this run's is needed.
-      # Only main's runs update it.
+      # badges, which holds nothing else, so no account or token beyond this run's is needed
+      # (scripts/update_badges.sh). Only main's runs update it.
       - name: Update the badge
         if: github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           share=$(jq -r '.data[0].totals.lines.percent' coverage.json)
           color=$(jq -nr --argjson p "$share" 'if $p >= 80 then "brightgreen" elif $p >= 70 then "green"
             elif $p >= 60 then "yellowgreen" elif $p >= 50 then "yellow" elif $p >= 40 then "orange" else "red" end')
-          mkdir badges && cd badges
+          mkdir badges
           jq -n --arg msg "$(printf '%.1f%%' "$share")" --arg color "$color" \
-            '{schemaVersion: 1, label: "coverage", message: $msg, color: $color}' > coverage.json
-          cat coverage.json
-          git init -q -b badges
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add coverage.json
-          git commit -q -m "Coverage badge for ${GITHUB_SHA::7}"
-          # A single commit, replaced each time, so the branch never grows.
-          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" badges
+            '{schemaVersion: 1, label: "coverage", message: $msg, color: $color}' > badges/coverage.json
+          cat badges/coverage.json
+          scripts/update_badges.sh badges/coverage.json
 
   # Renders the README's animations from the set pieces (data/set_pieces.toml, `--set-pieces`):
   # staged fights filmed along fixed camera paths, the same every run. On every release tag, and
