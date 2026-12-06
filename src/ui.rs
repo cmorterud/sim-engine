@@ -2926,7 +2926,7 @@ fn factory_controls(ui: &mut egui::Ui, menu: &FactoryMenu, db: &BlueprintDb, act
     }
 }
 
-const SAVE_REPLAY_HINT: &str = "[Ctrl+S] Save replay\nSave the match so far as a .simreplay file, to watch again or share: in the replays folder, or as a download in the browser.";
+const SAVE_REPLAY_HINT: &str = "[Ctrl+S] Save replay\nStar the match in your replays, so that it is kept for good: Esc, Replays on the desktop, or the Watch page in the browser.";
 
 /// A small button that saves the match so far as a replay.
 fn save_replay_button(ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {

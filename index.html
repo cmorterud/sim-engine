@@ -23,6 +23,8 @@
   <meta name="deployed-commit" content="__DEPLOYED_COMMIT__">
   <meta name="deployed-version" content="__DEPLOYED_VERSION__">
   <meta name="deployed-commit-date" content="__DEPLOYED_COMMIT_DATE__">
+  <!-- This build's unit data hash (examples/site.rs), so the replay vault can mark replays it no longer plays. -->
+  <meta name="units-hash" content="__UNITS_HASH__">
   <!-- The game's graphics library asks WebGPU for every limit it knows, among them
        maxInterStageShaderComponents, which the WebGPU standard has since dropped; browsers
        refuse a device asked for a limit they do not know. So limits the adapter does not have
@@ -200,6 +202,29 @@
     .setup-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; padding: 18px 0 40px; }
     .step.replay { margin: 0 0 40px; max-width: calc(100% - 328px); box-sizing: border-box; }
     .step.replay > .hint { margin: 0 0 14px; max-width: 70ch; }
+    /* The replay vault's list. */
+    .row.vault-tools { align-items: center; gap: 10px 14px; margin: 0 0 10px; }
+    .vault-tools input.text { min-width: 0; flex: 1 1 220px; }
+    .vault-tools select { min-width: 120px; }
+    .vault-tools label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+    .vault-list { list-style: none; margin: 0 0 14px; padding: 0; max-height: 460px; overflow-y: auto; border-top: 1px solid var(--line); }
+    .vault-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+    .vault-list li.empty { display: block; color: var(--muted); font-size: 14px; }
+    .vault-list .star { font-size: 20px; line-height: 1; background: none; border: 0; padding: 4px; cursor: pointer; color: var(--muted); }
+    .vault-list .star[aria-pressed="true"] { color: var(--brass-strong); }
+    .vault-list .what { min-width: 0; }
+    .vault-list .what strong { color: var(--text-strong); font-size: 15px; }
+    .vault-list .what .tag { margin-left: 8px; font-size: 13px; color: var(--muted); }
+    .vault-list .tag.won { color: #82d28c; }
+    .vault-list .tag.lost { color: #eb8273; }
+    .vault-list .meta { display: block; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .vault-list .stale { display: block; font-size: 12.5px; color: #ebaa64; }
+    .vault-list .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .vault-list .acts .button { font-size: 14px; padding: 7px 14px; }
+    .vault-list .acts .button[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
+    .row.vault-foot { align-items: center; gap: 10px 14px; font-size: 13.5px; margin: 0 0 18px; }
+    .vault-foot select { min-width: 0; padding: 6px 8px; }
+    .vault-foot .button { font-size: 14px; padding: 7px 14px; }
     .step { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 20px 22px; margin: 0 0 16px; min-width: 0; }
     .step > h2, .step legend, .step > .step-head h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; font-size: 17px; color: var(--text-strong); padding: 0; }
     .step h2 .n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--panel-raised); border: 1px solid var(--rim); color: var(--brass-strong); font-size: 13px; flex: none; }
@@ -879,10 +904,33 @@
           </aside>
         </form>
 
-        <!-- A saved replay (src/main.rs, web_replay): picking one starts it at once. -->
+        <!-- The replay vault (src/replay_vault.rs): every match played in this browser, kept in
+             IndexedDB by simVaultPut below. A replay file picked starts at once. -->
         <section class="step replay" id="replay" aria-labelledby="replay-heading">
-          <h2 id="replay-heading">Or watch a replay</h2>
-          <p class="hint">A saved match plays again exactly as it went. <kbd>Ctrl</kbd>+<kbd>S</kbd> in a match or a watched AI match saves one as a <code>.simreplay</code> file. A replay on the web plays from its address too: add <code>?replay=</code> and the file's address to this page's.</p>
+          <h2 id="replay-heading">Your replays</h2>
+          <p class="hint">Every match you play here is kept in this browser once it has run 30 seconds, and plays again exactly as it went. Star the ones to keep for good: past the limit below, the oldest unstarred go. <kbd>Ctrl</kbd>+<kbd>S</kbd> stars the match you are in, or keeps an AI match you are watching.</p>
+          <div class="row vault-tools" role="search">
+            <input class="text" id="vault-search" type="search" placeholder="Search maps, players, seeds" aria-label="Search your replays">
+            <select id="vault-show" aria-label="Which replays">
+              <option value="all">All</option>
+              <option value="starred">Starred</option>
+              <option value="won">Won</option>
+              <option value="lost">Lost</option>
+              <option value="watched">Watched</option>
+            </select>
+            <label class="check"><input type="checkbox" id="vault-playable"> Only ones this version plays</label>
+          </div>
+          <p class="hint" id="vault-count" aria-live="polite"></p>
+          <ol class="vault-list" id="vault-list"></ol>
+          <div class="row vault-foot">
+            <label for="vault-keep">Keep</label>
+            <select id="vault-keep">
+              <option>20</option><option>50</option><option>100</option><option>250</option><option>1000</option>
+            </select>
+            <span>unstarred replays</span>
+            <button class="button ghost" type="button" id="vault-clear-stale" hidden></button>
+          </div>
+          <p class="hint">Or open a replay file. A replay on the web plays from its address too: add <code>?replay=</code> and the file's address to this page's.</p>
           <form id="replay-form" class="row">
             <div class="field">
               <label for="replay-file">Replay file</label>
@@ -1059,22 +1107,84 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     });
 
-    // Replays (src/main.rs, web_replay): a chosen file is kept in the browser's IndexedDB and
-    // the game started with ?replay=upload, which reads it back; any other ?replay= is fetched.
+    // Replays (src/main.rs, web_replay; src/replay_vault.rs). A chosen file is kept in the
+    // browser's IndexedDB and the game started with ?replay=upload, which reads it back;
+    // ?replay=vault:<id> plays one from the replay vault; any other ?replay= is fetched.
+    // The vault: 'vault-index' holds each replay's entry (replay_vault::Entry, as JSON), keyed
+    // by its id, and 'vault-files' its bytes.
     const replayStore = () => new Promise((resolve, reject) => {
-      const open = indexedDB.open('sim-engine', 1);
-      open.onupgradeneeded = () => open.result.createObjectStore('replays');
+      const open = indexedDB.open('sim-engine', 2);
+      open.onupgradeneeded = () => {
+        const db = open.result;
+        for (const name of ['replays', 'vault-index', 'vault-files']) {
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+        }
+      };
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(String(open.error));
     });
-    window.simLoadReplay = async (which) => {
-      if (which === 'upload') {
+    const request = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(String(r.error)); });
+    const finished = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(String(tx.error)); });
+    const VAULT_KEEP_KEY = 'calculus-belli-vault-keep';
+    // The unit data the last match here was recorded with: what this game plays, where the
+    // page was built without the hash filled in (trunk serve).
+    const VAULT_UNITS_KEY = 'calculus-belli-vault-units';
+    const vaultKeep = () => Number(localStorage.getItem(VAULT_KEEP_KEY)) || 100;
+    const currentUnits = () => {
+      const stamped = document.querySelector('meta[name="units-hash"]')?.content ?? '';
+      return /^[0-9a-f]{16}$/.test(stamped) ? stamped : localStorage.getItem(VAULT_UNITS_KEY);
+    };
+    const vaultEntries = async () => {
+      const store = await replayStore();
+      return request(store.transaction('vault-index').objectStore('vault-index').getAll());
+    };
+    // Takes out the oldest unstarred entries past the limit, never `protect`.
+    const pruneVault = async (protect) => {
+      const entries = (await vaultEntries()).filter((entry) => !entry.starred && entry.id !== protect).sort((a, b) => a.saved_at - b.saved_at);
+      const room = vaultKeep() - (protect ? 1 : 0);
+      const going = entries.slice(0, Math.max(0, entries.length - room)).map((entry) => entry.id);
+      if (going.length) await deleteFromVault(going);
+    };
+    const deleteFromVault = async (ids) => {
+      const store = await replayStore();
+      const tx = store.transaction(['vault-index', 'vault-files'], 'readwrite');
+      for (const id of ids) {
+        tx.objectStore('vault-index').delete(id);
+        tx.objectStore('vault-files').delete(id);
+      }
+      await finished(tx);
+    };
+    // Saves still being written, which leaving the page waits for (simVaultThen).
+    const vaultPending = new Set();
+    // The game keeps a match (replay_vault::web::save): its entry, a newer copy keeping the star.
+    window.simVaultPut = (json, bytes) => {
+      const entry = JSON.parse(json);
+      const copy = bytes.slice();
+      localStorage.setItem(VAULT_UNITS_KEY, entry.units);
+      const saving = (async () => {
         const store = await replayStore();
-        return new Promise((resolve, reject) => {
-          const get = store.transaction('replays').objectStore('replays').get('upload');
-          get.onsuccess = () => get.result ? resolve(new Uint8Array(get.result)) : reject('the replay file is no longer here: choose it again on the first page');
-          get.onerror = () => reject(String(get.error));
-        });
+        const tx = store.transaction(['vault-index', 'vault-files'], 'readwrite');
+        const index = tx.objectStore('vault-index');
+        const kept = await request(index.get(entry.id));
+        entry.starred = entry.starred || Boolean(kept?.starred);
+        index.put(entry, entry.id);
+        tx.objectStore('vault-files').put(copy.buffer, entry.id);
+        await finished(tx);
+        await pruneVault(entry.id);
+      })().catch((error) => console.error('the replay vault could not keep this match:', error));
+      vaultPending.add(saving);
+      saving.finally(() => vaultPending.delete(saving));
+    };
+    window.simVaultThen = (href) => {
+      Promise.allSettled([...vaultPending]).then(() => { location.href = href; });
+    };
+    window.simLoadReplay = async (which) => {
+      if (which === 'upload' || which.startsWith('vault:')) {
+        const store = await replayStore();
+        const [name, key] = which === 'upload' ? ['replays', 'upload'] : ['vault-files', which.slice('vault:'.length)];
+        const bytes = await request(store.transaction(name).objectStore(name).get(key));
+        if (!bytes) throw which === 'upload' ? 'the replay file is no longer here: choose it again on the first page' : 'that replay is no longer in your replays';
+        return new Uint8Array(bytes);
       }
       let response;
       try {
@@ -1085,7 +1195,7 @@
       if (!response.ok) throw `cannot fetch the replay at ${which}: ${response.status} ${response.statusText}`;
       return new Uint8Array(await response.arrayBuffer());
     };
-    window.simSaveReplay = (name, bytes) => {
+    const download = (name, bytes) => {
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
       const link = document.createElement('a');
       link.href = url;
@@ -1095,6 +1205,120 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     };
+    window.simSaveReplay = download;
+
+    // The vault's list, on the Watch page.
+    const outcomeOf = (entry) => {
+      if (!entry.you) return 'Watched';
+      if (!entry.result) return 'Unfinished';
+      if (entry.result === 'Draw') return 'Draw';
+      return entry.result.Winner === entry.you ? 'Won' : 'Lost';
+    };
+    const lengthOf = (ticks) => {
+      const seconds = Math.floor(ticks / 10);
+      const two = (n) => String(n).padStart(2, '0');
+      return seconds >= 3600 ? `${Math.floor(seconds / 3600)}:${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}` : `${Math.floor(seconds / 60)}:${two(seconds % 60)}`;
+    };
+    const unplayable = (entry, units) => {
+      if (entry.format !== 1) return `Written by game version ${entry.game_version} in a file layout this version cannot read.`;
+      if (units && entry.units !== units) return `Recorded with game version ${entry.game_version}'s unit data, so it would no longer play out the same.`;
+      return null;
+    };
+    const vaultList = document.getElementById('vault-list');
+    const element = (tag, props = {}, ...children) => {
+      const node = Object.assign(document.createElement(tag), props);
+      node.append(...children);
+      return node;
+    };
+    const showVault = async () => {
+      let entries;
+      try {
+        entries = await vaultEntries();
+      } catch (error) {
+        document.getElementById('vault-count').textContent = `This browser will not keep replays: ${error}`;
+        return;
+      }
+      const units = currentUnits();
+      const words = document.getElementById('vault-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+      const show = document.getElementById('vault-show').value;
+      const playableOnly = document.getElementById('vault-playable').checked;
+      const shown = entries.filter((entry) => {
+        const outcome = outcomeOf(entry);
+        if (show === 'starred' && !entry.starred) return false;
+        if (['won', 'lost', 'watched'].includes(show) && outcome.toLowerCase() !== show) return false;
+        if (playableOnly && unplayable(entry, units)) return false;
+        const mode = `${entry.per_team}v${entry.per_team}`;
+        const haystack = `${entry.map} ${entry.players.map((player) => player.name).join(' ')} ${mode} seed ${entry.seed} ${outcome}`.toLowerCase();
+        return words.every((word) => haystack.includes(word));
+      }).sort((a, b) => b.saved_at - a.saved_at || b.id.localeCompare(a.id));
+      const starred = entries.filter((entry) => entry.starred).length;
+      document.getElementById('vault-count').textContent = entries.length ? `${shown.length} of ${entries.length} kept, ${starred} starred.` : '';
+      vaultList.replaceChildren();
+      if (!shown.length) {
+        vaultList.append(element('li', { className: 'empty', textContent: entries.length ? 'Nothing matches.' : 'No replays yet. Every match you play is kept here once it has run 30 seconds.' }));
+      }
+      for (const entry of shown) {
+        const outcome = outcomeOf(entry);
+        const why = unplayable(entry, units);
+        const star = element('button', { type: 'button', className: 'star', textContent: entry.starred ? '★' : '☆', title: entry.starred ? 'Starred: never deleted to make room. Click to unstar.' : 'Star it to keep it for good.' });
+        star.setAttribute('aria-pressed', String(entry.starred));
+        star.setAttribute('aria-label', `Star ${entry.map}`);
+        star.addEventListener('click', async () => {
+          const store = await replayStore();
+          const tx = store.transaction('vault-index', 'readwrite');
+          tx.objectStore('vault-index').put({ ...entry, starred: !entry.starred }, entry.id);
+          await finished(tx);
+          if (entry.starred) await pruneVault();
+          showVault();
+        });
+        const when = new Date(entry.saved_at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+        const what = element('div', { className: 'what' },
+          element('strong', { textContent: entry.map }),
+          element('span', { className: 'tag', textContent: `${entry.per_team}v${entry.per_team}` }),
+          element('span', { className: `tag ${outcome.toLowerCase()}`, textContent: outcome }),
+          element('span', { className: 'tag', textContent: lengthOf(entry.ticks) }),
+          element('span', { className: 'meta', textContent: `${when} · ${entry.players.map((player) => player.name).join(', ')} · seed ${entry.seed}` }));
+        if (why) what.append(element('span', { className: 'stale', textContent: `No longer plays. ${why}` }));
+        const watch = element('a', { className: 'button primary', textContent: 'Watch', href: `?replay=vault:${encodeURIComponent(entry.id)}` });
+        if (why) {
+          watch.setAttribute('aria-disabled', 'true');
+          watch.removeAttribute('href');
+        }
+        const save = element('button', { type: 'button', className: 'button ghost', textContent: 'Download', title: `Save ${entry.file}` });
+        save.addEventListener('click', async () => {
+          const store = await replayStore();
+          const bytes = await request(store.transaction('vault-files').objectStore('vault-files').get(entry.id));
+          if (bytes) download(entry.file, bytes);
+        });
+        const remove = element('button', { type: 'button', className: 'button ghost', textContent: 'Delete' });
+        remove.addEventListener('click', async () => {
+          if (!confirm(`Delete the replay of ${entry.map}, ${when}?`)) return;
+          await deleteFromVault([entry.id]);
+          showVault();
+        });
+        vaultList.append(element('li', {}, star, what, element('div', { className: 'acts' }, watch, save, remove)));
+      }
+      const stale = entries.filter((entry) => !entry.starred && unplayable(entry, units));
+      const clear = document.getElementById('vault-clear-stale');
+      clear.hidden = stale.length === 0;
+      clear.textContent = `Delete ${stale.length} that no longer play`;
+      clear.onclick = async () => {
+        if (!confirm(`Delete ${stale.length} unstarred replays this version no longer plays? Starred ones stay.`)) return;
+        await deleteFromVault(stale.map((entry) => entry.id));
+        showVault();
+      };
+    };
+    const keep = document.getElementById('vault-keep');
+    keep.value = String(vaultKeep());
+    keep.addEventListener('change', async () => {
+      localStorage.setItem(VAULT_KEEP_KEY, keep.value);
+      await pruneVault();
+      showVault();
+    });
+    for (const id of ['vault-search', 'vault-show', 'vault-playable']) {
+      document.getElementById(id).addEventListener('input', showVault);
+    }
+    if (!playing) showVault();
     document.getElementById('replay-file').addEventListener('change', async (event) => {
       const file = event.target.files[0];
       if (!file) return;
