@@ -14,6 +14,12 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      skip_tests_confirmed:
+        description: "I confirm I'm deploying main straight to production before tests have run"
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -42,21 +48,35 @@ jobs:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+          CONFIRMED: ${{ inputs.skip_tests_confirmed }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           ready=true
           newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ "$newest" != "$SHA" ]; then
-            echo "$SHA is no longer main's newest commit ($newest)"
-            ready=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # A manual run publishes main's newest commit now, without waiting for CI, but only
+            # once the person running it has ticked the box saying so.
+            if [ "$CONFIRMED" != true ]; then
+              echo "::error::Not deployed. A manual run skips the tests, so tick \"I confirm I'm deploying main straight to production before tests have run\" and run it again."
+              exit 1
+            fi
+            SHA=$newest
+            echo "::warning::Deploying $SHA straight to production without waiting for CI."
+          else
+            SHA=$RUN_SHA
+            if [ "$newest" != "$SHA" ]; then
+              echo "$SHA is no longer main's newest commit ($newest)"
+              ready=false
+            fi
+            for workflow in ci.yml; do
+              # Only the runs a push started.
+              result=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$SHA" --event push --json status,conclusion \
+                --jq '[.[] | select(.status == "completed")] | .[0].conclusion // "not finished"')
+              echo "$workflow on $SHA: $result"
+              [ "$result" = success ] || ready=false
+            done
           fi
-          for workflow in ci.yml; do
-            # Only the runs a push started.
-            result=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$SHA" --event push --json status,conclusion \
-              --jq '[.[] | select(.status == "completed")] | .[0].conclusion // "not finished"')
-            echo "$workflow on $SHA: $result"
-            [ "$result" = success ] || ready=false
-          done
           echo "ready=$ready" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
