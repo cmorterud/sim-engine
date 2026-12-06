@@ -264,9 +264,24 @@
       .keys { grid-template-columns: 1fr; gap: 2px; }
       .keys dd { margin-bottom: 8px; }
     }
+    /* The world tally: four odometers over every match anyone has played. */
+    .tally { padding: 30px 0 6px; }
+    .tally .kicker { margin: 0 0 12px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: var(--brass); }
+    .tally .counters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .tally .counter { background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--brass); border-radius: var(--radius); padding: 14px 16px 12px; }
+    .odo { display: flex; font: 700 clamp(20px, 2.6vw, 30px)/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--brass-strong); font-variant-numeric: tabular-nums; }
+    .odo .d { display: inline-block; height: 1em; overflow: hidden; }
+    .odo .d > span { display: flex; flex-direction: column; transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+    .odo .d > span > span { height: 1em; }
+    .odo .sep { opacity: 0.55; }
+    .tally .what { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); }
+    .tally .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+    .tally .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 860px) { .tally .counters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (prefers-reduced-motion: reduce) {
       #landing { scroll-behavior: auto; }
       a.way:hover { transform: none; }
+      .odo .d > span { transition: none; }
     }
   </style>
 </head>
@@ -306,6 +321,20 @@
           <p class="again" id="play-again" hidden>Or <a id="play-again-link" href="#">play again: <span id="play-again-text"></span></a></p>
         </div>
         <p class="caption">Hundreds of torpedo bombers fall on an escorted fleet from every side. Played and filmed by the game itself.</p>
+      </section>
+
+      <section class="tally" id="world-tally" aria-labelledby="tally-heading" hidden>
+        <div class="wrap">
+          <h2 class="kicker" id="tally-heading">Across every match ever played</h2>
+          <div class="counters">
+            <div class="counter"><div class="odo" data-kind="built" aria-hidden="true"></div><p class="what">units built</p></div>
+            <div class="counter"><div class="odo" data-kind="destroyed" aria-hidden="true"></div><p class="what">units destroyed</p></div>
+            <div class="counter"><div class="odo" data-kind="commanders" aria-hidden="true"></div><p class="what">commanders fallen</p></div>
+            <div class="counter"><div class="odo" data-kind="missiles" aria-hidden="true"></div><p class="what">strategic missiles launched</p></div>
+          </div>
+          <p class="said" id="tally-said"></p>
+          <p class="note">Every match played here adds to these as it is played, yours too. Turn it off in the game's menu, under Sharing.</p>
+        </div>
       </section>
 
       <section class="block" aria-labelledby="ways-heading">
@@ -1439,6 +1468,79 @@
       button.textContent = 'Copied';
       setTimeout(() => { button.textContent = 'Copy invite link'; }, 1500);
     });
+
+    // The world tally: the totals from /api/world (cached at the edge, so a visit never wakes the
+    // tally itself), fetched every 30 s, and between fetches rolled on at the last hour's pace so
+    // that the counters never sit still. Shown once anything has been counted.
+    const tally = (() => {
+      const section = document.getElementById('world-tally');
+      const kinds = ['built', 'destroyed', 'commanders', 'missiles'];
+      let real = null;
+      let realAt = 0;
+      let rate = {};
+      const shown = {};
+      // One rolling column of digits for each place, and a comma between each three.
+      const draw = (odo, value) => {
+        const text = Math.floor(value).toLocaleString('en-US');
+        if (odo.dataset.text === text) return;
+        if ((odo.dataset.text || '').length !== text.length) {
+          odo.replaceChildren(...[...text].map((char) => {
+            const cell = document.createElement('span');
+            if (char === ',') {
+              cell.className = 'sep';
+              cell.textContent = ',';
+              return cell;
+            }
+            cell.className = 'd';
+            const strip = document.createElement('span');
+            for (let digit = 0; digit <= 9; digit++) {
+              const face = document.createElement('span');
+              face.textContent = digit;
+              strip.append(face);
+            }
+            cell.append(strip);
+            return cell;
+          }));
+        }
+        [...text].forEach((char, index) => {
+          if (char !== ',') odo.children[index].firstChild.style.transform = `translateY(-${Number(char)}em)`;
+        });
+        odo.dataset.text = text;
+      };
+      const tick = () => {
+        if (!real) return;
+        // Never more than 40 s ahead of what was counted, and never backwards.
+        const ahead = Math.min((Date.now() - realAt) / 1000, 40);
+        for (const kind of kinds) {
+          shown[kind] = Math.max(shown[kind] || 0, real[kind] + (rate[kind] || 0) * ahead);
+          draw(section.querySelector(`.odo[data-kind="${kind}"]`), shown[kind]);
+        }
+        const said = (kind) => Math.floor(shown[kind]).toLocaleString('en-US');
+        document.getElementById('tally-said').textContent = `${said('built')} units built, ${said('destroyed')} destroyed, ${said('commanders')} commanders fallen and ${said('missiles')} strategic missiles launched.`;
+      };
+      const load = async () => {
+        try {
+          const response = await fetch('/api/world');
+          if (!response.ok) return;
+          const world = await response.json();
+          real = world.totals;
+          realAt = Date.now();
+          // The pace over the last full hour and this one so far.
+          const [last, now] = world.hours.slice(-2);
+          const seconds = 3600 + (world.at % 3_600_000) / 1000;
+          rate = Object.fromEntries(kinds.map((kind) => [kind, ((last?.[kind] || 0) + (now?.[kind] || 0)) / seconds]));
+          section.hidden = !kinds.some((kind) => real[kind] > 0);
+          tick();
+        } catch {}
+      };
+      return { load, tick };
+    })();
+    // Not while the game is playing in this page.
+    if (!document.documentElement.classList.contains('playing')) {
+      tally.load();
+      setInterval(tally.load, 30_000);
+      setInterval(tally.tick, 1000);
+    }
 
     window.addEventListener('hashchange', showView);
     showView();

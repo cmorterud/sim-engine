@@ -33,10 +33,11 @@ pub enum Tab {
     Graphics,
     Camera,
     Controls,
+    Sharing,
 }
 
 impl Tab {
-    pub const ALL: [Self; 4] = [Self::Sound, Self::Graphics, Self::Camera, Self::Controls];
+    pub const ALL: [Self; 5] = [Self::Sound, Self::Graphics, Self::Camera, Self::Controls, Self::Sharing];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -44,6 +45,7 @@ impl Tab {
             Self::Graphics => "Graphics",
             Self::Camera => "Camera",
             Self::Controls => "Keys",
+            Self::Sharing => "Sharing",
         }
     }
 }
@@ -237,6 +239,7 @@ impl GameMenu {
             Tab::Sound => sound_settings(ui, settings, options),
             Tab::Graphics => graphics_settings(ui, settings, options),
             Tab::Camera => camera_settings(ui, settings),
+            Tab::Sharing => sharing_settings(ui, settings),
             Tab::Controls => {}
         });
         if tab == Tab::Controls {
@@ -274,6 +277,7 @@ pub fn reset(settings: &mut Settings, tab: Tab) {
             settings.edge_scroll = defaults.edge_scroll;
         }
         Tab::Controls => settings.keys = defaults.keys,
+        Tab::Sharing => settings.world_tally = defaults.world_tally,
     }
 }
 
@@ -359,6 +363,14 @@ fn camera_settings(ui: &mut egui::Ui, settings: &mut Settings) {
     ui.end_row();
 }
 
+fn sharing_settings(ui: &mut egui::Ui, settings: &mut Settings) {
+    ui.label("World tally");
+    ui.checkbox(&mut settings.world_tally, "Add my matches to the world tally").on_hover_text(
+        "Every match adds what it built and destroyed to four totals across everyone's matches, shown on the website and at the end of a match. Only those four numbers are sent: nothing about you.",
+    );
+    ui.end_row();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,7 +423,7 @@ mod tests {
 
     #[test]
     fn reset_puts_back_only_its_own_page() {
-        let mut settings = Settings { volume: 10, muted: true, ambience: 5, effects: 7, quality: QualityChoice::Low, bloom: true, ui_scale: 1.3, pan_speed: 1.7, edge_scroll: true, keys: [("M".to_string(), "H".to_string()), ("H".to_string(), "M".to_string())].into_iter().collect() };
+        let mut settings = Settings { volume: 10, muted: true, ambience: 5, effects: 7, quality: QualityChoice::Low, bloom: true, ui_scale: 1.3, pan_speed: 1.7, edge_scroll: true, world_tally: false, keys: [("M".to_string(), "H".to_string()), ("H".to_string(), "M".to_string())].into_iter().collect() };
         reset(&mut settings, Tab::Sound);
         assert_eq!((settings.volume, settings.muted, settings.ambience, settings.effects), (60, false, 100, 100));
         assert_eq!(settings.quality, QualityChoice::Low);
@@ -421,6 +433,8 @@ mod tests {
         reset(&mut settings, Tab::Camera);
         assert!(!settings.keys.is_empty());
         reset(&mut settings, Tab::Controls);
+        assert!(!settings.world_tally);
+        reset(&mut settings, Tab::Sharing);
         assert_eq!(settings, Settings::default());
     }
 
@@ -441,7 +455,7 @@ mod tests {
         let mut settings = Settings::default();
         let options = MenuOptions { can_save_replay: true, can_restart: true, confirm_leave: true, bloom_supported: false, has_sound: false, in_browser: true };
         menu.open(false);
-        for page in [Page::Main, Page::Settings(Tab::Sound), Page::Settings(Tab::Graphics), Page::Settings(Tab::Camera), Page::Settings(Tab::Controls), Page::ConfirmLeave] {
+        for page in [Page::Main, Page::Settings(Tab::Sound), Page::Settings(Tab::Graphics), Page::Settings(Tab::Camera), Page::Settings(Tab::Controls), Page::Settings(Tab::Sharing), Page::ConfirmLeave] {
             menu.page = page;
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 menu.show(ctx, &mut settings, &options);

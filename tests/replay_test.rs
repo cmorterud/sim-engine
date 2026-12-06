@@ -198,6 +198,12 @@ fn kills_and_losses_are_tallied_for_watchers() {
         let lost: i64 = of(team.enemy()).map(|stats| stats.tally.mass_lost).sum();
         assert!(killed <= lost && killed > 0);
         assert!(of(team).all(|stats| stats.units > 0 && stats.army >= 0));
+        // The world tally's counts: every side built more than it has standing now, as some
+        // were destroyed, and no commander has fallen in a match still being played.
+        let built: u32 = of(team).map(|stats| stats.tally.built).sum();
+        let standing: u32 = of(team).map(|stats| stats.units).sum();
+        let lost: u32 = of(team).map(|stats| stats.tally.losses).sum();
+        assert!(built > 0 && built + 2 >= standing && built + 2 >= lost, "{team:?}: built {built}, standing {standing}, lost {lost}");
     }
 }
 

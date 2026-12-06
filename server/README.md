@@ -92,3 +92,20 @@ RELAY_URL=http://127.0.0.1:8787 cargo test --release --test online_test
 | `GET /api/matches/:id/ws` | The WebSocket a player plays through |
 | `GET /api/matches/:id/replay` | The turn log so far, as a replay |
 | `GET /api/host?settings=&name=` | Make a match and join it in one WebSocket |
+| `GET /api/world` | The world tally's totals and its last 24 hours, cached at the edge for 10 s |
+| `POST /api/world/report` | A match's running totals: `{ match, tick, totals }` |
+| `GET /api/world/report` | The same, as the one message of a WebSocket (the desktop game) |
+
+## The world tally
+
+Four totals across every match anyone has played: units built, units destroyed, commanders
+fallen, strategic missiles launched (`src/world.ts`, one Durable Object named "world"). The home
+page shows them as odometers, and the match summary says what the match added.
+
+A game reports its match's running totals every 5 minutes of play and once at the end
+(`src/world_tally.rs`): matches against the AI, campaign levels and online matches, not
+watched matches, replays, the tutorial or test runs. Players can turn it off in the game's
+menu, under Sharing. Reports are cumulative, so a resend, or each player of an online match
+reporting the same match (`m:<id>`), counts once. Each increase is capped at what a match could
+make in the time it says has passed and in the time since it was first heard of, and each
+address may send 20 reports a minute. Online reports count only for a match the relay knows.

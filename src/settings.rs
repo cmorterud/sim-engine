@@ -76,6 +76,8 @@ pub struct Settings {
     pub pan_speed: f32,
     /// Whether holding the pointer at the window's edge pans the camera.
     pub edge_scroll: bool,
+    /// Whether matches add what they built and destroyed to the world tally (`world_tally`).
+    pub world_tally: bool,
     /// Letter keys moved to other keys: each of the game's letters to the key the player
     /// presses for it, only those not on their own (`hotkeys::Keymap`).
     pub keys: std::collections::BTreeMap<String, String>,
@@ -83,7 +85,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 60, muted: false, ambience: 100, effects: 100, quality: QualityChoice::Automatic, bloom: false, ui_scale: 1.0, pan_speed: 1.0, edge_scroll: false, keys: std::collections::BTreeMap::new() }
+        Self { volume: 60, muted: false, ambience: 100, effects: 100, quality: QualityChoice::Automatic, bloom: false, ui_scale: 1.0, pan_speed: 1.0, edge_scroll: false, world_tally: true, keys: std::collections::BTreeMap::new() }
     }
 }
 
@@ -250,7 +252,7 @@ mod tests {
 
     #[test]
     fn settings_survive_saving_and_reading_back() {
-        let settings = Settings { volume: 35, muted: true, ambience: 20, effects: 80, quality: QualityChoice::Low, bloom: true, ui_scale: 1.25, pan_speed: 1.5, edge_scroll: true, keys: [("M".to_string(), "H".to_string()), ("H".to_string(), "M".to_string())].into_iter().collect() };
+        let settings = Settings { volume: 35, muted: true, ambience: 20, effects: 80, quality: QualityChoice::Low, bloom: true, ui_scale: 1.25, pan_speed: 1.5, edge_scroll: true, world_tally: false, keys: [("M".to_string(), "H".to_string()), ("H".to_string(), "M".to_string())].into_iter().collect() };
         assert_eq!(Settings::from_text(&settings.to_text()), settings);
     }
 
