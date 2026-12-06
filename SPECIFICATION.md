@@ -135,8 +135,8 @@ sim-engine/
 
 ## 4. Module Specifications
 
-### 4.1 Fixed-Point Math (`src/math/fp.rs`)
-All simulation math must be deterministic across all CPU architectures. **Standard floating-point numbers (`f32`, `f64`) are strictly prohibited in `src/sim/`.**
+### 4.1 Fixed-Point Math (`crates/sim-core/src/math/fp.rs`)
+All simulation math must be deterministic across all CPU architectures. The simulation lives in its own crate, `crates/sim-core`, whose dependencies are only the fixed-point, ECS, hashing and serialization crates: the graphics, window and audio crates cannot be reached from it. **Standard floating-point numbers (`f32`, `f64`) are strictly prohibited in `crates/sim-core/src/sim/`.**
 
 `Fp` stores positions, velocities, and per-unit values. Its maximum is about 524,288, so squaring a difference larger than about 724 overflows. **Every squared length, dot product, and intermediate product must use `FpWide`.** With map bounds enforced, the largest squared 3D distance is about 2.0 × 10¹⁰, which fits in `FpWide` (maximum about 5.5 × 10¹¹), and its square root fits in `Fp`.
 
@@ -199,7 +199,7 @@ impl Vec2Fp {
 }
 ```
 
-### 4.2 ECS Components (`src/sim/components.rs`)
+### 4.2 ECS Components (`crates/sim-core/src/sim/components.rs`)
 Use `hecs` to store entities in contiguous archetype arrays.
 
 ```rust
@@ -267,11 +267,11 @@ pub struct Projectile {
 
 **Determinism rules for all simulation code:**
 * Never depend on `hecs` query order, `hecs::Entity` values, or recycled entity IDs. Any loop whose order can affect results iterates `SimWorld::units` or `SimWorld::projectiles` (§4.6), which are always sorted by `SimId`.
-* No `HashMap` or `HashSet`, whose iteration order is randomized, and no wall-clock time. `clippy.toml` enforces this crate-wide with `disallowed-types`, with explicit `#[allow]`s only in `src/render/`, `src/input/`, and `main.rs`. `src/sim/` also denies `clippy::float_arithmetic`.
+* No `HashMap` or `HashSet`, whose iteration order is randomized, and no wall-clock time. `clippy.toml` enforces this crate-wide with `disallowed-types`, with explicit `#[allow]`s only in `src/render/`, `src/input/`, and `main.rs`. `crates/sim-core/src/sim/` also denies `clippy::float_arithmetic`.
 * All randomness comes from `SimWorld::rng`. Every tie-break falls back to the lowest `SimId`.
 * Any work budget is a constant count per tick and never depends on elapsed time.
 
-### 4.3 Sparse Spatial Grid (`src/sim/spatial.rs`)
+### 4.3 Sparse Spatial Grid (`crates/sim-core/src/sim/spatial.rs`)
 A dense grid would have millions of cells to walk every tick at maximum map size, so each team's entries are stored as a sorted list with a small index of where each row starts. Memory and rebuild cost depend on the unit count plus the row count, not the map's area, and results are deterministic by construction.
 
 * Mobile units and structures are stored in separate lists, so that a large structure's radius does not widen the short-range queries that every mobile unit runs on every tick.
@@ -295,7 +295,7 @@ impl SpatialGrid {
 }
 ```
 
-### 4.4 Hierarchical Flow Field Pathfinding (`src/sim/flowfield.rs`)
+### 4.4 Hierarchical Flow Field Pathfinding (`crates/sim-core/src/sim/flowfield.rs`)
 A single 256 × 256 field gives cells 320 units wide on a maximum-size map, which hides choke points. A single field at the 20-unit terrain resolution has about 16.8 million cells, which is too slow to recompute during play. Routing is therefore split into a coarse sector graph and small flow fields built only where units need them:
 
 1. **Cost Grid:** One 4,096 × 4,096 grid per `MoveClass` (1 byte per cell, 16 MiB each). 1–254 = passable cost, 255 = impassable. Only `Land` is allocated in the PoC.
@@ -324,7 +324,7 @@ A single 256 × 256 field gives cells 320 units wide on a maximum-size map, whic
    * A moving unit that bumps into a settled friend near its goal counts as arrived, because a crowd can cover a shared goal such as a rally point.
    * A ground unit's `z` is set from the height map after moving.
 
-### 4.5 Ballistics & Combat System (`src/sim/combat.rs`)
+### 4.5 Ballistics & Combat System (`crates/sim-core/src/sim/combat.rs`)
 * **Target Acquisition:** Units query `SpatialGrid::query_radius` for nearby enemy units and pick the nearest, breaking ties by lowest `SimId`. A unit without a target searches on ticks where `(SimId + tick) % 5 == 0`, which spreads the cost across ticks.
 * **Firing:** If ready, spawn a `Projectile` entity aimed at the target's current position. Shots do not lead the target, so moving units can physically dodge slow shells. No trigonometry is needed. Given horizontal distance $d$, height difference $\Delta z$, and horizontal speed $s$:
   $$t = \max(1, \lceil d / s \rceil)$$
@@ -340,7 +340,7 @@ A single 256 × 256 field gives cells 320 units wide on a maximum-size map, whic
   * **On a unit hit:** Deduct health from the target and delete the projectile. If health $\le 0$, despawn the unit entity.
   * **Friendly Fire:** `SimConfig::friendly_fire` controls whether allied units can be hit. It is off for the PoC scenarios and on for the game (see `GAME_SPECIFICATION.md` §7.1).
 
-### 4.6 Simulation World & State Hashing (`src/sim/world.rs`)
+### 4.6 Simulation World & State Hashing (`crates/sim-core/src/sim/world.rs`)
 The central simulation container:
 
 ```rust
@@ -398,7 +398,7 @@ impl SimWorld {
 
 `hash_entity_components` covers every component field: position, velocity, health, reload timers, targets, team, and remaining projectile lifetime. Derived caches that are rebuilt from hashed state, such as the spatial grid, are excluded.
 
-### 4.7 Terrain (`src/sim/terrain.rs`)
+### 4.7 Terrain (`crates/sim-core/src/sim/terrain.rs`)
 Terrain is simulation state, because it affects line of fire, unit height, and movement.
 
 * **Height Map:** 4,097 × 4,097 `i16` samples at maximum map size (about 32 MiB), in steps of 1/16 unit at 20-unit spacing. Sampling is bilinear in fixed-point.

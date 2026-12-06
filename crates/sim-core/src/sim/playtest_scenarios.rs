@@ -15,7 +15,7 @@ use super::scenario::Scenario;
 use super::world::SimWorld;
 
 /// The scenarios, as the game is built with them.
-const SOURCE: &str = include_str!("../../data/scenarios.toml");
+const SOURCE: &str = include_str!("../../../../data/scenarios.toml");
 /// The ground's size, the duel ground's.
 pub const MAP_UNITS: i32 = 5_120;
 /// Both sides' energy and its storage, for shields and artillery shots: the hungriest shield's

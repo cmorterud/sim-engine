@@ -21,7 +21,7 @@ use super::scenario::Scenario;
 use super::world::SimWorld;
 
 /// The lessons, as the game is built with them.
-const SOURCE: &str = include_str!("../../data/tutorial.toml");
+const SOURCE: &str = include_str!("../../../../data/tutorial.toml");
 /// The ground's size, the duel ground's.
 pub const MAP_UNITS: i32 = 5_120;
 /// Materiel deposits, by cell, around the player's side: the same in every lesson, so that every

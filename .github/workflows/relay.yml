@@ -5,10 +5,10 @@ name: Online relay
 on:
   pull_request:
     branches: [main]
-    paths: ["server/**", "src/net/**", "src/sim/ownership.rs", "src/sim/commands.rs", "src/driver.rs", "tests/online_test.rs", ".github/workflows/relay.yml"]
+    paths: ["server/**", "src/net/**", "crates/sim-core/src/sim/ownership.rs", "crates/sim-core/src/sim/commands.rs", "src/driver.rs", "tests/online_test.rs", ".github/workflows/relay.yml"]
   push:
     branches: [main]
-    paths: ["server/**", "src/net/**", "src/sim/ownership.rs", "src/sim/commands.rs", "src/driver.rs", "tests/online_test.rs", ".github/workflows/relay.yml"]
+    paths: ["server/**", "src/net/**", "crates/sim-core/src/sim/ownership.rs", "crates/sim-core/src/sim/commands.rs", "src/driver.rs", "tests/online_test.rs", ".github/workflows/relay.yml"]
   workflow_dispatch:
 
 permissions:

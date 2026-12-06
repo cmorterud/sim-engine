@@ -128,7 +128,7 @@ jobs:
           # Of the data, only what the matches read: units, experimentals, the AI's strategies, the
           # balance targets the soak checks, and the maps. The tutorial, set pieces, scenarios,
           # camera views and stat sources play no part in a soak.
-          pattern='^(src/sim/|src/math/|src/ai\.rs$|src/ai_strategy\.rs$|src/soak\.rs$|src/lib\.rs$|src/main\.rs$|src/experimentals\.rs$|data/(units|experimentals|ai_strategies|balance_targets)\.toml$|data/maps/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/soak\.yml$)'
+          pattern='^(crates/sim-core/|src/soak\.rs$|src/lib\.rs$|src/main\.rs$|src/experimentals\.rs$|data/(units|experimentals|ai_strategies|balance_targets)\.toml$|data/maps/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/soak\.yml$)'
           if echo "$changed" | grep -qE "$pattern"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else

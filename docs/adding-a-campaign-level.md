@@ -1,6 +1,6 @@
 # Adding a campaign level
 
-A campaign level is a mission against a scripted enemy, written entirely in [`data/campaign.toml`](../data/campaign.toml). There is no code to write: the game builds the level's world from the file, and its director ([`src/campaign.rs`](../src/campaign.rs)) runs the enemy's script by giving ordinary commands, the same commands a player gives. That is why a level plays out the same way every time, and why a replay of one plays back.
+A campaign level is a mission against a scripted enemy, written entirely in [`data/campaign.toml`](../data/campaign.toml). There is no code to write: the game builds the level's world from the file, and its director ([`crates/sim-core/src/campaign.rs`](../crates/sim-core/src/campaign.rs)) runs the enemy's script by giving ordinary commands, the same commands a player gives. That is why a level plays out the same way every time, and why a replay of one plays back.
 
 The file's header lists every field. This page walks through writing a level from scratch, using the first level, *The Narrows*, as the example.
 

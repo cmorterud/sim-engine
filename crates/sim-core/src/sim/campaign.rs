@@ -23,7 +23,7 @@ use super::scenario::{spawn_map_scenery, MapData, Scenario};
 use super::world::SimWorld;
 
 /// The levels, as the game is built with them.
-const SOURCE: &str = include_str!("../../data/campaign.toml");
+const SOURCE: &str = include_str!("../../../../data/campaign.toml");
 /// How far out from where it is asked for a structure may be put, in cells, to find open ground.
 const PLACE_SEARCH_CELLS: i32 = 30;
 /// Room between the units of a block, in their radii.

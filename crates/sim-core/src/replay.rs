@@ -473,7 +473,7 @@ mod tests {
         assert!(MapRef::Bundled { name: "highland".into() }.resolve(4).is_err());
         assert!(MapRef::Generated { choices: Choices { kind: "passes".into(), size_km: Some(5), ..Choices::default() } }.resolve(1).is_ok());
         assert!(MapRef::Bundled { name: "nowhere".into() }.resolve(1).is_err());
-        let custom = MapRef::Custom { toml: std::fs::read_to_string("data/maps/stillwater.toml").unwrap() };
+        let custom = MapRef::Custom { toml: include_str!("../../../data/maps/stillwater.toml").to_owned() };
         assert!(custom.resolve(2).is_ok());
         assert!(MapRef::Custom { toml: "kind = 3".into() }.resolve(1).is_err());
     }

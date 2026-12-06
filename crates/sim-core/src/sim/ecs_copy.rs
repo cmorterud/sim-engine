@@ -1,5 +1,5 @@
 //! A copy of the world's entities, for keeping the world as it was at a tick and going back to
-//! it: a replay's timeline seeks from such copies (src/replay.rs, src/driver.rs).
+//! it: a replay's timeline seeks from such copies (replay.rs, the game's src/driver.rs).
 //!
 //! `hecs` cannot copy a world by itself, because it does not know how to copy a component, so
 //! every component type is listed here. A copy keeps each entity's handle, which the world's

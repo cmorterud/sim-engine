@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-const DATA: &str = include_str!("../data/ai_strategies.toml");
+const DATA: &str = include_str!("../../../data/ai_strategies.toml");
 
 /// One strategy, as data/ai_strategies.toml describes it.
 #[derive(Clone, Debug, Deserialize)]

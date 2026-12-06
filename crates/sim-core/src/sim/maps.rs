@@ -185,9 +185,9 @@ impl MapSettings {
 
 /// The named maps' settings files, by id.
 const NAMED: [(&str, &str); 3] = [
-    ("saddleback", include_str!("../../data/maps/saddleback.toml")),
-    ("stillwater", include_str!("../../data/maps/stillwater.toml")),
-    ("scattered_isles", include_str!("../../data/maps/scattered_isles.toml")),
+    ("saddleback", include_str!("../../../../data/maps/saddleback.toml")),
+    ("stillwater", include_str!("../../../../data/maps/stillwater.toml")),
+    ("scattered_isles", include_str!("../../../../data/maps/scattered_isles.toml")),
 ];
 
 /// A named map's settings, by id.
