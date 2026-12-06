@@ -223,7 +223,7 @@ jobs:
 
       - name: Run headless determinism tests and export checkpoints
         env:
-          DETERMINISM_OUTPUT_DIR: determinism-checksums
+          DETERMINISM_OUTPUT_DIR: ${{ github.workspace }}/determinism-checksums
         run: cargo test --locked --release --test determinism_test
 
       - uses: actions/upload-artifact@v7

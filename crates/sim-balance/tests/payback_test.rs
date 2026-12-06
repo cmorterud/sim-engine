@@ -3,10 +3,10 @@
 //! upgrades from, energy at the tier's rate; those in `payback_held`, their own payback. And
 //! fabricators turn energy into materiel at their tier's rate.
 
-use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, TICKS_PER_SECOND};
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, TICKS_PER_SECOND};
 
 fn economy() -> toml::Table {
-    let mut table: toml::Table = sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let mut table: toml::Table = sim_balance::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
     table.remove("economy").and_then(|value| value.as_table().cloned()).expect("[economy]")
 }
 
@@ -20,7 +20,7 @@ fn by_tier(economy: &toml::Table, key: &str, tier: u8) -> f64 {
 
 /// Materiel a second, its energy at `rate`.
 fn income(unit: &Blueprint, rate: f64) -> f64 {
-    let per_second = |income: sim_engine::sim::blueprints::Res| income.to_num::<f64>() * TICKS_PER_SECOND as f64;
+    let per_second = |income: sim_core::sim::blueprints::Res| income.to_num::<f64>() * TICKS_PER_SECOND as f64;
     per_second(unit.mass_income) + per_second(unit.energy_income) / rate
 }
 
@@ -70,7 +70,7 @@ fn fabricators_turn_energy_into_materiel_at_their_tiers_rate() {
 }
 
 /// A second's worth of a per-tick amount.
-fn per_second(amount: sim_engine::sim::blueprints::Res) -> f64 {
+fn per_second(amount: sim_core::sim::blueprints::Res) -> f64 {
     amount.to_num::<f64>() * TICKS_PER_SECOND as f64
 }
 
@@ -80,7 +80,7 @@ fn per_second(amount: sim_engine::sim::blueprints::Res) -> f64 {
 #[test]
 fn incomes_grow_by_their_tier_multiples() {
     let (economy, db) = (economy(), BlueprintDb::standard());
-    let targets: toml::Table = sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let targets: toml::Table = sim_balance::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
     let line = targets["price_list"]["line"]["land"].as_array().expect("[price_list] line.land");
     let line_mass = |tier: u8| db.get(db.find(line[usize::from(tier) - 1].as_str().expect("a key")).expect("a line unit")).mass.to_num::<f64>();
     let close = |got: f64, wanted: f64, what: &str| assert!((got - wanted).abs() <= 0.05_f64.max(wanted * 0.002), "{what} is {got}, not {wanted}");
@@ -88,7 +88,7 @@ fn incomes_grow_by_their_tier_multiples() {
     let mut checked = 0;
     for unit in db.iter().filter(|unit| unit.is_structure() && !is_fabricator(unit)) {
         let tiers_up = i32::from(unit.tier) - 1;
-        if unit.requires_deposit && unit.mass_income > sim_engine::sim::blueprints::Res::ZERO {
+        if unit.requires_deposit && unit.mass_income > sim_core::sim::blueprints::Res::ZERO {
             close(per_second(unit.mass_income), anchor("extractor_income_t1") * line_mass(unit.tier) / line_mass(1), &format!("{}'s income", unit.key));
             let upkeep = (anchor("extractor_upkeep_t1") * anchor("extractor_upkeep_tier_multiple").powi(tiers_up) * 10.0).round() / 10.0;
             close(per_second(unit.upkeep), upkeep, &format!("{}'s upkeep", unit.key));
@@ -97,7 +97,7 @@ fn incomes_grow_by_their_tier_multiples() {
                 close(unit.build_power.to_num::<f64>(), power.round(), &format!("{}'s build power", unit.key));
             }
             checked += 1;
-        } else if !unit.requires_vent && unit.energy_income > sim_engine::sim::blueprints::Res::ZERO && unit.class == sim_engine::sim::blueprints::UnitClass::Economy {
+        } else if !unit.requires_vent && unit.energy_income > sim_core::sim::blueprints::Res::ZERO && unit.class == sim_core::sim::blueprints::UnitClass::Economy {
             let income = (anchor("generator_income_t1") * anchor("generator_tier_multiple").powi(tiers_up)).round();
             close(per_second(unit.energy_income), income, &format!("{}'s income", unit.key));
             checked += 1;
@@ -111,7 +111,7 @@ fn incomes_grow_by_their_tier_multiples() {
 /// kinds held as the design owner's knob. The Combat Engineer is its own.
 #[test]
 fn build_power_grows_by_its_tier_multiples() {
-    use sim_engine::sim::blueprints::{FactoryKind, UnitClass};
+    use sim_core::sim::blueprints::{FactoryKind, UnitClass};
     let (economy, db) = (economy(), BlueprintDb::standard());
     let multiples = economy["factory_build_power_tier_multiple"].as_table().expect("[economy] factory_build_power_tier_multiple");
     let held: Vec<&str> = economy["factory_build_power_held"].as_array().expect("[economy] factory_build_power_held").iter().filter_map(toml::Value::as_str).collect();

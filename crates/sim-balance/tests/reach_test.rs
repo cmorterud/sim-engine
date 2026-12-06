@@ -1,10 +1,10 @@
 //! Secondary reaches ([model] in data/balance_targets.toml, 2026-11-27): each weapon that is not a
 //! unit's main gun reaches what a rule gives it, from the main guns the derived-stats pass set.
 
-use sim_engine::balance::model_time_to_kill;
-use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
+use sim_balance::balance::model_time_to_kill;
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind};
 
-const TARGETS: &str = include_str!("../data/balance_targets.toml");
+const TARGETS: &str = include_str!("../../../data/balance_targets.toml");
 
 fn model(key: &str) -> f64 {
     let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");

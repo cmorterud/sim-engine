@@ -31,11 +31,11 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use crate::balance::{self, cost_at, mirrored_on, model_time_to_kill, nearest_strength, Anchor, Field, Side, Tactics, TARGETS};
-use crate::sim::blueprints::{BlueprintDb, BlueprintId, Targets};
-use crate::sim::grounds::Ground;
+use sim_core::sim::blueprints::{BlueprintDb, BlueprintId, Targets};
+use sim_core::sim::grounds::Ground;
 
 /// The experimentals written down, compiled into the program.
-pub const EXPERIMENTALS: &str = include_str!("../data/experimentals.toml");
+pub const EXPERIMENTALS: &str = include_str!("../../../data/experimentals.toml");
 
 /// Every experimental's unit block in data/units.toml sits between these lines, with its key.
 pub const BEGIN_MARK: &str = "# experimental begin: ";
@@ -183,7 +183,7 @@ struct WeaponShape {
 impl WeaponShape {
     /// How many turrets carry it at a strength: enough that no shot does more than its cap.
     fn turrets(&self, strength: f64) -> usize {
-        let shot = self.damage_per_second_unit * strength * f64::from(self.reload_ticks) / crate::sim::blueprints::TICKS_PER_SECOND as f64;
+        let shot = self.damage_per_second_unit * strength * f64::from(self.reload_ticks) / sim_core::sim::blueprints::TICKS_PER_SECOND as f64;
         (shot / self.shot_cap).ceil().max(1.0) as usize
     }
 }
@@ -230,7 +230,7 @@ fn shape(db: &BlueprintDb, spec: &Spec) -> Result<Shape, String> {
     if domain == "navy" {
         closing *= number(&model["closing_share_navy_over_land"]);
     }
-    let per_second = crate::sim::blueprints::TICKS_PER_SECOND as f64;
+    let per_second = sim_core::sim::blueprints::TICKS_PER_SECOND as f64;
     let mut line_reach = closing * line_speed * per_second * line_time_to_kill;
     let mut own_reach = closing * speed * per_second * time_to_kill;
     let mut anti_air_reach = number(&model["mobile_anti_air_over_line"]) * line_reach;
@@ -393,7 +393,7 @@ fn block(spec: &Spec, shape: &Shape, strength: f64, turrets: &[u32]) -> String {
         let _ = writeln!(text, "movement = \"{movement}\"");
     }
     let weapon = |weapon: &WeaponShape, turret: u32| {
-        let reload_seconds = f64::from(weapon.reload_ticks) / crate::sim::blueprints::TICKS_PER_SECOND as f64;
+        let reload_seconds = f64::from(weapon.reload_ticks) / sim_core::sim::blueprints::TICKS_PER_SECOND as f64;
         let damage = weapon.damage_per_second_unit * strength * reload_seconds;
         let mut fields = format!("range = {}, reload_ticks = {}", weapon.range, weapon.reload_ticks);
         if let Some(speed) = weapon.projectile_speed {
@@ -521,7 +521,7 @@ pub fn report(key: &str) {
         return;
     };
     let path = std::path::Path::new("data/units.toml");
-    let units = std::fs::read_to_string(path).unwrap_or_else(|_| crate::sim::blueprints::STANDARD_DATA.to_string());
+    let units = std::fs::read_to_string(path).unwrap_or_else(|_| sim_core::sim::blueprints::STANDARD_DATA.to_string());
     match derive(&units, spec) {
         Err(error) => println!("{key}: {error}"),
         Ok(derivation) => {
@@ -589,7 +589,7 @@ mod tests {
     /// speed, and so does its anti-air (the design owner's pick, 2026-12-05).
     #[test]
     fn a_sea_experimental_reaches_the_battleships_carried_a_tier() {
-        let db = BlueprintDb::parse(crate::sim::blueprints::STANDARD_DATA).expect("the unit data parses");
+        let db = BlueprintDb::parse(sim_core::sim::blueprints::STANDARD_DATA).expect("the unit data parses");
         let battleship = db.get(db.id("t3_battleship"));
         let carry = sea_reach_carry();
         let guns = (battleship.weapon.as_ref().expect("guns").range.to_num::<f64>() * carry).round();
@@ -612,7 +612,7 @@ mod tests {
     /// would, and its unit parses with the flak among its extra weapons.
     #[test]
     fn an_experimental_can_carry_flak() {
-        let units = crate::sim::blueprints::STANDARD_DATA;
+        let units = sim_core::sim::blueprints::STANDARD_DATA;
         let db = BlueprintDb::parse(units).expect("the unit data parses");
         let entry = |air: &str| {
             format!(
@@ -631,6 +631,6 @@ mod tests {
         assert_eq!(weapon.spread, mobile_flak.spread.to_num::<f64>());
         let parsed = database(units, &flak.id, &block(&flak, &flak_shape, 1.0, &[])).expect("its unit parses");
         let unit = parsed.get(parsed.id(&flak.id));
-        assert!(unit.extra_weapons.iter().any(|weapon| weapon.kind == crate::sim::blueprints::WeaponKind::Flak), "it carries flak");
+        assert!(unit.extra_weapons.iter().any(|weapon| weapon.kind == sim_core::sim::blueprints::WeaponKind::Flak), "it carries flak");
     }
 }

@@ -3,15 +3,15 @@
 use std::fs;
 use std::path::PathBuf;
 
-use sim_engine::math::fp::{Fp, Vec2Fp};
-use sim_engine::sim::components::{Combat, Health, Order, OrderKind, OrderQueue, DischargeOrder, Paused, Position, SimId, Turning, Turret, Velocity, Veterancy};
-use sim_engine::sim::blueprints::Res;
-use sim_engine::sim::config::{SimConfig, TerrainStyle};
-use sim_engine::sim::scenario::{self, Scenario};
-use sim_engine::sim::world::SimWorld;
+use sim_core::math::fp::{Fp, Vec2Fp};
+use sim_core::sim::components::{Combat, Health, Order, OrderKind, OrderQueue, DischargeOrder, Paused, Position, SimId, Turning, Turret, Velocity, Veterancy};
+use sim_core::sim::blueprints::Res;
+use sim_core::sim::config::{SimConfig, TerrainStyle};
+use sim_core::sim::scenario::{self, Scenario};
+use sim_core::sim::world::SimWorld;
 
 // Shared with the simulation core's tests, where most users of it live.
-#[path = "../crates/sim-core/tests/common/mod.rs"]
+#[path = "../../sim-core/tests/common/mod.rs"]
 mod common;
 
 const SEED: u64 = 0x5EED_2026;
@@ -90,23 +90,23 @@ fn full_battle_matches_for_10000_ticks() {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release only")]
 fn full_ai_match_produces_checkpoints() {
-    let record = sim_engine::ai::play_match(SEED, sim_engine::soak::MATCH_TICK_LIMIT, |_| {});
+    let record = sim_core::ai::play_match(SEED, sim_balance::soak::MATCH_TICK_LIMIT, |_| {});
     assert!(record.result.is_some(), "the match should finish");
-    assert_eq!(record.checksums.len(), (record.ticks / sim_engine::ai::CHECKSUM_INTERVAL + 1) as usize);
+    assert_eq!(record.checksums.len(), (record.ticks / sim_core::ai::CHECKSUM_INTERVAL + 1) as usize);
     record_checkpoints("ai_match", &record.checksums);
 }
 
 /// Wrecks, trees, and rocks, and what reclaim brings in.
 #[test]
 fn every_wreck_and_reclaim_field_changes_the_checksum() {
-    use sim_engine::sim::components::{Wreck, WreckKind};
+    use sim_core::sim::components::{Wreck, WreckKind};
     let (_, mut world) = run(scenario::battle(SEED, 20, small_config()), 10, 10);
     let at = world.unit_position(world.units[0].0).unwrap().xy();
     world.spawn_scenery(WreckKind::Rock, at, Fp::from_num(6));
     let entity = world.wrecks[0].1;
     let baseline = world.compute_checksum();
     let one_bit = Fp::from_bits(1);
-    let wide_bit = sim_engine::sim::blueprints::Res::from_bits(1);
+    let wide_bit = sim_core::sim::blueprints::Res::from_bits(1);
     type Edit = Box<dyn Fn(&mut SimWorld, bool)>;
     let edits: Vec<(&str, Edit)> = vec![
         ("wreck materiel", Box::new(move |w, undo| w.ecs.get::<&mut Wreck>(entity).unwrap().mass += if undo { -wide_bit } else { wide_bit })),
@@ -130,7 +130,7 @@ fn every_wreck_and_reclaim_field_changes_the_checksum() {
 /// A shield is hashed only on a generator, so it has a test of its own.
 #[test]
 fn every_area_shield_changes_the_checksum() {
-    use sim_engine::sim::components::{Shield, Team};
+    use sim_core::sim::components::{Shield, Team};
     let (_, mut world) = run(scenario::battle(SEED, 20, small_config()), 10, 10);
     let blueprint = world.blueprints.id("shield_generator");
     let generator = (4..200).find_map(|cell| world.spawn_finished_structure(blueprint, Team::Blue, cell, 4)).expect("room for a generator");
@@ -158,7 +158,7 @@ fn every_area_shield_changes_the_checksum() {
 /// has had a sensor.
 #[test]
 fn every_intel_field_changes_the_checksum() {
-    use sim_engine::sim::components::{Intel, Team};
+    use sim_core::sim::components::{Intel, Team};
     let (_, mut world) = run(scenario::battle(SEED, 20, small_config()), 10, 10);
     let at = world.unit_position(world.units[0].0).unwrap().xy();
     let rig = world.blueprints.id("command_rig");
@@ -187,7 +187,7 @@ fn every_intel_field_changes_the_checksum() {
     let shifted = {
         let mut moved = run(scenario::battle(SEED, 20, small_config()), 10, 10).1;
         let commander = moved.spawn_mobile(rig, Team::Blue, at + Vec2Fp::new(Fp::from_num(600), Fp::ZERO));
-        moved.ecs.get::<&mut sim_engine::sim::components::Position>(moved.unit_entity(commander).unwrap()).unwrap().0 = world.ecs.get::<&sim_engine::sim::components::Position>(entity).unwrap().0;
+        moved.ecs.get::<&mut sim_core::sim::components::Position>(moved.unit_entity(commander).unwrap()).unwrap().0 = world.ecs.get::<&sim_core::sim::components::Position>(entity).unwrap().0;
         moved.advance_tick(&[]);
         moved.advance_tick(&[]);
         moved.compute_checksum()
@@ -198,9 +198,9 @@ fn every_intel_field_changes_the_checksum() {
 /// An upgrade in place is hashed only while it is under way.
 #[test]
 fn every_upgrade_field_changes_the_checksum() {
-    use sim_engine::sim::commands::SimCommand;
-    use sim_engine::sim::components::{Team, Upgrading};
-    use sim_engine::sim::blueprints::BlueprintId;
+    use sim_core::sim::commands::SimCommand;
+    use sim_core::sim::components::{Team, Upgrading};
+    use sim_core::sim::blueprints::BlueprintId;
     let (_, mut world) = run(scenario::battle(SEED, 20, small_config()), 10, 10);
     let radar = world.blueprints.id("radar");
     let radar = (4..200).find_map(|cell| world.spawn_finished_structure(radar, Team::Blue, cell, 8)).expect("room");
@@ -224,9 +224,9 @@ fn every_upgrade_field_changes_the_checksum() {
 /// Enhancements, teleports, and self-destructs are hashed only where they exist.
 #[test]
 fn every_enhancement_field_changes_the_checksum() {
-    use sim_engine::sim::blueprints::EnhancementId;
-    use sim_engine::sim::commands::SimCommand;
-    use sim_engine::sim::components::{Enhancements, Enhancing, SelfDestructing, Team, Teleporting};
+    use sim_core::sim::blueprints::EnhancementId;
+    use sim_core::sim::commands::SimCommand;
+    use sim_core::sim::components::{Enhancements, Enhancing, SelfDestructing, Team, Teleporting};
     let (_, mut world) = run(scenario::battle(SEED, 20, small_config()), 10, 10);
     // Orbital Redeploy is out of the roster; teleporting is checked with it as it was.
     world.blueprints = std::sync::Arc::new(common::with_retired());
@@ -273,7 +273,7 @@ fn every_enhancement_field_changes_the_checksum() {
 /// A capture under way is hashed only while there is one.
 #[test]
 fn capture_progress_changes_the_checksum() {
-    use sim_engine::sim::components::{BeingCaptured, Team};
+    use sim_core::sim::components::{BeingCaptured, Team};
     let (_, mut world) = run(scenario::battle(SEED, 20, small_config()), 10, 10);
     let generator = world.blueprints.id("power_generator");
     let target = (4..200).find_map(|cell| world.spawn_finished_structure(generator, Team::Red, cell, 8)).expect("room");
@@ -289,8 +289,8 @@ fn capture_progress_changes_the_checksum() {
 /// Launchers, missile defenses, and missiles are hashed only where they exist.
 #[test]
 fn every_missile_field_changes_the_checksum() {
-    use sim_engine::sim::commands::SimCommand;
-    use sim_engine::sim::components::{Launcher, Missile, MissileDefense, Team};
+    use sim_core::sim::commands::SimCommand;
+    use sim_core::sim::components::{Launcher, Missile, MissileDefense, Team};
     let (_, mut world) = run(scenario::battle(SEED, 20, small_config()), 10, 10);
     let place = |world: &mut SimWorld, key: &str| {
         let blueprint = world.blueprints.id(key);
@@ -342,11 +342,11 @@ fn every_formation_field_changes_the_checksum() {
     let (_, mut world) = run(scenario::battle(SEED, 100, small_config()), 10, 10);
     let units: Vec<SimId> = world.units.iter().take(6).map(|unit| unit.0).collect();
     let goal = world.unit_position(units[0]).unwrap().xy();
-    world.advance_tick(&[sim_engine::sim::commands::SimCommand::FormationMove { units, goal, attack: false, queued: false }]);
+    world.advance_tick(&[sim_core::sim::commands::SimCommand::FormationMove { units, goal, attack: false, queued: false }]);
     let route = *world.formations.keys().next().expect("a formation");
     let baseline = world.compute_checksum();
     let one_bit = Fp::from_bits(1);
-    type Edit = fn(&mut sim_engine::sim::formation::Travel, Fp);
+    type Edit = fn(&mut sim_core::sim::formation::Travel, Fp);
     let edits: [(&str, Edit); 11] = [
         ("leader x", |t, d| t.leader.x += d),
         ("leader y", |t, d| t.leader.y += d),
@@ -519,17 +519,17 @@ fn entity_handles_do_not_affect_results() {
         builder.add(id);
         builder.add(*source.get::<&Position>().unwrap());
         builder.add(*source.get::<&Velocity>().unwrap());
-        builder.add(*source.get::<&sim_engine::sim::components::UnitStats>().unwrap());
+        builder.add(*source.get::<&sim_core::sim::components::UnitStats>().unwrap());
         builder.add(*source.get::<&Health>().unwrap());
         builder.add(*source.get::<&Combat>().unwrap());
-        builder.add(*source.get::<&sim_engine::sim::components::Order>().unwrap());
+        builder.add(*source.get::<&sim_core::sim::components::Order>().unwrap());
         let decoy = fresh.spawn((0u8,));
         let moved = fresh.spawn(builder.build());
         fresh.despawn(decoy).unwrap();
         remapped.push((id, moved));
     }
     remapped.reverse();
-    world.ecs = sim_engine::sim::ecs_copy::Ecs(fresh);
+    world.ecs = sim_core::sim::ecs_copy::Ecs(fresh);
     world.units = remapped;
 
     let (reordered, _) = run(shuffled, 200, 200);
@@ -541,11 +541,11 @@ fn entity_handles_do_not_affect_results() {
 /// longer (2026-11-25).
 #[test]
 fn team_matches_and_big_maps_get_longer_before_they_count_unfinished() {
-    use sim_engine::soak::{match_tick_limit, BIG_MAP_UNITS, MATCH_TICK_LIMIT, TEAM_MATCH_TICK_LIMIT};
+    use sim_balance::soak::{match_tick_limit, BIG_MAP_UNITS, MATCH_TICK_LIMIT, TEAM_MATCH_TICK_LIMIT};
     assert_eq!((MATCH_TICK_LIMIT, TEAM_MATCH_TICK_LIMIT, BIG_MAP_UNITS), (45_000, 60_000, 20_480));
     let ten_km = 10 * 1_024;
     assert_eq!([1, 2, 3, 4].map(|per_team| match_tick_limit(per_team, ten_km)), [45_000, 45_000, 60_000, 60_000]);
     assert_eq!([1, 2].map(|per_team| match_tick_limit(per_team, BIG_MAP_UNITS)), [60_000, 60_000]);
-    let scattered_isles = sim_engine::sim::scenario::MapSource::Map(std::sync::Arc::new(sim_engine::sim::maps::scattered_isles()));
+    let scattered_isles = sim_core::sim::scenario::MapSource::Map(std::sync::Arc::new(sim_core::sim::maps::scattered_isles()));
     assert_eq!(match_tick_limit(1, scattered_isles.map_units()), 60_000, "Scattered Isles is a big map");
 }

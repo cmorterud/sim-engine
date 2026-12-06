@@ -8,10 +8,10 @@
 
 use serde::Deserialize;
 
-use crate::sim::grounds::Ground;
-use crate::sim::playtest_scenarios::{Group, PlaytestScenario};
+use sim_core::sim::grounds::Ground;
+use sim_core::sim::playtest_scenarios::{Group, PlaytestScenario};
 
-const SOURCE: &str = include_str!("../data/set_pieces.toml");
+const SOURCE: &str = include_str!("../../../data/set_pieces.toml");
 
 /// Ticks in a second of game time.
 pub const TICKS_PER_SECOND: f64 = 10.0;
@@ -198,7 +198,7 @@ impl SetPiece {
     /// The playtest scenario it plays: the one it names, or one made of its own armies.
     pub fn playtest(&self) -> Option<PlaytestScenario> {
         match &self.scenario {
-            Some(id) => crate::sim::playtest_scenarios::find(id),
+            Some(id) => sim_core::sim::playtest_scenarios::find(id),
             None => Some(PlaytestScenario {
                 id: format!("set_piece_{}", self.name),
                 title: self.title.clone(),
@@ -215,24 +215,24 @@ impl SetPiece {
     }
 
     /// The bundled map it is fought on, if any.
-    pub fn map_data(&self) -> Option<crate::sim::scenario::MapData> {
-        self.map.as_deref().and_then(crate::sim::maps::bundled)
+    pub fn map_data(&self) -> Option<sim_core::sim::scenario::MapData> {
+        self.map.as_deref().and_then(sim_core::sim::maps::bundled)
     }
 
     /// Its world, with its armies set out and any opening orders a scenario gives Red, fog of
     /// war off.
-    pub fn scenario(&self, seed: u64) -> Option<crate::sim::scenario::Scenario> {
+    pub fn scenario(&self, seed: u64) -> Option<sim_core::sim::scenario::Scenario> {
         let playtest = self.playtest()?;
         let Some(map) = self.map_data() else {
             return Some(playtest.build(seed, false));
         };
-        use crate::sim::config::SimConfig;
+        use sim_core::sim::config::SimConfig;
         let config = SimConfig { map_units: map.map_units, friendly_fire: true, fog_of_war: false, ..SimConfig::default() };
-        let terrain = crate::sim::terrain::Terrain::from_heights(map.map_units, map.heights.clone(), &map.blocked, map.water_level);
-        let mut world = crate::sim::world::SimWorld::with_terrain(config, seed, terrain);
+        let terrain = sim_core::sim::terrain::Terrain::from_heights(map.map_units, map.heights.clone(), &map.blocked, map.water_level);
+        let mut world = sim_core::sim::world::SimWorld::with_terrain(config, seed, terrain);
         world.deposits.clone_from(&map.deposits);
         world.vents.clone_from(&map.vents);
-        crate::sim::scenario::spawn_map_scenery(&mut world, &map);
+        sim_core::sim::scenario::spawn_map_scenery(&mut world, &map);
         Some(playtest.stage(world))
     }
 
@@ -241,7 +241,7 @@ impl SetPiece {
         let mut problems = Vec::new();
         let name = &self.name;
         match (&self.scenario, self.blue.is_empty() && self.red.is_empty()) {
-            (Some(id), true) if crate::sim::playtest_scenarios::find(id).is_none() => problems.push(format!("{name}: no scenario {id}")),
+            (Some(id), true) if sim_core::sim::playtest_scenarios::find(id).is_none() => problems.push(format!("{name}: no scenario {id}")),
             (Some(_), false) => problems.push(format!("{name}: a scenario or its own armies, not both")),
             (None, true) => problems.push(format!("{name}: no scenario and no armies")),
             _ => {}
@@ -253,7 +253,7 @@ impl SetPiece {
             problems.push(format!("{name}: a map is for its own armies, not a scenario"));
         }
         if let Some(playtest) = self.playtest().filter(|_| self.scenario.is_none()) {
-            let db = crate::sim::blueprints::BlueprintDb::standard();
+            let db = sim_core::sim::blueprints::BlueprintDb::standard();
             // On a map, the playtest ground's rule for where blocks may stand does not apply:
             // the test below checks each unit against the map itself.
             let ground_rule = |problem: &String| self.map.is_some() && problem.contains("stands where it cannot");
@@ -321,19 +321,19 @@ mod tests {
     /// is lost on the way in: as many units stand as the file sets out.
     #[test]
     fn every_unit_stands_where_it_can() {
-        use crate::sim::components::{Position, UnitStats};
+        use sim_core::sim::components::{Position, UnitStats};
         for piece in all() {
             // Each block's units on ground they can stand on, checked before they are set out,
             // which would panic.
             if let Some(map) = piece.map_data() {
-                let terrain = crate::sim::terrain::Terrain::from_heights(map.map_units, map.heights.clone(), &map.blocked, map.water_level);
-                let db = crate::sim::blueprints::BlueprintDb::standard();
-                for (team, groups) in [(crate::sim::components::Team::Blue, &piece.blue), (crate::sim::components::Team::Red, &piece.red)] {
+                let terrain = sim_core::sim::terrain::Terrain::from_heights(map.map_units, map.heights.clone(), &map.blocked, map.water_level);
+                let db = sim_core::sim::blueprints::BlueprintDb::standard();
+                for (team, groups) in [(sim_core::sim::components::Team::Blue, &piece.blue), (sim_core::sim::components::Team::Red, &piece.red)] {
                     for group in groups.iter().filter(|group| group.at.is_some()) {
                         let class = db.get(db.id(&group.unit)).move_class();
-                        let bad: Vec<(i32, i32)> = crate::sim::playtest_scenarios::block_points(&db, group, team)
+                        let bad: Vec<(i32, i32)> = sim_core::sim::playtest_scenarios::block_points(&db, group, team)
                             .into_iter()
-                            .filter(|&(x, y)| !terrain.passable_for(class, crate::math::fp::Vec2Fp::new(crate::math::fp::fp_int(x), crate::math::fp::fp_int(y))))
+                            .filter(|&(x, y)| !terrain.passable_for(class, sim_core::math::fp::Vec2Fp::new(sim_core::math::fp::fp_int(x), sim_core::math::fp::fp_int(y))))
                             .collect();
                         assert!(bad.is_empty(), "{}: {} cannot stand at {bad:?}", piece.name, group.unit);
                     }

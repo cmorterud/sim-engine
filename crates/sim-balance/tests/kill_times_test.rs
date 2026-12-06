@@ -3,15 +3,15 @@
 //! commander with no enhancements, a submarine, and aircraft, in the sim, timed from the first
 //! shot fired.
 
-use sim_engine::math::fp::{fp_int, Fp, Vec2Fp};
-use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, Res, Targets, WeaponDef, TICKS_PER_SECOND};
-use sim_engine::sim::commands::SimCommand;
-use sim_engine::sim::components::{Combat, Flight, Projectile, SimId, Team, UnitStats};
-use sim_engine::sim::config::{SimConfig, TerrainStyle};
-use sim_engine::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
-use sim_engine::sim::world::SimWorld;
+use sim_core::math::fp::{fp_int, Fp, Vec2Fp};
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, Res, Targets, WeaponDef, TICKS_PER_SECOND};
+use sim_core::sim::commands::SimCommand;
+use sim_core::sim::components::{Combat, Flight, Projectile, SimId, Team, UnitStats};
+use sim_core::sim::config::{SimConfig, TerrainStyle};
+use sim_core::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
+use sim_core::sim::world::SimWorld;
 
-const TARGETS: &str = include_str!("../data/balance_targets.toml");
+const TARGETS: &str = include_str!("../../../data/balance_targets.toml");
 
 fn targets() -> toml::Table {
     TARGETS.parse().expect("data/balance_targets.toml is valid")
@@ -347,7 +347,7 @@ fn the_cruisers_anti_air_destroys_each_aircraft_in_its_volleys() {
 /// cruisers stand off beyond their guns' reach, so that only their missiles reach the dome.
 #[test]
 fn a_t2_shield_holds_against_one_cruiser_and_falls_to_two() {
-    use sim_engine::sim::components::Shield;
+    use sim_core::sim::components::Shield;
     for cruisers in [1, 2] {
         let mut world = world();
         let generator = place(&mut world, "shield_generator", Team::Red, (SHORE_X + 1_400, 5_000));
@@ -407,7 +407,7 @@ fn six_submarines_sink_a_destroyer_and_lose_one() {
 /// less does (2026-11-25, `[domains.cells]`).
 #[test]
 fn a_battleship_outranges_and_destroys_shielded_t2_artillery() {
-    use sim_engine::sim::components::Shield;
+    use sim_core::sim::components::Shield;
     let table = targets();
     let cells = &table["domains"]["cells"];
     let range = |key: &str| {
@@ -513,7 +513,7 @@ fn a_battleships_broadsides_destroy_an_extractor_in_one_and_a_commander_in_two()
         let mut world = world();
         let battleship = place(&mut world, "t3_battleship", Team::Blue, (SHORE_X - 600, 5_000));
         // A ship on the water, out at sea from it; anything else ashore.
-        let at = if db.get(db.id(&key)).move_class() == sim_engine::sim::components::MoveClass::Naval { (SHORE_X - 2_000, 5_000) } else { (SHORE_X + 800, 5_000) };
+        let at = if db.get(db.id(&key)).move_class() == sim_core::sim::components::MoveClass::Naval { (SHORE_X - 2_000, 5_000) } else { (SHORE_X + 800, 5_000) };
         if db.get(db.id(&key)).requires_deposit {
             world.deposits.push((at.0 as u32 / 20, at.1 as u32 / 20));
         }
@@ -543,7 +543,7 @@ fn a_battleships_broadsides_destroy_an_extractor_in_one_and_a_commander_in_two()
 /// broadside that breaks the dome destroys the generator (2026-11-25).
 #[test]
 fn a_battleship_breaks_a_t3_shield_and_the_same_broadside_destroys_its_generator() {
-    use sim_engine::sim::components::Shield;
+    use sim_core::sim::components::Shield;
     let db = BlueprintDb::standard();
     let reload = db.get(db.id("t3_battleship")).weapon.expect("a main gun").reload_ticks;
     let mut world = world();
@@ -580,7 +580,7 @@ fn a_battleship_breaks_a_t3_shield_and_the_same_broadside_destroys_its_generator
 /// their targets (2026-11-25).
 #[test]
 fn a_battleships_turrets_fire_together_a_ripple_apart() {
-    use sim_engine::sim::blueprints::BROADSIDE_RIPPLE_TICKS;
+    use sim_core::sim::blueprints::BROADSIDE_RIPPLE_TICKS;
     let db = BlueprintDb::standard();
     let reload = db.get(db.id("t3_battleship")).weapon.expect("a main gun").reload_ticks;
     let mut world = world();
@@ -655,7 +655,7 @@ fn a_microed_commander_only_just_walks_out_of_a_battleships_broadsides_at_its_fu
 /// over two minutes from the first hit.
 #[test]
 fn aircraft_land_the_share_of_their_damage_their_price_assumes() {
-    use sim_engine::sim::components::Health;
+    use sim_core::sim::components::Health;
     let table = targets();
     let shares = table["price_list"]["landed_share"].as_table().expect("[price_list.landed_share]");
     let full = Fp::from_num(30_000);
@@ -732,7 +732,7 @@ fn torpedo_bombers_break_a_corvettes_dome_in_one_pass() {
     assert!((shield - middle).abs() <= 1.0, "the corvette's dome is {shield}, the middle of what {wanted} bombers break, {middle:.1}");
     for (count, breaks) in [(wanted - 1, false), (wanted, true)] {
         let config = SimConfig { map_units: 5_120, terrain: TerrainStyle::Flat, fog_of_war: false, ..SimConfig::default() };
-        let mut world = sim_engine::balance::Ground::Water.world(config, 1);
+        let mut world = sim_balance::balance::Ground::Water.world(config, 1);
         world.blueprints = std::sync::Arc::clone(&db);
         world.prepare_map();
         let blue = &mut world.economies[Team::Blue.index()];

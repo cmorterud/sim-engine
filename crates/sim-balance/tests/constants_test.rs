@@ -2,9 +2,9 @@
 //! every unit of a family follows, and the mechanic rules the simulation keeps, written down as
 //! the design owner's.
 
-use sim_engine::balance::TARGETS;
-use sim_engine::price_list::{domain_of, Domain};
-use sim_engine::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind, TICKS_PER_SECOND};
+use sim_balance::balance::TARGETS;
+use sim_balance::price_list::{domain_of, Domain};
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, Targets, WeaponDef, WeaponKind, TICKS_PER_SECOND};
 
 fn constants() -> toml::Table {
     let mut table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
@@ -69,7 +69,7 @@ fn missiles_fly_at_one_speed() {
 /// the same (2026-12-02, the design owner's).
 #[test]
 fn missiles_cruise_and_defenses_reach_as_their_family() {
-    use sim_engine::sim::components::MoveClass;
+    use sim_core::sim::components::MoveClass;
     let (constants, db) = (constants(), BlueprintDb::standard());
     let tactical = &constants["tactical_cruise_height"];
     let strategic = number(&constants["strategic_cruise_height"]);
@@ -134,8 +134,8 @@ fn fighters_shoot_and_turn_as_their_family() {
 /// The veterancy and wreckage rules the simulation keeps are the ones written down.
 #[test]
 fn veterancy_and_wreckage_are_the_rules_written_down() {
-    use sim_engine::sim::config::{WRECK_HEALTH_PERMILLE, WRECK_MASS_PERMILLE, WRECK_SUNK_PERMILLE, WRECK_TECH_PERMILLE};
-    use sim_engine::sim::world::{COMMANDER_PROMOTION_HEAL_PERMILLE, COMMANDER_VET_MASS, MAX_RANK, PROMOTION_HEAL_PERMILLE, RANK_HEALTH_PERMILLE, VET_MASS_PERMILLE_BY_TIER, VET_MASS_PERMILLE_SUPPORT, VET_REGEN_ROWS};
+    use sim_core::sim::config::{WRECK_HEALTH_PERMILLE, WRECK_MASS_PERMILLE, WRECK_SUNK_PERMILLE, WRECK_TECH_PERMILLE};
+    use sim_core::sim::world::{COMMANDER_PROMOTION_HEAL_PERMILLE, COMMANDER_VET_MASS, MAX_RANK, PROMOTION_HEAL_PERMILLE, RANK_HEALTH_PERMILLE, VET_MASS_PERMILLE_BY_TIER, VET_MASS_PERMILLE_SUPPORT, VET_REGEN_ROWS};
     let constants = constants();
     let veterancy = &constants["veterancy"];
     assert_eq!(veterancy["max_rank"].as_integer(), Some(i64::from(MAX_RANK)));
@@ -195,15 +195,15 @@ fn every_blast_on_death_deals_its_own_health() {
 /// design owner's pick, 2026-12-02), but the land roles, which keep their own.
 #[test]
 fn every_unit_has_its_tier_lines_radius() {
-    use sim_engine::sim::blueprints::UnitClass;
-    use sim_engine::sim::components::MoveClass;
+    use sim_core::sim::blueprints::UnitClass;
+    use sim_core::sim::components::MoveClass;
     let targets: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
     let radii = &targets["radii"];
     let db = BlueprintDb::standard();
-    let roles: Vec<&str> = [sim_engine::balance::t1_land_roles(), sim_engine::balance::t2_land_roles(), sim_engine::balance::t3_land_roles()].into_iter().flatten().map(|role| role.unit).collect();
+    let roles: Vec<&str> = [sim_balance::balance::t1_land_roles(), sim_balance::balance::t2_land_roles(), sim_balance::balance::t3_land_roles()].into_iter().flatten().map(|role| role.unit).collect();
     let mut checked = 0;
     // An experimental takes the ground its cost of its T3 line stands on (tests/experimentals_test.rs).
-    for unit in db.iter().filter(|unit| !unit.is_structure() && unit.radius.to_num::<f64>() > 0.0 && !roles.contains(&unit.key.as_str()) && !sim_engine::experimentals::is_experimental(&unit.key)) {
+    for unit in db.iter().filter(|unit| !unit.is_structure() && unit.radius.to_num::<f64>() > 0.0 && !roles.contains(&unit.key.as_str()) && !sim_balance::experimentals::is_experimental(&unit.key)) {
         let line = if matches!(unit.class, UnitClass::Commander | UnitClass::FieldRig) {
             "rig"
         } else if unit.move_class() == MoveClass::Submarine {
@@ -263,7 +263,7 @@ fn builders_and_rigs_follow_their_rules() {
 /// multiple of its T1 building's reach.
 #[test]
 fn sensor_buildings_warn_by_their_rule() {
-    use sim_engine::sim::blueprints::TICKS_PER_SECOND;
+    use sim_core::sim::blueprints::TICKS_PER_SECOND;
     let db = BlueprintDb::standard();
     let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
     let sensors = &table["sensors"];

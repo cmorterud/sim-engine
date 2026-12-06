@@ -2,7 +2,7 @@
 //! giver's bonuses are its anchors, whole to a neighbor no bigger than itself and by the share of
 //! its edge it touches to a bigger one.
 
-use sim_engine::sim::blueprints::{by_contact, AdjacencyGiver, BlueprintDb};
+use sim_core::sim::blueprints::{by_contact, AdjacencyGiver, BlueprintDb};
 
 fn name(giver: AdjacencyGiver) -> &'static str {
     match giver {
@@ -22,7 +22,7 @@ fn name(giver: AdjacencyGiver) -> &'static str {
 
 #[test]
 fn every_giver_gives_its_anchors_by_contact() {
-    let targets: toml::Table = sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
+    let targets: toml::Table = sim_balance::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
     let anchors = targets["adjacency"]["anchors"].as_table().expect("[adjacency] anchors");
     let db = BlueprintDb::standard();
     let mut checked = std::collections::BTreeSet::new();
@@ -45,8 +45,8 @@ fn every_giver_gives_its_anchors_by_contact() {
 /// factory's, a factory's, a listed support structure's, else a point structure's.
 #[test]
 fn every_structure_has_its_jobs_footprint() {
-    use sim_engine::sim::blueprints::FactoryKind;
-    let targets: toml::Table = sim_engine::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
+    use sim_core::sim::blueprints::FactoryKind;
+    let targets: toml::Table = sim_balance::balance::TARGETS.parse().expect("data/balance_targets.toml is valid");
     let table = &targets["footprints"];
     let size = |job: &str| table["size"][job].as_integer().expect("a whole size");
     let listed = |list: &str, key: &str| table[list].as_array().expect("a list").iter().any(|entry| entry.as_str() == Some(key));

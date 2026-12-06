@@ -262,7 +262,7 @@ out close and why: evidence about the process, not a target.
   defenses; missiles reach twice their role's cannon; aircraft guns 0.7 of their tier's
   anti-air. The battleship broadsides every 13.5 seconds, and six submarines now take about 39
   seconds to sink a destroyer.
-* 2026-11-27: the ability price list as code (`src/price_list.rs`, `[price_list]`). It prints
+* 2026-11-27: the ability price list as code (`crates/sim-balance/src/price_list.rs`, `[price_list]`). It prints
   any unit's price job by job (`--balance-derive unit <key>`, or every unit with `list`), and
   tests/price_list_test.rs fails when a unit it prices drifts more than `drift_max` from it,
   unless `[price_list.held]` names what else sets its cost. Worked as the list was by hand: each
@@ -510,7 +510,7 @@ out close and why: evidence about the process, not a target.
   Radar, the Sonar and the Deep Scan Array are the anchors the rule prices from.
 * 2026-11-28: every unit names what sets each of its other stats (the design owner's "Yes" to an
   audit of every stat, then deriving them in passes; data/stat_sources.toml,
-  `src/stat_sources.rs`, `--balance-derive stat-sources`, tests/stat_sources_test.rs). Its
+  `crates/sim-balance/src/stat_sources.rs`, `--balance-derive stat-sources`, tests/stat_sources_test.rs). Its
   numbers fall in ten families: health, body, damage, range, speed, turning, timing, sensors,
   economy and special. A family is derived only when every number in it is: by a rule or a
   target, cited in data/balance_targets.toml or the code, or by an anchor of the design owner's.

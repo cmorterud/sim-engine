@@ -5,11 +5,11 @@
 //! holds the table to the unit data and the targets, and counts what is still to derive: each
 //! pass of the derivation plan turns some of it into rules.
 
-use crate::math::fp::Fp;
-use crate::sim::blueprints::{Blueprint, BlueprintDb, Res, UnitClass, WeaponDef};
+use sim_core::math::fp::Fp;
+use sim_core::sim::blueprints::{Blueprint, BlueprintDb, Res, UnitClass, WeaponDef};
 
 /// The table, data/stat_sources.toml.
-pub const SOURCES: &str = include_str!("../data/stat_sources.toml");
+pub const SOURCES: &str = include_str!("../../../data/stat_sources.toml");
 
 /// A group of a unit's stats that one rule usually sets together.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

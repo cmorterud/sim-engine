@@ -1,0 +1,19 @@
+# The balance tooling: the targets the units are measured against, the ability price list and
+# cost model, the experimentals' solver, where every stat comes from, the soak harness and the
+# staged set pieces. All of it runs the simulation headless, so like sim-core it can't reach the
+# graphics, window or audio crates.
+[package]
+name = "sim-balance"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+sim-core = { path = "../sim-core" }
+serde = { version = "1", features = ["derive", "rc"] }
+toml = "0.8"
+
+[dev-dependencies]
+# determinism_test inspects the world's entities directly.
+hecs = "0.10"
