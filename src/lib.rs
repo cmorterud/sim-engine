@@ -28,3 +28,4 @@ pub mod site;
 pub mod tutorial;
 pub mod ui;
 pub mod unit_database;
+pub mod world_tally;

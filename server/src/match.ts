@@ -25,6 +25,7 @@ import {
 export interface Env {
   MATCH: DurableObjectNamespace<import("./match").Match>;
   LOBBY: DurableObjectNamespace<import("./lobby").Lobby>;
+  WORLD: DurableObjectNamespace<import("./world").WorldTally>;
   /** Overrides RECONNECT_WAIT_MS, in milliseconds; for tests (`wrangler dev --var`). */
   RECONNECT_WAIT_MS?: string;
   /** Overrides COUNTDOWN_MS, in milliseconds; for tests. */

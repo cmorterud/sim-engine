@@ -12,6 +12,7 @@ use crate::player_colors::Palette;
 use crate::sim::components::{PlayerId, Team};
 use crate::sim::world::{MatchResult, SimSnapshot};
 use crate::ui::UiAction;
+use crate::world_tally::{self, Counts, WorldLine};
 
 /// The window's width, in points.
 const WIDTH: f32 = 560.0;
@@ -46,6 +47,8 @@ pub struct Summary<'a> {
     pub map: &'a str,
     /// Whether "Play again" is offered.
     pub can_restart: bool,
+    /// What this match added to the world tally, and the world's totals, where it counts.
+    pub world: Option<WorldLine>,
 }
 
 /// How long the match took, as minutes and seconds (hours past the hour).
@@ -109,6 +112,9 @@ pub fn window(ctx: &egui::Context, summary: &Summary, state: &mut SummaryState, 
             });
             ui.add_space(8.0);
             table(ui, summary, &palette);
+            if let Some(world) = &summary.world {
+                world_line(ui, world);
+            }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -137,6 +143,30 @@ pub fn window(ctx: &egui::Context, summary: &Summary, state: &mut SummaryState, 
                 }
             });
         });
+}
+
+/// "This match added 412 units built and 300 destroyed to the world tally", and the world's
+/// totals under it, rolling up by this match's as they arrive.
+fn world_line(ui: &mut egui::Ui, world: &WorldLine) {
+    let Some(added) = world.added.filter(|added| !added.is_empty()) else { return };
+    ui.add_space(8.0);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(format!("This match added {} to the world tally.", world_tally::describe(added))).color(hud::TEXT));
+        let Some((totals, arrived)) = world.world else {
+            return;
+        };
+        let share = arrived.elapsed().as_secs_f32() / world_tally::ROLL_SECONDS;
+        // Eased, so that the digits slow as they land.
+        let eased = 1.0 - (1.0 - share.min(1.0)).powi(3);
+        let shown = totals.saturating_sub(added).toward(totals, eased);
+        if share < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        let figure = |n: u64, what: &str| format!("{} {what}", world_tally::group_digits(n));
+        let Counts { built, destroyed, commanders, missiles } = shown;
+        let text = [figure(built, "built"), figure(destroyed, "destroyed"), figure(commanders, "commanders fallen"), figure(missiles, "missiles launched")].join("  ·  ");
+        ui.label(RichText::new(format!("Across every match: {text}")).font(FontId::monospace(12.0)).color(hud::GLOW));
+    });
 }
 
 /// A row for each player, the person's team first.
@@ -223,6 +253,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::disallowed_types)] // the world line's arrival, a wall-clock time
     fn the_summary_draws_and_its_buttons_are_offered() {
         let snapshot = SimSnapshot {
             tick: 12_345,
@@ -233,7 +264,7 @@ mod tests {
         };
         let history = History::default();
         let names = ["You".to_string(), "Red (AI)".to_string()];
-        let summary = Summary { result: MatchResult::Winner(Team::Blue), player: Team::Blue, snapshot: &snapshot, history: &history, names: &names, map: "Saddleback", can_restart: true };
+        let summary = Summary { result: MatchResult::Winner(Team::Blue), player: Team::Blue, snapshot: &snapshot, history: &history, names: &names, map: "Saddleback", can_restart: true, world: None };
         let ctx = egui::Context::default();
         let mut state = SummaryState::default();
         let mut actions = Vec::new();
@@ -242,5 +273,13 @@ mod tests {
             let _ = ctx.run(egui::RawInput::default(), |ctx| window(ctx, &summary, &mut state, &mut actions));
         }
         assert!(actions.is_empty(), "nothing is chosen without a click");
+        // With the world tally's line, while its totals roll up and once they have.
+        state.hidden = false;
+        let added = Counts { built: 40, destroyed: 12, commanders: 1, missiles: 0 };
+        let world = Counts { built: 1_000, destroyed: 500, commanders: 9, missiles: 3 };
+        for arrived in [web_time::Instant::now(), web_time::Instant::now() - std::time::Duration::from_secs(5)] {
+            let summary = Summary { world: Some(WorldLine { added: Some(added), world: Some((world, arrived)) }), ..summary };
+            let _ = ctx.run(egui::RawInput::default(), |ctx| window(ctx, &summary, &mut state, &mut actions));
+        }
     }
 }

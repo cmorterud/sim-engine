@@ -199,3 +199,30 @@ fn a_player_who_drops_comes_back_and_the_match_waits_for_them() {
         player.online.poll(tick);
     }
 }
+
+/// A match's last report reaches the world tally over the desktop's WebSocket, and the answer
+/// carries the world's totals for the summary.
+#[test]
+fn a_match_reports_to_the_world_tally() {
+    use sim_engine::sim::world::{MatchResult, PlayerStatsView, PlayerTally, SimSnapshot};
+    use sim_engine::world_tally::Reporter;
+    let Ok(server) = std::env::var("RELAY_URL") else {
+        eprintln!("RELAY_URL is not set: skipping the world tally test");
+        return;
+    };
+    let tally = PlayerTally { built: 30, losses: 12, commanders_lost: 1, ..PlayerTally::default() };
+    let snapshot = SimSnapshot { tick: 2_000, match_result: Some(MatchResult::Draw), player_stats: vec![PlayerStatsView { tally, ..PlayerStatsView::default() }; 2], ..SimSnapshot::default() };
+    let mut reporter = Reporter::local(&server);
+    reporter.note(&snapshot);
+    let started = Instant::now();
+    loop {
+        let line = reporter.line.lock().unwrap().clone();
+        if let Some((world, _)) = line.world {
+            assert_eq!(line.added.map(|added| (added.built, added.destroyed, added.commanders)), Some((60, 24, 2)));
+            assert!(world.built >= 60 && world.commanders >= 2, "the world's totals include this match: {world:?}");
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "no answer from the world tally");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

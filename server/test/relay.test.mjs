@@ -333,3 +333,44 @@ test("a rematch seats the same players on the other sides, with their tokens", a
   assert.equal((await a2.next((m) => m.t === "start")).settings.seed, 8);
   for (const c of [a, b, a2, b2]) c.send({ t: "leave" });
 });
+
+const report = (body) => fetch(`${BASE}/api/world/report`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+const counts = (built, destroyed, commanders, missiles) => ({ built, destroyed, commanders, missiles });
+
+test("the world tally counts each match's new totals once, capped", async () => {
+  const before = (await report({ match: "l:startingpoint1", tick: 0, totals: counts(0, 0, 0, 0) })).body.totals;
+  const match = `l:${Math.random().toString(36).slice(2, 12)}aa`;
+  const first = await report({ match, tick: 3000, totals: counts(120, 80, 0, 1) });
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body.added, counts(120, 80, 0, 1));
+  // The same report again, as a resend or a second player of the match, adds nothing.
+  const again = await report({ match, tick: 3000, totals: counts(120, 80, 0, 1) });
+  assert.deepEqual(again.body.added, counts(0, 0, 0, 0));
+  // The end of the match adds only what is new.
+  const end = await report({ match, tick: 4200, totals: counts(150, 130, 1, 1) });
+  assert.deepEqual(end.body.added, counts(30, 50, 1, 0));
+  assert.equal(end.body.totals.destroyed, before.destroyed + 130);
+  // A made-up tick does not open the gates: a new match adds at most about 7 minutes' worth.
+  const greedy = await report({ match: `${match}b`, tick: 200_000, totals: counts(10_000_000, 0, 50, 0) });
+  assert.ok(greedy.body.added.built <= 1500 * 7, `added ${greedy.body.added.built}`);
+  assert.equal(greedy.body.added.commanders, 8);
+  // Badly formed reports, and online matches the relay never saw, are refused.
+  assert.equal((await report({ match: "x", tick: 0, totals: counts(1, 1, 1, 1) })).status, 400);
+  assert.equal((await report({ match: "m:nosuchmatch", tick: 10, totals: counts(1, 0, 0, 0) })).status, 400);
+  // The totals read back, with 24 hours of history ending in this one.
+  const world = await (await fetch(`${BASE}/api/world`)).json();
+  assert.equal(world.hours.length, 24);
+  assert.ok(world.totals.built >= before.built + 150);
+  assert.ok(world.hours[23].built >= 150);
+});
+
+test("the desktop game reports over a WebSocket", async () => {
+  const socket = new WebSocket(`ws://127.0.0.1:${PORT}/api/world/report`);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve);
+    socket.addEventListener("error", reject);
+  });
+  const answer = new Promise((resolve) => socket.addEventListener("message", (event) => resolve(JSON.parse(event.data))));
+  socket.send(JSON.stringify({ match: `l:${Math.random().toString(36).slice(2, 12)}ws`, tick: 600, totals: counts(5, 2, 0, 0) }));
+  assert.deepEqual((await answer).added, counts(5, 2, 0, 0));
+});

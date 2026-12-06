@@ -1104,6 +1104,16 @@ fn online_lobby(state: Option<&str>) -> bool {
     show.call1(&wasm_bindgen::JsValue::NULL, &argument).is_ok()
 }
 
+/// Where a match on this machine reports to the world tally: the page's own site in the
+/// browser, the published site on the desktop.
+fn tally_server() -> String {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(origin) = web_sys::window().and_then(|window| window.location().origin().ok()) {
+        return origin;
+    }
+    sim_engine::site::site().url.clone()
+}
+
 /// Changes the address bar without loading anything.
 #[cfg(target_arch = "wasm32")]
 fn replace_page_address(href: &str) {
@@ -1724,6 +1734,8 @@ struct Session {
     online: Option<Arc<std::sync::Mutex<OnlineStatus>>>,
     /// An online match's seat and rematch switch, for its end.
     online_end: Option<OnlineEnd>,
+    /// Reports the match to the world tally, where it counts (`world_tally`).
+    tally: Option<sim_engine::world_tally::Reporter>,
     /// Keeps the match in the replay vault as it is played (`replay_vault`).
     vault: Option<sim_engine::replay_vault::Recorder>,
 }
@@ -1769,6 +1781,7 @@ impl Session {
             current_arrived: Instant::now(),
             online: None,
             online_end: None,
+            tally: None,
             vault,
         }
     }
@@ -1784,6 +1797,7 @@ impl Session {
             current: Arc::new(SimSnapshot::default()),
             current_arrived: Instant::now(),
             online: Some(status),
+            tally: None,
             vault: None,
         }
     }
@@ -2847,9 +2861,20 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     let worker_map = (autotest_seconds.is_none() && tutorial.is_none() && campaign.is_none() && online.is_none() && !options.no_worker).then(|| map_ref.clone());
     let per_team = map_source.per_team();
     let recipe_for = move |seed: u64, battle: bool| worker_map.clone().map(|map| MatchRecipe { map, seed, per_team, fog, battle });
+    // A person's match against the AI, a campaign level, or an online match adds to the world
+    // tally: not a watched match, a replay, the tutorial, a playtest scenario, the battle, or a
+    // test run. Each player of an online match reports it under its id, and it counts once.
+    let tally_counts = is_match && !watching && replay.is_none() && tutorial.is_none() && scenario_start.is_none() && autotest_seconds.is_none() && fast_forward == 0;
+    let online_seat = online.as_ref().map(OnlineMatch::seat);
+    let tally_server = options.online.clone().unwrap_or_else(tally_server);
+    let new_tally = move || tally_counts.then(|| sim_engine::world_tally::Reporter::local(&tally_server));
     let mut session = match online {
         Some(online) => Session::start_online(scenario, online, viewer),
         None => Session::start(scenario, source, driver_options, record.clone(), recipe_for(seed, battle)),
+    };
+    session.tally = match &online_seat {
+        Some(seat) => tally_counts.then(|| sim_engine::world_tally::Reporter::online(&seat.server, &seat.match_id)),
+        None => new_tally(),
     };
     // The tick a replay's timeline is being dragged to, while it is.
     let mut scrub: Option<u32> = None;
@@ -3676,6 +3701,11 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             while let Some(snapshot) = driver.try_snapshot() {
                                 // For the observer's graph, and the summary at the end of a match.
                                 observer_history.note(&snapshot);
+                                if settings.world_tally {
+                                    if let Some(tally) = session.tally.as_mut() {
+                                        tally.note(&snapshot);
+                                    }
+                                }
                                 session.previous = std::mem::replace(&mut session.current, snapshot);
                                 session.current_arrived = now;
                                 arrived = true;
@@ -4148,6 +4178,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                                 names: &player_names,
                                                 map: &map_name,
                                                 can_restart: session.online.is_none(),
+                                                world: session.tally.as_ref().filter(|_| settings.world_tally).and_then(|tally| tally.line.lock().ok().map(|line| line.clone())),
                                             };
                                             sim_engine::match_summary::window(ctx, &summary, &mut summary_state, &mut actions);
                                         }
@@ -4387,6 +4418,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     };
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });
                                     session = Session::start(scenario, source, driver_options, record, recipe_for(seed, false));
+                                    session.tally = new_tally();
                                     // The match opens again, a campaign level's after its briefing.
                                     (entrance, entrance_pending, entrance_held) = (None, entrance_wanted && campaign.is_none(), entrance_holds);
                                     // A campaign level starts again behind its briefing.

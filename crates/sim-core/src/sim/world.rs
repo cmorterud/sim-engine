@@ -422,6 +422,16 @@ pub struct PlayerTally {
     /// Their own units and structures destroyed, by anything.
     pub losses: u32,
     pub mass_lost: i64,
+    /// Units and structures they finished, from factories and builders alike (factory
+    /// upgrades and missiles kept in a silo are not new units). For the world tally.
+    #[serde(default)]
+    pub built: u32,
+    /// Their commanders destroyed.
+    #[serde(default)]
+    pub commanders_lost: u32,
+    /// Strategic missiles they launched.
+    #[serde(default)]
+    pub missiles: u32,
 }
 
 /// Everything about a player that a watcher sees, whoever's sight the snapshot is in: their
@@ -3997,6 +4007,10 @@ impl SimWorld {
         // Each order to fire a nuclear missile fires one.
         for id in fired_nukes {
             let (_, entity) = self.find_unit(id).expect("it just fired");
+            let owner = self.ecs.get::<&UnitStats>(entity).expect("units have stats").owner;
+            if let Some(tally) = self.tallies.get_mut(owner.index()) {
+                tally.missiles += 1;
+            }
             let mut combat = self.ecs.get::<&mut Combat>(entity).expect("units have combat");
             (combat.ground_target, combat.forced_target, combat.target) = (None, None, None);
             drop(combat);
@@ -4919,6 +4933,14 @@ impl SimWorld {
             .collect()
     }
 
+    /// Counts a unit or structure finished by its owner, for the world tally.
+    pub(super) fn tally_built(&mut self, entity: hecs::Entity) {
+        let owner = self.ecs.get::<&UnitStats>(entity).map(|stats| stats.owner);
+        if let Some(tally) = owner.ok().and_then(|owner| self.tallies.get_mut(owner.index())) {
+            tally.built += 1;
+        }
+    }
+
     /// Counts a unit of `owner`'s worth `mass` destroyed, by `attacker`'s owner if an enemy
     /// made the final hit.
     fn tally_loss(&mut self, owner: super::components::PlayerId, attacker: Option<SimId>, mass: i64) {
@@ -4991,6 +5013,11 @@ impl SimWorld {
                         self.dead_units.push(id);
                         if let Some(blueprint) = blueprint {
                             self.tally_loss(owner, attacker, (self.blueprints.get(blueprint).mass * built).to_num::<i64>());
+                            if self.blueprints.get(blueprint).is_commander() {
+                                if let Some(tally) = self.tallies.get_mut(owner.index()) {
+                                    tally.commanders_lost += 1;
+                                }
+                            }
                         }
                         // The enemy that made the final hit has destroyed one more.
                         if let Some((_, killer)) = attacker.and_then(|killer| self.find_unit(killer)) {

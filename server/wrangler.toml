@@ -25,7 +25,16 @@ class_name = "Match"
 name = "LOBBY"
 class_name = "Lobby"
 
-# SQLite-backed Durable Objects, which the free Workers plan includes.
+[[durable_objects.bindings]]
+name = "WORLD"
+class_name = "WorldTally"
+
+# SQLite-backed Durable Objects, which the free Workers plan includes. Never rename or delete a
+# class here: add a new migration instead.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Match", "Lobby"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["WorldTally"]

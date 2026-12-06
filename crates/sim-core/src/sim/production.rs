@@ -1684,6 +1684,7 @@ impl SimWorld {
                     health.current = health.current.min(health.max);
                     drop(health);
                     self.economy_dirty = true;
+                    self.tally_built(item.entity);
                 }
             }
             WorkKind::Repair => self.heal(item.entity, amount),
@@ -1882,6 +1883,7 @@ impl SimWorld {
         // else drives out of the open end first (`LeavingFactory`), then heads for the rally.
         let flies = unit.move_class() == super::components::MoveClass::Air;
         let id = self.spawn_mobile_inner(finished, self.owner_of(entity), center, true);
+        self.tally_built(self.find_unit(id).expect("just spawned").1);
         // It faces the way it stood in the bay, which is the way it leaves.
         let (x, y) = way.unwrap_or(heading);
         if let Ok(mut turning) = self.ecs.get::<&mut Turning>(self.find_unit(id).expect("just spawned").1) {
