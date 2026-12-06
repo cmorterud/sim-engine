@@ -700,8 +700,21 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.run == 'pages') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+
+      # Each publish is a release, numbered by its day: YYYY.MM.DD.N, the Nth that day (UTC),
+      # tagged release-YYYY.MM.DD.N once it is live (the Stamp the release job). The number is
+      # picked here so that the page can show it: the next after the day's tags so far.
+      - id: version
+        run: |
+          today=$(date -u +%Y.%m.%d)
+          last=$(git ls-remote --tags origin "refs/tags/release-$today.*" | sed 's|.*/release-||' | awk -F. '{print $4}' | sort -n | tail -1)
+          version="$today.$(( ${last:-0} + 1 ))"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release $version" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install Rust
         run: |
@@ -731,12 +744,15 @@ jobs:
 
       # The landing page names the commit it was built from, and links to it: the one checked
       # out above, so what it names is what was built.
-      - name: Stamp the commit
+      - name: Stamp the commit and release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           commit=$(git rev-parse HEAD)
           date=$(git log -1 --format=%cI HEAD)
-          sed -i "s|__DEPLOYED_COMMIT__|$commit|; s|__DEPLOYED_COMMIT_DATE__|$date|" dist/index.html
+          sed -i "s|__DEPLOYED_COMMIT__|$commit|; s|__DEPLOYED_COMMIT_DATE__|$date|; s|__DEPLOYED_VERSION__|$VERSION|" dist/index.html
           grep -q "content=\"$commit\"" dist/index.html
+          grep -q "content=\"$VERSION\"" dist/index.html
 
       - uses: actions/configure-pages@v6
 
@@ -771,6 +787,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      published: ${{ steps.newest.outputs.publish == 'true' && steps.deployment.outcome == 'success' }}
     steps:
       - id: newest
         env:
@@ -787,6 +805,34 @@ jobs:
       - id: deployment
         if: steps.newest.outputs.publish == 'true'
         uses: actions/deploy-pages@v5
+
+  # Once a publish is live, it becomes a release: the tag release-YYYY.MM.DD.N on the commit
+  # published, and a GitHub Release with notes written from the pull requests merged since the
+  # last one. Not v*, which renders the set pieces; and a tag made with this run's token starts no
+  # workflow, so a release never sets off another run.
+  release:
+    name: Stamp the release
+    needs: [pages-build, pages-deploy]
+    if: ${{ !cancelled() && needs.pages-deploy.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pages-build.outputs.version }}
+        run: |
+          tag="release-$VERSION"
+          # Two publishes picking the same number is all but impossible, as they go one at a
+          # time, but if it happens the later keeps its number with this run's added.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > /dev/null 2>&1; then
+            tag="$tag-run$GITHUB_RUN_NUMBER"
+            echo "::warning::release-$VERSION already exists; tagging $tag instead."
+          fi
+          url=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+            -f name="Release ${tag#release-}" -F generate_release_notes=true -f make_latest=true --jq .html_url)
+          echo "Released $tag: $url" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Splits the matches into shards of seeds. A pull request plays 14 skirmish matches, 7 on each
   # bundled map, 4 of each team match, and 2 4v4s, packed onto four runners: the account runs only

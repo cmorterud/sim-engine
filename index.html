@@ -24,10 +24,11 @@
   <meta name="twitter:description" content="A real-time strategy game of factories, engineers, and armies of hundreds. Build an economy, out-produce your opponent, and destroy their commander to win.">
   <meta name="twitter:image" content="https://codymorterud.com/sim-engine/social-preview.png">
 
-  <!-- The commit this page was built from, and when it was made: the web build
-       (the Pages build in .github/workflows/ci.yml) writes them in. Left as they are, as in a local build,
-       the landing page says nothing of a commit. -->
+  <!-- The commit this page was built from, when it was made, and the release it is published
+       as: the web build (the Pages build in .github/workflows/ci.yml) writes them in. Left as
+       they are, as in a local build, the landing page says nothing of a commit. -->
   <meta name="deployed-commit" content="__DEPLOYED_COMMIT__">
+  <meta name="deployed-version" content="__DEPLOYED_VERSION__">
   <meta name="deployed-commit-date" content="__DEPLOYED_COMMIT_DATE__">
   <!-- The game's graphics library asks WebGPU for every limit it knows, among them
        maxInterStageShaderComponents, which the WebGPU standard has since dropped; browsers
@@ -816,7 +817,7 @@
     <footer>
       <div class="wrap">
         <p>sim-engine is free and open source, under the GPL. <a href="https://github.com/cmorterud/sim-engine">Source on GitHub</a> &middot; <a href="https://github.com/cmorterud/sim-engine/blob/main/docs/how-balance-works.md">How balance works</a></p>
-        <p id="deployed" hidden>This is the game as of commit <a id="deployed-link"><code id="deployed-commit"></code></a><span id="deployed-date"></span>.</p>
+        <p id="deployed" hidden>This is <span id="deployed-release" hidden><a id="deployed-release-link"></a>, </span>the game as of commit <a id="deployed-link"><code id="deployed-commit"></code></a><span id="deployed-date"></span>.</p>
       </div>
     </footer>
   </div>
@@ -845,6 +846,14 @@
       const date = new Date(document.querySelector('meta[name="deployed-commit-date"]').content);
       if (!Number.isNaN(date.getTime())) {
         document.getElementById('deployed-date').textContent = `, made ${date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}`;
+      }
+      // Its release, numbered by day (2026.12.06.1), as the Releases page names it.
+      const version = document.querySelector('meta[name="deployed-version"]').content;
+      if (/^\d{4}\.\d{2}\.\d{2}\.\d+$/.test(version)) {
+        const releaseLink = document.getElementById('deployed-release-link');
+        releaseLink.href = `https://github.com/cmorterud/sim-engine/releases/tag/release-${version}`;
+        releaseLink.textContent = `release ${version}`;
+        document.getElementById('deployed-release').hidden = false;
       }
       document.getElementById('deployed').hidden = false;
     }
