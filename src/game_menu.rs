@@ -337,6 +337,7 @@ pub fn reset(settings: &mut Settings, tab: Tab) {
         Tab::Camera => {
             settings.pan_speed = defaults.pan_speed;
             settings.edge_scroll = defaults.edge_scroll;
+            settings.screen_shake = defaults.screen_shake;
         }
         Tab::Controls => settings.keys = defaults.keys,
         Tab::Sharing => settings.world_tally = defaults.world_tally,
@@ -423,6 +424,10 @@ fn camera_settings(ui: &mut egui::Ui, settings: &mut Settings) {
     ui.label("Edge scrolling");
     ui.checkbox(&mut settings.edge_scroll, "Pan when the pointer is at the window's edge");
     ui.end_row();
+    ui.label("Screen shake");
+    ui.checkbox(&mut settings.screen_shake, "Heavy artillery shakes the view as it fires nearby")
+        .on_hover_text("Only zoomed in, close to the gun.");
+    ui.end_row();
 }
 
 fn sharing_settings(ui: &mut egui::Ui, settings: &mut Settings) {
@@ -485,7 +490,7 @@ mod tests {
 
     #[test]
     fn reset_puts_back_only_its_own_page() {
-        let mut settings = Settings { volume: 10, muted: true, ambience: 5, effects: 7, quality: QualityChoice::Low, bloom: true, ui_scale: 1.3, pan_speed: 1.7, edge_scroll: true, world_tally: false, keys: [("M".to_string(), "H".to_string()), ("H".to_string(), "M".to_string())].into_iter().collect() };
+        let mut settings = Settings { volume: 10, muted: true, ambience: 5, effects: 7, quality: QualityChoice::Low, bloom: true, ui_scale: 1.3, pan_speed: 1.7, edge_scroll: true, screen_shake: false, world_tally: false, keys: [("M".to_string(), "H".to_string()), ("H".to_string(), "M".to_string())].into_iter().collect() };
         reset(&mut settings, Tab::Sound);
         assert_eq!((settings.volume, settings.muted, settings.ambience, settings.effects), (60, false, 100, 100));
         assert_eq!(settings.quality, QualityChoice::Low);

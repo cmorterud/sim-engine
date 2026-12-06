@@ -109,12 +109,28 @@ fn main() {
     // The fighting, a little apart so that each is heard, and the great explosions.
     let shot = |sound: OneShot, pan: f32| SoundEvent { sound, gain: 1.0, pan };
     let apart = |sounds: &[OneShot]| sounds.iter().enumerate().map(|(index, &sound)| (0.4 + 1.1 * index as f32, shot(sound, 0.0))).collect::<Vec<_>>();
-    let once: [Preview; 5] = [
+    let report = |size: f32, far: f32| OneShot::Artillery { size, far };
+    let once: [Preview; 6] = [
         ("10-guns-light-to-heavy", apart(&[OneShot::Gun(0.1), OneShot::Gun(0.5), OneShot::Gun(0.9)]), 4.0),
         ("11-lasers-then-a-missile", apart(&[OneShot::Laser, OneShot::Laser, OneShot::Missile]), 4.5),
         ("12-shells-striking-small-to-large", apart(&[OneShot::Impact(0.1), OneShot::Impact(0.5), OneShot::Impact(0.9)]), 5.0),
         ("13-units-destroyed-small-to-large", apart(&[OneShot::Destroyed(0.2), OneShot::Destroyed(0.5), OneShot::Destroyed(0.9)]), 6.0),
         ("17-a-strategic-launch-warning", vec![(0.3, shot(OneShot::LaunchWarning, 0.0))], 3.5),
+        // Artillery installations: the T3 close by three times (each a little different), the T2
+        // twice from either side, then the T3 further off and far off, softer and duller.
+        (
+            "20-artillery-installations",
+            vec![
+                (0.3, shot(report(1.0, 0.0), 0.0)),
+                (3.5, shot(report(1.0, 0.0), 0.0)),
+                (6.7, shot(report(1.0, 0.0), 0.0)),
+                (9.9, shot(report(0.55, 0.0), -0.5)),
+                (12.1, shot(report(0.55, 0.0), 0.5)),
+                (14.3, SoundEvent { sound: report(1.0, 0.4), gain: 0.4, pan: 0.4 }),
+                (17.3, SoundEvent { sound: report(1.0, 0.85), gain: 0.12, pan: -0.5 }),
+            ],
+            20.0,
+        ),
     ];
     for (name, events, seconds) in once {
         save(&out.join(format!("{name}.wav")), &render_events(quiet, &events, seconds));
@@ -138,6 +154,12 @@ fn main() {
     let mut armies = [BedLevel::default(); BEDS];
     armies[Bed::Engines as usize] = BedLevel::new(0.8, 0.0, 0.0);
     save(&out.join("14-a-battle.wav"), &render_events(SoundTargets { beds: armies, ..quiet }, &battle, 12.0));
+    // The same battle with a Heavy Artillery Installation firing beside it every 8 seconds, as a
+    // ringed one does, to judge it against the rest of the fighting.
+    let mut shelled = battle.clone();
+    shelled.extend([(1.0, shot(report(1.0, 0.0), 0.2)), (9.0, shot(report(1.0, 0.0), 0.2))]);
+    shelled.sort_by(|a, b| a.0.total_cmp(&b.0));
+    save(&out.join("21-a-battle-beside-heavy-artillery.wav"), &render_events(SoundTargets { beds: armies, ..quiet }, &shelled, 12.0));
     // The great explosions, over a coast while building, to hear how everything dips under them
     // and comes back.
     let mut coast = [BedLevel::default(); BEDS];

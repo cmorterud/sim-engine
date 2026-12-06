@@ -493,6 +493,7 @@ fn every_artillery_shell_flies_by_the_square_root_of_its_reach() {
         for weapon in weapons(unit) {
             let Some(speed) = sim_balance::balance::artillery_shell_speed(&db, unit, weapon) else { continue };
             assert!((weapon.projectile_speed.to_num::<f64>() - speed).abs() < 0.051, "{}'s shell flies at {speed}", unit.key);
+            assert_eq!(weapon.arc_permille, sim_balance::balance::artillery_arc(&unit.key), "{}'s shell lobs as high as it flies long", unit.key);
             count += 1;
         }
     }

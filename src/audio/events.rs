@@ -21,6 +21,14 @@ const MOST_LASERS: usize = 2;
 const MOST_MISSILES: usize = 2;
 const MOST_IMPACTS: usize = 3;
 const MOST_DESTROYED: usize = 3;
+/// An artillery installation is heard further out than the rest of the fighting, and off
+/// screen: in full zoomed in to the first of these, gone by the second.
+const ARTILLERY_FULL_ZOOM: f64 = 0.2;
+const ARTILLERY_SILENT_ZOOM: f64 = 0.6;
+/// How far an artillery report carries, in world units from the middle of the view: in full
+/// within the first, half as loud at about twice that, and gone past the second.
+const ARTILLERY_NEAR: f64 = 500.0;
+const ARTILLERY_HEARD: f64 = 4_000.0;
 
 fn units_of(raw: i32) -> f32 {
     raw as f32 / 4096.0
@@ -44,7 +52,7 @@ fn keep(mut events: Vec<SoundEvent>, most: usize, size: impl Fn(&SoundEvent) -> 
 
 fn size_of(event: &SoundEvent) -> f32 {
     match event.sound {
-        OneShot::Gun(size) | OneShot::Impact(size) | OneShot::Destroyed(size) => size,
+        OneShot::Gun(size) | OneShot::Impact(size) | OneShot::Destroyed(size) | OneShot::Artillery { size, .. } => size,
         _ => 0.5,
     }
 }
@@ -67,10 +75,32 @@ pub fn scene_events(previous: &SimSnapshot, current: &SimSnapshot, blueprints: &
     let in_view = |x: i32, y: i32, z: Option<i32>| (listener.point)(x, y, z).filter(|&(_, on_screen)| on_screen && near > 0.0).map(|(across, _)| across);
 
     let (mut guns, mut lasers, mut missiles, mut impacts, mut destroyed) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // The loudest artillery report this snapshot, if any: heard on screen or off, softer and
+    // duller the further off it is.
+    let mut artillery: Option<SoundEvent> = None;
+    let artillery_zoom = closeness(listener.zoom, ARTILLERY_FULL_ZOOM, ARTILLERY_SILENT_ZOOM);
     // Fired this tick: a new shell or missile, seen leaving its gun.
     for projectile in &current.projectiles {
         let Some([x, y, z]) = projectile.from else { continue };
         if previous.projectiles.binary_search_by_key(&projectile.id, |seen| seen.id).is_ok() {
+            continue;
+        }
+        let installation = (projectile.kind == ProjectileKind::Shell)
+            .then(|| find(&current.units, projectile.source))
+            .flatten()
+            .filter(|unit| unit.blueprint != u16::MAX)
+            .map(|unit| blueprints.get(BlueprintId(unit.blueprint)))
+            .filter(|blueprint| blueprint.is_structure() && blueprint.weapon.is_some_and(|weapon| weapon.artillery));
+        if let Some(blueprint) = installation {
+            let distance = (f64::from(units_of(x)) - listener.focus[0]).hypot(f64::from(units_of(y)) - listener.focus[1]);
+            let carries = (1.0 / (1.0 + ((distance - ARTILLERY_NEAR).max(0.0) / ARTILLERY_NEAR).powi(2))) * ((ARTILLERY_HEARD - distance) / (ARTILLERY_HEARD - ARTILLERY_NEAR)).clamp(0.0, 1.0);
+            let gain = artillery_zoom * carries as f32;
+            if gain > 0.01 && artillery.is_none_or(|loudest| gain > loudest.gain) {
+                let size = if blueprint.tier >= 3 { 1.0 } else { 0.55 };
+                let far = (distance / ARTILLERY_HEARD).clamp(0.0, 1.0) as f32;
+                let pan = (listener.point)(x, y, Some(z)).map_or(0.0, |(across, _)| across);
+                artillery = Some(SoundEvent { sound: OneShot::Artillery { size, far }, gain, pan });
+            }
             continue;
         }
         let Some(across) = in_view(x, y, Some(z)) else { continue };
@@ -140,6 +170,7 @@ pub fn scene_events(previous: &SimSnapshot, current: &SimSnapshot, blueprints: &
     events.extend(keep(missiles, MOST_MISSILES, size_of));
     events.extend(keep(impacts, MOST_IMPACTS, size_of));
     events.extend(keep(destroyed, MOST_DESTROYED, size_of));
+    events.extend(artillery);
 
     // Heard wherever the camera is: loudest in view, softer off it, from its side of the screen.
     for detonation in &current.detonations {

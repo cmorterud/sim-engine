@@ -489,6 +489,8 @@ pub struct Artillery {
     pub min_range: Fp,
     pub spread: Fp,
     pub energy_per_shot: super::blueprints::Res,
+    /// How high its shells' arc rises (`WeaponDef::arc_permille`).
+    pub arc_permille: u16,
 }
 
 /// A gun fixed to the nose, a fighter's (`WeaponDef::arc`): it fires only at what is within its

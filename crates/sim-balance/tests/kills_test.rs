@@ -102,6 +102,14 @@ fn the_installations_hit_as_designed() {
     for unit in land {
         assert!(toughness(unit) <= shell, "a T3 artillery shell of {shell} does not destroy {} ({})", unit.key, toughness(unit));
     }
+    // The design owner's targets (2026-12-06): an unupgraded commander in exactly this many
+    // direct hits, and a blast this many times the Strategic Bomber's bomb's.
+    let hits = kills["t3_artillery_hits_on_commander"].as_integer().expect("a count") as f64;
+    let commander = toughness(db.get(db.id("command_rig")));
+    assert!(shell * hits >= commander && shell * (hits - 1.0) < commander, "a shell of {shell} against a commander of {commander}: not {hits} hits");
+    let splash = |key: &str| db.get(db.id(key)).weapon.expect("a weapon").splash_radius.to_num::<f64>();
+    let over = splash("t3_artillery") / splash("t3_strategic_bomber");
+    assert!((over - number(&kills["t3_artillery_blast_over_strategic_bomb"])).abs() < 0.03, "its blast is {over:.3} times the bomb's");
     for key in ["t3_artillery", "t2_artillery"] {
         let range = table["kills"][format!("{key}_spread")].as_array().expect("a spread range");
         let spread = db.get(db.id(key)).weapon.expect("artillery has a gun").spread.to_num::<f64>();

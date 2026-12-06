@@ -670,8 +670,8 @@ blue = [
     { unit = "t1_land_scout", count = 1, at = [700, 2_560] },
     { unit = "t3_artillery", cell = [10, 150] },
     { unit = "power_generator_t3", cell = [6, 150] },
-    { unit = "power_generator_t3", cell = [10, 153] },
-    { unit = "power_generator_t3", cell = [13, 149] },
+    { unit = "power_generator_t3", cell = [10, 154] },
+    { unit = "power_generator_t3", cell = [14, 149] },
     { unit = "power_generator_t3", cell = [9, 146] },
     { unit = "t3_artillery", cell = [10, 104] },
 ]

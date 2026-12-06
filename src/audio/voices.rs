@@ -14,6 +14,11 @@ pub enum OneShot {
     Laser,
     /// A cruise missile leaving its launcher.
     Missile,
+    /// An artillery installation firing: a hard report, a deep boom, and its echo rolling back.
+    /// `size` from 0 to 1, the T3's; `far` from 0, beside it, to 1, as far as it is heard, which
+    /// dulls it. Each is a little different from the last (`Voice::vary`), so that a battery
+    /// firing all match never repeats one sound.
+    Artillery { size: f32, far: f32 },
     /// A shell or missile striking, by the size of its blast, from 0 to 1.
     Impact(f32),
     /// A unit destroyed, by its size, from 0 to 1.
@@ -48,6 +53,7 @@ impl OneShot {
             Self::Gun(size) => 0.22 + 0.3 * size,
             Self::Laser => 0.3,
             Self::Missile => 1.0,
+            Self::Artillery { size, .. } => 1.7 + 1.1 * size,
             Self::Impact(size) => 0.45 + 0.9 * size,
             Self::Destroyed(size) => 0.7 + 1.3 * size,
             Self::CommanderExplosion => 4.0,
@@ -75,6 +81,8 @@ impl OneShot {
             Self::Gun(size) => 0.075 * (0.8 + 0.4 * size),
             Self::Laser => 0.06,
             Self::Missile => 0.07,
+            // Above a gun's, below a great explosion's; dulled with distance, struck softer.
+            Self::Artillery { size, far } => 0.09 * (0.75 + 0.25 * size) * (1.0 - 0.35 * far),
             Self::Impact(size) => 0.09 * (0.8 + 0.45 * size),
             // A bigger unit's boom is darker, which carries less: it is struck harder to make up.
             Self::Destroyed(size) => 0.09 * (0.75 + 0.6 * size),
@@ -111,9 +119,12 @@ pub(super) struct Voice {
     played: u32,
     rate: f32,
     noise: Noise,
-    /// Two low-passes for the noise, a third for a deep rumble, and two oscillators.
-    filters: [LowPass; 3],
+    /// Two low-passes for the noise, a third for a deep rumble, two more for the echoes of an
+    /// artillery report, and two oscillators.
+    filters: [LowPass; 5],
     phases: [f32; 2],
+    /// From 0 to 1, from its seed: how this one differs from the last of its kind.
+    vary: f32,
 }
 
 /// Rises over `attack`, dies away by `decay`, and fades to nothing at `length`: never switched on
@@ -130,7 +141,8 @@ fn moving(filter: &mut LowPass, cutoff: f32, input: f32, rate: f32) -> f32 {
 
 impl Voice {
     pub fn new(event: SoundEvent, seed: u32, rate: f32) -> Self {
-        Self { event, played: 0, rate, noise: Noise(seed | 1), filters: [LowPass::new(1_000.0, rate); 3], phases: [0.0; 2] }
+        let vary = (seed >> 8) as f32 / (1u32 << 24) as f32;
+        Self { event, played: 0, rate, noise: Noise(seed | 1), filters: [LowPass::new(1_000.0, rate); 5], phases: [0.0; 2], vary }
     }
 
     /// How long it has played, in seconds.
@@ -153,7 +165,8 @@ impl Voice {
             return 0.0;
         }
         let white = self.noise.next();
-        let [first, second, deep] = &mut self.filters;
+        let vary = self.vary;
+        let [first, second, deep, echo, roll] = &mut self.filters;
         let [tone, other] = &mut self.phases;
         // Noise through two low-passes in a row, its cutoff moving: a soft rush, never a hiss.
         let mut rush = |cutoff: f32| moving(second, cutoff, moving(first, cutoff, white, rate), rate);
@@ -177,6 +190,34 @@ impl Voice {
                 let whoosh = rush(cutoff) * 4.0;
                 let rumble = moving(deep, 150.0, white, rate) * 6.0;
                 envelope(age, 0.03, 0.3, length) * (whoosh + 0.4 * rumble)
+            }
+            // A hard report, a deep boom falling in pitch, a rumble under it, and the echo rolling
+            // back twice, duller each time, as off hills. Its pitch, the report's edge, and the
+            // echoes' timing differ a little each time; further off, the report dulls and the
+            // boom and echoes carry it.
+            OneShot::Artillery { size, far } => {
+                let low = 0.9 + 0.2 * vary;
+                // The boom's pitch falls from `high` to `deep_pitch`; its phase, worked out whole,
+                // so the echoes can replay it from any moment.
+                let (high, deep_pitch, fall) = ((92.0 - 32.0 * size) * low, (44.0 - 12.0 * size) * low, 0.06);
+                let boom_at = |since: f32| {
+                    if since < 0.0 {
+                        return 0.0;
+                    }
+                    let cycles = deep_pitch * since + (high - deep_pitch) * fall * (1.0 - (-since / fall).exp());
+                    (cycles * std::f32::consts::TAU).sin() * envelope(since, 0.005, 0.22 + 0.25 * size, length)
+                };
+                let edge = (2_400.0 - 1_500.0 * far) * (0.85 + 0.3 * vary);
+                let report = rush(edge) * 5.0 * envelope(age, 0.005, 0.018 + 0.012 * size, length) * (1.0 - 0.6 * far);
+                let body = moving(deep, 150.0, white, rate) * 9.0 * envelope(age, 0.008, 0.45 + 0.5 * size, length);
+                let delays = [0.2 + 0.14 * vary, 0.55 + 0.3 * (1.0 - vary)];
+                let echoes = 0.38 * boom_at(age - delays[0]) + 0.2 * boom_at(age - delays[1]);
+                let rumble = |since: f32| if since < 0.0 { 0.0 } else { envelope(since, 0.02, 0.3, length) };
+                let muffled = moving(echo, 420.0, white, rate) * 4.0 * (0.4 * rumble(age - delays[0]) + 0.22 * rumble(age - delays[1]));
+                // A low roll under it all, wavering, dying over a second or two.
+                let waver = 0.7 + 0.3 * sine(advance(tone, 2.3 + 1.4 * vary, rate));
+                let tail = moving(roll, 90.0, white, rate) * 10.0 * envelope(age, 0.1, 0.6 + 0.6 * size, length) * waver;
+                0.9 * boom_at(age) + report + 0.55 * body + echoes + muffled * (1.0 - 0.3 * far) + 0.5 * tail
             }
             // A low thump that drops, and a dull burst, bigger and longer for a bigger blast.
             OneShot::Impact(size) => {

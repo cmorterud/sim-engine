@@ -547,6 +547,9 @@ impl Effects {
                         ShotLook::Artillery | ShotLook::HeavyGun => (5.5, 2.8, 4, 2.4, false, true),
                     };
                     let flash_life = 0.05 + 0.02 * f64::from(flash);
+                    // An artillery installation's long gun goes off far bigger than its bore.
+                    let installation = launch.blast.map_or(0.0, |(strength, _)| strength);
+                    let flash = flash * (1.0 + 0.35 * installation);
                     self.add_flash(Flash {
                         at,
                         direction,
@@ -576,6 +579,9 @@ impl Effects {
                             fade_to: FIRE_HOT,
                             dense: false,
                         });
+                    }
+                    if let Some((strength, foot)) = launch.blast {
+                        self.muzzle_blast(at, along, bore, strength, foot, time, seed);
                     }
                     let (color, fade_to) = if dark {
                         (FLAK_BLACK.map(|channel| channel * 2.5), SMOKE_DARK)
@@ -824,6 +830,72 @@ impl Effects {
     pub(super) fn kick_up(&mut self, at: [f64; 3], size: f32, on_water: bool, time: f64) {
         let (color, fade_to) = if on_water { (FOAM, FOAM_OLD) } else { (DUST, SMOKE_PALE) };
         self.add(Puff { shape: Shape::Smoke, at, rise: f64::from(size) * 0.8, born: time, life: 0.6, size: size * 0.6, growth: 0.8, height_share: 1.0, color, fade_to, dense: false });
+    }
+
+    /// An artillery installation's muzzle blast, `strength` from 0 to 1 (the T3's): a ball of
+    /// fire out past the muzzle, a bank of smoke rolling out after the shell and hanging there,
+    /// and dust blown off the ground under the muzzle by the shock. A dozen or so particles a shot, and the gun
+    /// fires every several seconds, so it costs next to nothing.
+    #[allow(clippy::too_many_arguments)]
+    fn muzzle_blast(&mut self, at: [f64; 3], along: [f64; 3], bore: f32, strength: f32, foot: [f64; 3], time: f64, seed: u64) {
+        let bore = f64::from(bore);
+        let out = |reach: f64| std::array::from_fn::<f64, 3, _>(|axis| at[axis] + along[axis] * bore * reach);
+        self.add(Puff {
+            shape: Shape::Fireball,
+            at: out(1.6),
+            rise: 0.0,
+            born: time,
+            life: 0.16 + 0.08 * f64::from(strength),
+            size: (bore * (1.2 + 1.3 * f64::from(strength))) as f32,
+            growth: 0.9,
+            height_share: 0.8,
+            color: FLASH_WHITE,
+            fade_to: FIRE_HOT,
+            dense: false,
+        });
+        // The bank of smoke: puffs strung out along the shell's way, slow, broad and long-lived.
+        let puffs = 3 + (4.0 * strength).round() as u64;
+        for index in 0..puffs {
+            let vary = |salt: u64| noise(seed ^ (index * 53 + salt + 7)) - 0.5;
+            let speed = bore * (1.5 + 0.9 * index as f64) * (1.0 + vary(1) * 0.5);
+            let velocity = std::array::from_fn(|axis| (along[axis] + [vary(2), vary(3), vary(4) * 0.4][axis] * 0.9) * speed);
+            self.add_drift(Drift {
+                at: out(0.5 + 0.6 * index as f64),
+                velocity,
+                rise: bore * 0.5,
+                born: time + 0.03 * index as f64,
+                life: (2.5 + 2.5 * f64::from(strength)) * (0.8 + 0.4 * (vary(5) + 0.5)),
+                size: (bore * (1.3 + 0.9 * f64::from(strength)) * (0.8 + 0.4 * (vary(6) + 0.5))) as f32,
+                growth: 2.2,
+                color: GUNSMOKE,
+                fade_to: GUNSMOKE_OLD,
+                opacity: 0.5,
+            });
+        }
+        // The ground round the gun scoured by the blast: dust blown off it under the muzzle, out
+        // the way it fired.
+        let ground_under = [at[0], at[1], foot[2]];
+        let flat = {
+            let length = along[0].hypot(along[1]).max(1e-6);
+            [along[0] / length, along[1] / length]
+        };
+        for index in 0..(2 + (3.0 * strength).round() as u64) {
+            let vary = |salt: u64| noise(seed ^ (index * 71 + salt + 13)) - 0.5;
+            let sideways = vary(1) * 1.6;
+            let speed = bore * 4.0 * (1.0 + vary(2) * 0.6);
+            self.add_drift(Drift {
+                at: ground_under,
+                velocity: [(flat[0] - flat[1] * sideways) * speed, (flat[1] + flat[0] * sideways) * speed, bore * 0.6],
+                rise: bore * 0.4,
+                born: time,
+                life: 1.4 + 1.0 * f64::from(strength),
+                size: (bore * (0.9 + 0.8 * f64::from(strength))) as f32,
+                growth: 2.0,
+                color: DUST,
+                fade_to: DUST,
+                opacity: 0.45,
+            });
+        }
     }
 
     /// A ring of dust, or of foam, running out over the ground from a big blast.
@@ -2521,6 +2593,7 @@ mod tests {
             direction: [1.0, 0.0, 0.0],
             bore: 0.5,
             blueprint: u16::MAX,
+            blast: None,
         }
     }
 

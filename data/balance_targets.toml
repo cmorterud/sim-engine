@@ -212,16 +212,19 @@ factory_build_power = { rig_yard = "land_factory_t3" }
 [footprints]
 # One footprint a job (D3, the design owner's pick, 2026-12-02), in terrain cells a side: a point
 # structure (an extractor, a storage, a sensor, a defense, a wall, a single launcher) 1; a support
-# structure (those listed, with the T3 artillery's emplacement) 3; a factory, and the Rig Yard, 4, which the adjacency rule counts by;
+# structure (those listed) 3; a factory, and the Rig Yard, 4, which the adjacency rule counts by;
 # a naval factory 6, as it sits on the shore. Moved from the inspiration's: the strategic missile
 # defense 2 to 3, the T2 torpedo launcher 2 to 1, T3 artillery 4 to 3, the Rig Yard 5 to 4. T3
 # power keeps 4, the design owner's own (2026-12-04): the T3 blasts are sized by its footprint
 # ([splash] by_power_generator), and at 3 every one of them, the Strategic Bomber's and the Mobile
-# Heavy Artillery's 40 among them, would shrink to 30.
+# Heavy Artillery's 40 among them, would shrink to 30. The T3 artillery's emplacement is 4 again,
+# the design owner's own (2026-12-06): the T3 power generator's footprint, so that it looks as
+# imposing as it is. Its adjacency was already counted at size 4 (adjacency_size 16), so each
+# generator beside it gives what it gave.
 size = { point = 1, support = 3, factory = 4, naval_factory = 6 }
-support = ["shield_generator", "t3_heavy_shield", "stealth_field_generator", "geothermal_plant", "airfield", "power_generator_t2", "power_generator_t3", "mass_fabricator_t3", "strategic_missile_launcher", "strategic_missile_defense", "t3_artillery"]
+support = ["shield_generator", "t3_heavy_shield", "stealth_field_generator", "geothermal_plant", "airfield", "power_generator_t2", "power_generator_t3", "mass_fabricator_t3", "strategic_missile_launcher", "strategic_missile_defense"]
 factories_without_a_kind = ["rig_yard"]
-own = { power_generator_t3 = 4 }
+own = { power_generator_t3 = 4, t3_artillery = 4 }
 
 [adjacency]
 # Adjacency by contact (Pass 7, the design owner's pick, 2026-11-28): each giver has one anchor an
@@ -469,7 +472,9 @@ submarine_tactical_at_cruiser = 1.0
 # blast half that square's width (10, 30 and 40 for the three tiers). Light Artillery a little
 # larger than the T1's, the T1 Bomber a little smaller than the T2's, the Fighter-Bomber, T2
 # Artillery and Mobile Heavy Artillery the T2's, the Strategic Bomber the T3's, the T3 Artillery a
-# little larger than it. "A little" is this share. Each is [tier, steps of slightly].
+# little larger than it: 1.1 times the Strategic Bomber's bomb, the design owner's target
+# (2026-12-06, t3_artillery_blast_over_strategic_bomb). "A little" is this share. Each is [tier,
+# steps of slightly].
 slightly = 0.1
 by_power_generator = { t1_light_artillery = [1, 1], t1_bomber = [2, -1], t2_fighter_bomber = [2, 0], t3_strategic_bomber = [3, 0], t2_artillery = [2, 0], t3_artillery = [3, 1], t3_mobile_artillery = [3, 0] }
 # Every tactical missile, the Siege Walker's shell too, the size of this tank, its radius.
@@ -617,6 +622,12 @@ t3_heavy_walker.naval_factory_t3 = 368
 t3_heavy_walker.naval_factory_t3_support = 227
 t3_heavy_walker.t3_heavy_shield = 517
 t3_artillery_kills_every_t3_land_unit = true
+# The design owner's targets (2026-12-06): a T3 Artillery Installation's shell destroys an
+# unupgraded commander in this many direct hits (it scatters, so it takes longer), and its blast
+# is this many times the Strategic Bomber's bomb's. Both held already when set: 11,191 against the
+# commander's 18,000, and 44 against 40.
+t3_artillery_hits_on_commander = 2
+t3_artillery_blast_over_strategic_bomb = 1.1
 t3_artillery_spread = [150, 200]
 t2_artillery_spread = [40, 60]
 
@@ -683,6 +694,10 @@ flak_speed = 40
 # times √(reach over the anchor's reach). The Light Artillery, a land role the solver sets, is the
 # anchor; today's T2 and T3 installations sat within 1.5% of the rule.
 artillery_anchor = "t1_light_artillery"
+# Shells that fly longer than that rule, the design owner's (2026-12-06, "arc higher, flight time
+# longer"): this many times as long across the ground, under the same fall, so they rise the
+# square of it as high (WeaponDef::arc_permille over combat::ARC_PERMILLE; balance::artillery_arc).
+flight_over_rule = { t3_artillery = 1.25 }
 
 [kill_times]
 # The Escort Corvette's dome against Torpedo Bombers, which domes stop since 2026-12-03 (the design

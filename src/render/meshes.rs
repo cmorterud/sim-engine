@@ -3220,18 +3220,22 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.flash([0.0, 0.32, 0.4], 0.08);
         }
         Shape::SamLauncher => mesh.sam_rack([0.0, 0.0, -0.1], 1.0),
-        // A long barrel laid nearly flat, half the plot's width out from a housing at its back to
-        // its edge, with a muzzle brake, and an ammunition box behind.
+        // A long barrel laid nearly flat, from a housing at the plot's back out past its edge: a
+        // thick breech jacket, a fume extractor halfway, and a broad muzzle brake, all kicking
+        // back. An ammunition box behind. The look draws it half again as long and as tall as
+        // the plot (`UnitLook::gun_reach`), so it is modeled low in its box to stand where it did.
         Shape::ArtilleryGun => {
-            mesh.block([-0.26, -0.42, -0.15], [0.26, 0.0, 0.14]);
+            mesh.block([-0.22, -0.42, -0.274], [0.22, -0.04, -0.1]);
             mesh.paint(Material::Metal);
-            mesh.moving(motion::RECOIL, [0.0, -0.2, 0.04], |mesh| {
-                mesh.beam([0.0, -0.2, 0.04], [0.0, 0.47, 0.16], 0.055, 0.055);
-                mesh.beam([0.0, 0.42, 0.151], [0.0, 0.47, 0.16], 0.08, 0.065);
+            mesh.moving(motion::RECOIL, [0.0, -0.22, -0.158], |mesh| {
+                mesh.beam([0.0, -0.22, -0.158], [0.0, 0.485, -0.081], 0.042, 0.027);
+                mesh.beam([0.0, -0.22, -0.158], [0.0, 0.04, -0.13], 0.07, 0.045);
+                mesh.beam([0.0, 0.17, -0.1155], [0.0, 0.24, -0.1077], 0.06, 0.039);
+                mesh.beam([0.0, 0.415, -0.089], [0.0, 0.485, -0.081], 0.075, 0.039);
             });
-            mesh.flash([0.0, 0.48, 0.17], 0.06);
+            mesh.flash([0.0, 0.49, -0.08], 0.07);
             mesh.paint(Material::Hull);
-            mesh.block([-0.12, -0.5, 0.0], [0.12, -0.42, 0.11]);
+            mesh.block([-0.12, -0.5, -0.1774], [0.12, -0.42, -0.1065]);
         }
         // A dock: two piers with a slip of open water between them, open at both ends, under a crane.
         Shape::NavalFactory => {
@@ -4143,27 +4147,32 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.block([-0.06, 0.0, 0.3], [0.06, 0.012, 0.34]);
         }
         // On its emplacement's turntable: a sloped casemate between trunnion braces, an
-        // ammunition hoist behind, and a long barrel laid low, with recoil cylinders and a muzzle
-        // brake, all kicking back.
+        // ammunition hoist behind, and a very long barrel laid low (drawn longer still by
+        // `UnitLook::gun_reach`, overhanging the emplacement): a thick breech jacket, a fume
+        // extractor, recoil cylinders, and a muzzle brake, all kicking back. Modeled in the bottom
+        // of its box, as the look draws it over twice its emplacement's height, so that its
+        // barrel is drawn as long raised as it is laid.
         Shape::ArtilleryGunT3 => {
             mesh.cuboid(
-                [Vec3::new(-0.24, -0.3, -0.4), Vec3::new(0.24, -0.3, -0.4), Vec3::new(0.24, 0.14, -0.4), Vec3::new(-0.24, 0.14, -0.4)],
-                [Vec3::new(-0.17, -0.24, -0.12), Vec3::new(0.17, -0.24, -0.12), Vec3::new(0.17, 0.06, -0.12), Vec3::new(-0.17, 0.06, -0.12)],
+                [Vec3::new(-0.24, -0.36, -0.44), Vec3::new(0.24, -0.36, -0.44), Vec3::new(0.24, 0.06, -0.44), Vec3::new(-0.24, 0.06, -0.44)],
+                [Vec3::new(-0.17, -0.3, -0.272), Vec3::new(0.17, -0.3, -0.272), Vec3::new(0.17, -0.02, -0.272), Vec3::new(-0.17, -0.02, -0.272)],
             );
             mesh.paint(Material::Hull);
             for x in [-0.27_f32, 0.27] {
-                mesh.bevel([x - 0.04, -0.1, -0.4], [x + 0.04, 0.1, -0.06], 0.02);
+                mesh.bevel([x - 0.04, -0.16, -0.44], [x + 0.04, 0.04, -0.236], 0.015);
             }
-            mesh.bevel([-0.1, -0.38, -0.4], [0.1, -0.3, -0.18], 0.02);
+            mesh.bevel([-0.1, -0.44, -0.44], [0.1, -0.36, -0.308], 0.015);
             mesh.paint(Material::Metal);
-            mesh.moving(motion::RECOIL, [0.0, -0.12, -0.2], |mesh| {
-                mesh.beam([0.0, -0.12, -0.2], [0.0, 0.47, -0.04], 0.065, 0.065);
-                mesh.beam([0.0, 0.41, -0.056], [0.0, 0.475, -0.038], 0.095, 0.065);
-                for x in [-0.06_f32, 0.06] {
-                    mesh.beam([x, -0.06, -0.13], [x, 0.2, -0.06], 0.02, 0.02);
+            mesh.moving(motion::RECOIL, [0.0, -0.18, -0.32], |mesh| {
+                mesh.beam([0.0, -0.18, -0.32], [0.0, 0.478, -0.226], 0.036, 0.028);
+                mesh.beam([0.0, -0.18, -0.32], [0.0, 0.06, -0.286], 0.056, 0.044);
+                mesh.beam([0.0, 0.22, -0.263], [0.0, 0.26, -0.257], 0.046, 0.036);
+                mesh.beam([0.0, 0.418, -0.235], [0.0, 0.478, -0.226], 0.056, 0.044);
+                for x in [-0.055_f32, 0.055] {
+                    mesh.beam([x, -0.12, -0.29], [x, 0.14, -0.253], 0.016, 0.012);
                 }
             });
-            mesh.flash([0.0, 0.48, -0.03], 0.07);
+            mesh.flash([0.0, 0.485, -0.225], 0.07);
         }
         Shape::ArtilleryEmplacement => {
             mesh.paint(Material::Hull);
