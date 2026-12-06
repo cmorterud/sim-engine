@@ -1,24 +1,31 @@
 //! The game menu, opened with Esc, F10 or the menu button: resume, settings, save a replay,
-//! play again, and leave. Its settings pages change `Settings`, which the game applies and
+//! the replay vault (on the desktop), play again, and leave. Its settings pages change `Settings`, which the game applies and
 //! saves (`crate::settings`). Presentation only: it never reaches the simulation, and only
 //! hands back what the player chose (`MenuAction`).
 
 use egui::{Align2, Color32, RichText, Vec2};
 
 use crate::hud;
+use crate::replay_vault::{Browser, BrowserAction, Vault};
 use crate::settings::{QualityChoice, Settings, PAN_SPEED_RANGE, UI_SCALE_RANGE, UI_SCALE_STEP};
 
 /// The menu's width, in points.
 const WIDTH: f32 = 340.0;
+/// The replays page's width.
+const REPLAYS_WIDTH: f32 = 620.0;
 /// How dark the backdrop over the game is.
 const BACKDROP: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 120);
 
 /// What the player chose in the menu, for the game to carry out.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuAction {
     /// Close the menu and carry on.
     Resume,
     SaveReplay,
+    /// The replays page opened: the game hands it the vault (`GameMenu::set_vault`).
+    OpenReplays,
+    /// Something done in the replays list, for the game to carry out.
+    Vault(BrowserAction),
     /// Start the match again.
     Restart,
     /// Leave: back to the site's front page in the browser, or quit on the desktop.
@@ -55,6 +62,8 @@ enum Page {
     #[default]
     Main,
     Settings(Tab),
+    /// The replay vault's list.
+    Replays,
     /// Asking whether to leave a match under way.
     ConfirmLeave,
 }
@@ -74,6 +83,8 @@ pub struct MenuOptions {
     pub has_sound: bool,
     /// The game is in a browser, where leaving goes back to the front page.
     pub in_browser: bool,
+    /// The replay vault can be browsed here (the desktop: the browser lists it on the front page).
+    pub has_vault: bool,
 }
 
 /// The menu's state between frames.
@@ -85,6 +96,9 @@ pub struct GameMenu {
     paused_it: bool,
     /// Waiting for a key to put this game letter on.
     capturing: Option<char>,
+    /// The replays page's list, and the vault it shows.
+    replays: Browser,
+    vault: Option<Vault>,
 }
 
 impl GameMenu {
@@ -118,7 +132,7 @@ impl GameMenu {
             return true;
         }
         match self.page {
-            Page::Settings(_) | Page::ConfirmLeave => {
+            Page::Settings(_) | Page::Replays | Page::ConfirmLeave => {
                 self.page = Page::Main;
                 true
             }
@@ -136,6 +150,16 @@ impl GameMenu {
         if let Some(game) = self.capturing.take() {
             settings.bind_key(game, player);
         }
+    }
+
+    /// Gives the replays page the vault to show, as it is now.
+    pub fn set_vault(&mut self, vault: Vault) {
+        self.vault = Some(vault);
+    }
+
+    /// Whether the replays page is showing.
+    pub fn on_replays(&self) -> bool {
+        self.open && self.page == Page::Replays
     }
 
     /// Whether a settings page is showing.
@@ -161,6 +185,7 @@ impl GameMenu {
         let title = match self.page {
             Page::Main => "Menu",
             Page::Settings(_) => "Settings",
+            Page::Replays => "Your replays",
             Page::ConfirmLeave => "Leave the match?",
         };
         egui::Window::new(title)
@@ -169,11 +194,12 @@ impl GameMenu {
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, (screen.height() * 0.3).max(60.0)))
             .collapsible(false)
             .resizable(false)
-            .fixed_size(Vec2::new(WIDTH, 0.0))
+            .fixed_size(Vec2::new(if self.page == Page::Replays { REPLAYS_WIDTH } else { WIDTH }, 0.0))
             .frame(egui::Frame::window(&ctx.style()).fill(hud::PANEL_FILL))
             .show(ctx, |ui| match self.page {
                 Page::Main => self.main_page(ui, options, &mut actions),
                 Page::Settings(tab) => self.settings_page(ui, tab, settings, options),
+                Page::Replays => self.replays_page(ui, &mut actions),
                 Page::ConfirmLeave => self.confirm_page(ui, options, &mut actions),
             });
         actions
@@ -188,8 +214,12 @@ impl GameMenu {
         if wide(ui, "Settings").on_hover_text("Sound, graphics, interface size and camera.").clicked() {
             self.page = Page::Settings(Tab::default());
         }
-        if options.can_save_replay && wide(ui, "Save replay").on_hover_text("[Ctrl+S] Save the match so far as a .simreplay file.").clicked() {
+        if options.can_save_replay && wide(ui, "Save replay").on_hover_text("[Ctrl+S] Star the match in your replays, so that it is kept for good.").clicked() {
             actions.push(MenuAction::SaveReplay);
+        }
+        if options.has_vault && wide(ui, "Replays").on_hover_text("Every match you play, kept to watch again: search, star and prune them.").clicked() {
+            self.page = Page::Replays;
+            actions.push(MenuAction::OpenReplays);
         }
         if options.can_restart && wide(ui, "Play again").on_hover_text("Start this match again from the beginning.").clicked() {
             actions.push(MenuAction::Restart);
@@ -207,7 +237,7 @@ impl GameMenu {
     fn confirm_page(&mut self, ui: &mut egui::Ui, options: &MenuOptions, actions: &mut Vec<MenuAction>) {
         ui.label("The match is still going. Leaving ends it for you.");
         if options.can_save_replay {
-            ui.label(RichText::new("Save a replay first to watch it again later.").color(hud::DIM_TEXT));
+            ui.label(RichText::new("It is kept in your replays either way. Save it to star it.").color(hud::DIM_TEXT));
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -221,6 +251,17 @@ impl GameMenu {
                 self.page = Page::Main;
             }
         });
+    }
+
+    fn replays_page(&mut self, ui: &mut egui::Ui, actions: &mut Vec<MenuAction>) {
+        let empty = Vault::default();
+        let vault = self.vault.as_ref().unwrap_or(&empty);
+        let done = self.replays.show(ui, vault, crate::replay_vault::current_units(), crate::replay_vault::now_seconds());
+        actions.extend(done.into_iter().map(MenuAction::Vault));
+        ui.separator();
+        if ui.button("Back").on_hover_text("[Esc]").clicked() {
+            self.page = Page::Main;
+        }
     }
 
     fn settings_page(&mut self, ui: &mut egui::Ui, tab: Tab, settings: &mut Settings, options: &MenuOptions) {
@@ -453,9 +494,9 @@ mod tests {
         let ctx = egui::Context::default();
         let mut menu = GameMenu::default();
         let mut settings = Settings::default();
-        let options = MenuOptions { can_save_replay: true, can_restart: true, confirm_leave: true, bloom_supported: false, has_sound: false, in_browser: true };
+        let options = MenuOptions { can_save_replay: true, can_restart: true, confirm_leave: true, bloom_supported: false, has_sound: false, in_browser: true, has_vault: true };
         menu.open(false);
-        for page in [Page::Main, Page::Settings(Tab::Sound), Page::Settings(Tab::Graphics), Page::Settings(Tab::Camera), Page::Settings(Tab::Controls), Page::Settings(Tab::Sharing), Page::ConfirmLeave] {
+        for page in [Page::Main, Page::Settings(Tab::Sound), Page::Settings(Tab::Graphics), Page::Settings(Tab::Camera), Page::Settings(Tab::Controls), Page::Settings(Tab::Sharing), Page::Replays, Page::ConfirmLeave] {
             menu.page = page;
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 menu.show(ctx, &mut settings, &options);

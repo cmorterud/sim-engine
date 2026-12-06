@@ -19,6 +19,7 @@ pub mod minimap;
 pub mod observer;
 pub mod player_colors;
 pub mod render;
+pub mod replay_vault;
 pub mod net;
 pub mod scenario_page;
 pub mod settings;

@@ -211,9 +211,10 @@ Usage: sim-engine [options]
                        (server/README.md), with --host to make a match on --map,
                        --seed, --teams and --fog and wait for them, or --join <id>
                        to join theirs. --name <name> is what they see you as
-  --replay <file>      Watch a saved replay (.simreplay). Ctrl+S in a match or a watched
-                       match saves one to replays/. With --headless, play it without a
-                       window and check its checksums
+  --replay <file>      Watch a saved replay (.simreplay). Every match you play is kept in
+                       replays/ (Esc, Replays lists them); Ctrl+S stars it, or keeps a
+                       watched match. With --headless, play it without a window and
+                       check its checksums
   --record <file>      With --headless, save the AI match as a replay
   --fog <on|off>       Fog of war, for every team and the AI too (default on)
   --quality <low|high> How much the land and sea draw (default high; low in the browser)
@@ -1323,29 +1324,102 @@ fn open_replay(bytes: &[u8]) -> Result<(&'static Replay, MapSource), String> {
     Ok((Box::leak(Box::new(replay)), source))
 }
 
-/// Saves the match so far as a replay: on the desktop into replays/, in the browser as a
-/// download. Returns where it went, or why it could not.
-fn save_replay(session: &Session, map_name: &str) -> Result<String, String> {
-    let replay = session.driver.as_ref().and_then(SimDriver::replay).ok_or("this match is not being recorded")?;
-    let name = replay.file_name(map_name);
-    let bytes = replay.to_bytes();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let directory = PathBuf::from("replays");
-        std::fs::create_dir_all(&directory).map_err(|error| format!("cannot make replays/: {error}"))?;
-        let path = directory.join(&name);
-        std::fs::write(&path, bytes).map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        Ok(path.display().to_string())
+/// When `keep_in_vault` saves.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum VaultSave {
+    /// When one is due: every so often while the match goes on, and once it ends.
+    WhenDue,
+    /// Now, if there is anything new: leaving, or starting again.
+    Now,
+    /// Now, starred: the person saved it.
+    Star,
+}
+
+/// Keeps the match in the replay vault: on the desktop in replays/, in the browser in the
+/// page's store. Where it went, or why it could not, or nothing when nothing was saved.
+fn keep_in_vault(session: &mut Session, when: VaultSave) -> Option<Result<String, String>> {
+    let driver = session.driver.as_ref()?;
+    let recorder = session.vault.as_mut()?;
+    let tick = session.current.tick;
+    if when == VaultSave::Star {
+        recorder.starred = true;
+    } else if !recorder.due(tick, session.current.match_result.is_some(), when == VaultSave::Now) {
+        return None;
     }
+    let replay = driver.replay()?;
+    let bytes = replay.to_bytes();
+    let entry = recorder.entry(&replay, bytes.len() as u64);
+    recorder.saved(replay.end.tick.max(tick), replay.end.result.is_some());
+    #[cfg(not(target_arch = "wasm32"))]
+    return Some(sim_engine::replay_vault::disk::save(&sim_engine::replay_vault::disk::folder(), entry, &bytes).map(|path| path.display().to_string()));
     #[cfg(target_arch = "wasm32")]
-    {
-        web_replay::save(&name, &bytes);
-        Ok(name)
+    return Some(sim_engine::replay_vault::web::save(&entry, &bytes).map(|()| entry.file));
+}
+
+/// Says why an automatic save to the vault failed, if it did.
+fn report_vault(saved: Option<Result<String, String>>) {
+    if let Some(Err(why)) = saved {
+        eprintln!("the replay vault could not keep this match: {why}");
     }
 }
 
-/// The page's side of replays (index.html): it keeps an uploaded replay and fetches one by
-/// address, and turns a saved one into a download.
+/// Carries out what the person did in the replays list (the desktop's game menu).
+fn vault_action(session: &mut Session, menu: &mut GameMenu, action: sim_engine::replay_vault::BrowserAction) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = (session, menu, action);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use sim_engine::replay_vault::{current_units, disk, BrowserAction};
+        let dir = disk::folder();
+        let current = session.vault.as_ref().map(|recorder| recorder.id.clone());
+        let changed = match action {
+            BrowserAction::Watch(id) => {
+                report_vault(keep_in_vault(session, VaultSave::Now));
+                let Some(entry) = disk::open(&dir).get(&id).cloned() else { return };
+                watch_replay_file(&dir.join(entry.file));
+                return;
+            }
+            BrowserAction::Star(id, starred) => {
+                if let Some(recorder) = session.vault.as_mut().filter(|recorder| recorder.id == id) {
+                    recorder.starred = starred;
+                }
+                disk::update(&dir, |vault| {
+                    vault.star(&id, starred);
+                    Vec::new()
+                })
+            }
+            BrowserAction::Delete(id) => {
+                // The match under way, deleted, stays deleted.
+                if let Some(recorder) = session.vault.as_mut().filter(|recorder| recorder.id == id) {
+                    recorder.automatic = false;
+                    recorder.starred = false;
+                }
+                disk::update(&dir, |vault| vault.remove(&id).into_iter().collect())
+            }
+            BrowserAction::DeleteUnplayable => disk::update(&dir, |vault| vault.remove_unplayable(current_units())),
+            BrowserAction::Keep(keep) => disk::update(&dir, |vault| {
+                vault.keep = keep;
+                vault.prune(current.as_deref())
+            }),
+        };
+        match changed {
+            Ok(vault) => menu.set_vault(vault),
+            Err(why) => eprintln!("the replay vault could not change: {why}"),
+        }
+    }
+}
+
+/// Starts the game again watching a replay file, and closes this one.
+#[cfg(not(target_arch = "wasm32"))]
+fn watch_replay_file(path: &std::path::Path) {
+    match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--replay").arg(path).spawn()) {
+        Ok(_) => std::process::exit(0),
+        Err(error) => eprintln!("cannot open {}: {error}; watch it with --replay {}", path.display(), path.display()),
+    }
+}
+
+/// The page's side of replays (index.html): it reads one from the replay vault or an upload,
+/// and fetches one by address.
 #[cfg(target_arch = "wasm32")]
 mod web_replay {
     use wasm_bindgen::prelude::*;
@@ -1355,20 +1429,15 @@ mod web_replay {
     extern "C" {
         #[wasm_bindgen(js_namespace = window, js_name = simLoadReplay, catch)]
         fn sim_load_replay(which: &str) -> Result<js_sys::Promise, JsValue>;
-        #[wasm_bindgen(js_namespace = window, js_name = simSaveReplay)]
-        fn sim_save_replay(name: &str, bytes: &[u8]);
     }
 
-    /// The replay's bytes: `upload` for the one the page was given, or else its address.
+    /// The replay's bytes: `upload` for the one the page was given, `vault:<id>` for one in the
+    /// replay vault, or else its address.
     pub async fn load(which: &str) -> Result<Vec<u8>, String> {
         let why = |error: JsValue| error.as_string().unwrap_or_else(|| format!("{error:?}"));
         let promise = sim_load_replay(which).map_err(why)?;
         let value = wasm_bindgen_futures::JsFuture::from(promise).await.map_err(why)?;
         Ok(js_sys::Uint8Array::new(&value).to_vec())
-    }
-
-    pub fn save(name: &str, bytes: &[u8]) {
-        sim_save_replay(name, bytes);
     }
 }
 
@@ -1667,6 +1736,8 @@ struct Session {
     online_end: Option<OnlineEnd>,
     /// Reports the match to the world tally, where it counts (`world_tally`).
     tally: Option<sim_engine::world_tally::Reporter>,
+    /// Keeps the match in the replay vault as it is played (`replay_vault`).
+    vault: Option<sim_engine::replay_vault::Recorder>,
 }
 
 /// What a recorded match is, for its replay's header.
@@ -1677,12 +1748,16 @@ struct RecordAs {
     per_team: usize,
     /// Whether player 0 is a person rather than an AI.
     human: bool,
+    /// The map's name as the match shows it, for the replay vault's list.
+    map_name: String,
 }
 
 impl Session {
     /// `recipe` is what built `scenario`, where it can be built again: in the browser, the
     /// match then runs in a worker, off the page's thread (`sim_worker`).
     fn start(scenario: Scenario, source: CommandSource, options: DriverOptions, record: Option<RecordAs>, recipe: Option<MatchRecipe>) -> Self {
+        // A match the person plays is kept in the vault as it goes; a watched one once saved.
+        let vault = record.as_ref().map(|record| sim_engine::replay_vault::Recorder::new(&record.map_name, record.per_team, record.human.then(|| scenario.world.players[0])));
         let header = record.map(|record| {
             let players = scenario.world.players.clone();
             Replay::header_for(&scenario.world, record.seed, record.map, record.per_team, |slot| if slot == 0 && record.human { "Player".to_string() } else { sim_engine::observer::default_name(&players, slot, false) })
@@ -1707,6 +1782,7 @@ impl Session {
             online: None,
             online_end: None,
             tally: None,
+            vault,
         }
     }
 
@@ -1722,6 +1798,7 @@ impl Session {
             current_arrived: Instant::now(),
             online: Some(status),
             tally: None,
+            vault: None,
         }
     }
 
@@ -1787,7 +1864,10 @@ fn leave_game(target: &winit::event_loop::EventLoopWindowTarget<()>) {
         let _ = target;
         if let Some(location) = web_sys::window().map(|window| window.location()) {
             let page = location.pathname().unwrap_or_else(|_| "/".to_string());
-            let _ = location.set_href(&page);
+            // Once the page has kept the match in the replay vault.
+            if !sim_engine::replay_vault::web::then_go(&page) {
+                let _ = location.set_href(&page);
+            }
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -2774,7 +2854,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     // Every match and watched AI match is recorded, for saving as a replay; a replay itself,
     // the battle and the playtest scenarios are not.
     let players_of_match = scenario.world.players.clone();
-    let record = (is_match && replay.is_none() && online.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching });
+    let record = (is_match && replay.is_none() && online.is_none() && scenario_start.is_none() && tutorial.is_none()).then(|| RecordAs { map: map_ref.clone(), seed, per_team: map_source.per_team(), human: !watching, map_name: map_name.clone() });
     // What built the match, to build it again in a worker in the browser. Not for test runs,
     // which report the world's own checksum, nor the tutorial or a campaign level, whose
     // scripts run on the page, nor online play, whose ticks come from the relay, nor where the page is asked to keep it (`?worker=off`).
@@ -3036,7 +3116,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                     }
                 }
                 match event {
-                    WindowEvent::CloseRequested => target.exit(),
+                    WindowEvent::CloseRequested => {
+                        report_vault(keep_in_vault(&mut session, VaultSave::Now));
+                        target.exit();
+                    }
                     WindowEvent::Resized(new_size) => {
                         renderer.resize(new_size.width, new_size.height);
                         camera.set_viewport([f64::from(new_size.width.max(1)), f64::from(new_size.height.max(1))]);
@@ -3870,6 +3953,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             }
                         }
 
+                        // The match kept in the replay vault every so often, and once it ends.
+                        report_vault(keep_in_vault(&mut session, VaultSave::WhenDue));
                         // The interface.
                         let mut actions = std::mem::take(&mut hotkey_actions);
                         let raw_input = egui_state.take_egui_input(&window);
@@ -3940,6 +4025,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             bloom_supported: renderer.bloom_supported(),
                             has_sound: sound.is_some(),
                             in_browser: cfg!(target_arch = "wasm32"),
+                            has_vault: cfg!(not(target_arch = "wasm32")),
                         };
                         let mut menu_actions = Vec::new();
                         let output = egui_context.run(raw_input, |ctx| {
@@ -4113,7 +4199,15 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     close_menu(&mut game_menu, &session);
                                     actions.push(UiAction::Restart);
                                 }
-                                MenuAction::Leave => leave_game(target),
+                                MenuAction::Leave => {
+                                    report_vault(keep_in_vault(&mut session, VaultSave::Now));
+                                    leave_game(target);
+                                }
+                                MenuAction::OpenReplays => {
+                                    #[cfg(not(target_arch = "wasm32"))]
+                                    game_menu.set_vault(sim_engine::replay_vault::disk::open(&sim_engine::replay_vault::disk::folder()));
+                                }
+                                MenuAction::Vault(action) => vault_action(&mut session, &mut game_menu, action),
                             }
                         }
                         let ui_frame = UiFrame {
@@ -4268,12 +4362,14 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         driver.set_viewer(view);
                                     }
                                 }
-                                UiAction::SaveReplay => match save_replay(&session, &map_name) {
-                                    Ok(saved) => {
+                                UiAction::SaveReplay => match keep_in_vault(&mut session, VaultSave::Star) {
+                                    Some(Ok(saved)) => {
                                         println!("replay saved: {saved}");
-                                        feedback.set_label(MarkerKind::Move, format!("Replay saved: {saved}"));
+                                        let place = if cfg!(target_arch = "wasm32") { "on the front page".to_string() } else { saved };
+                                        feedback.set_label(MarkerKind::Move, format!("Replay starred in your replays: {place}"));
                                     }
-                                    Err(why) => feedback.set_label(MarkerKind::Move, format!("No replay saved: {why}")),
+                                    Some(Err(why)) => feedback.set_label(MarkerKind::Move, format!("No replay saved: {why}")),
+                                    None => feedback.set_label(MarkerKind::Move, "No replay saved: this match is not being recorded".to_string()),
                                 },
                                 UiAction::Seek(tick) => {
                                     if let Some(driver) = &session.driver {
@@ -4290,6 +4386,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     }
                                 }
                                 UiAction::WatchSeed(next) => {
+                                    report_vault(keep_in_vault(&mut session, VaultSave::Now));
                                     seed = next;
                                     observer_history.clear();
                                     let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
@@ -4301,6 +4398,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     }
                                 }
                                 UiAction::Restart => {
+                                    report_vault(keep_in_vault(&mut session, VaultSave::Now));
                                     // A replay's figures stay: it is the same match again.
                                     if replay.is_none() {
                                         observer_history.clear();

@@ -132,7 +132,7 @@ pub fn window(ctx: &egui::Context, summary: &Summary, state: &mut SummaryState, 
                 if summary.can_restart && ui.button(RichText::new("Play again").size(15.0)).clicked() {
                     actions.push(UiAction::Restart);
                 }
-                if ui.button(RichText::new("Save replay").size(15.0)).on_hover_text("[Ctrl+S] Save the match as a .simreplay file, to watch again or share.").clicked() {
+                if ui.button(RichText::new("Save replay").size(15.0)).on_hover_text("[Ctrl+S] The match is kept in your replays already: this stars it, so that it is kept for good.").clicked() {
                     actions.push(UiAction::SaveReplay);
                 }
                 if ui.button(RichText::new("Look at the map").size(15.0)).on_hover_text("Put the summary away to look over the battlefield.").clicked() {

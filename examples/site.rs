@@ -20,11 +20,14 @@ fn main() {
 
     let landing = dist.join("index.html");
     let html = std::fs::read_to_string(&landing).expect("the built site has index.html");
+    let db = BlueprintDb::standard();
     let filled = site.fill_landing(&html);
     assert!(filled.contains("rel=\"canonical\""), "index.html has no <!--__SITE_HEAD__--> to fill");
+    // The unit data this build plays, so the replay vault can mark replays it no longer plays.
+    assert!(filled.contains("__UNITS_HASH__"), "index.html has no __UNITS_HASH__ to fill");
+    let filled = filled.replace("__UNITS_HASH__", &sim_engine::replay_vault::units_hex(db.content_hash()));
     std::fs::write(&landing, filled).expect("index.html saves");
 
-    let db = BlueprintDb::standard();
     let pages = [
         ("units", sim_engine::unit_database::page(&db)),
         ("scenarios", sim_engine::scenario_page::page(&sim_engine::sim::playtest_scenarios::all(), &db)),

@@ -846,6 +846,7 @@ jobs:
         run: |
           cargo run --locked --example site -- dist "$(git log -1 --format=%cs HEAD)"
           ! grep -q "<title>__SITE_" dist/index.html
+          grep -q 'name="units-hash" content="[0-9a-f]\{16\}"' dist/index.html
           test -s dist/units/index.html && test -s dist/scenarios/index.html && test -s dist/sitemap.xml
 
       - uses: actions/upload-artifact@v7
