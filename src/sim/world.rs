@@ -411,6 +411,32 @@ pub struct PlayerView {
     pub start: Option<[i32; 2]>,
 }
 
+/// What a player has destroyed and lost in the match so far, for watchers and replays. Kept
+/// alongside the match, never read by it, and not part of its checksum.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayerTally {
+    /// Enemy units and structures they made the final hit on.
+    pub kills: u32,
+    /// What those cost, in mass, as much as had been built of each.
+    pub mass_killed: i64,
+    /// Their own units and structures destroyed, by anything.
+    pub losses: u32,
+    pub mass_lost: i64,
+}
+
+/// Everything about a player that a watcher sees, whoever's sight the snapshot is in: their
+/// economy, their army, and what they have destroyed and lost. For watching a match and replays;
+/// a person playing is shown only their own.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct PlayerStatsView {
+    pub economy: EconomyView,
+    /// All their units and structures, seen or not.
+    pub units: u32,
+    /// What their mobile units cost, in mass.
+    pub army: i64,
+    pub tally: PlayerTally,
+}
+
 impl EconomyView {
     /// A team's economy: what its players hold, earn, and spend, added up, building at the pace of
     /// the slowest of them, so that one player stalling shows.
@@ -724,6 +750,8 @@ pub struct SimSnapshot {
     pub detonations: Vec<Detonation>,
     /// Every player of the match, in order, for the score panel.
     pub players: Vec<PlayerView>,
+    /// Every player's figures for a watcher, in order (`PlayerStatsView`).
+    pub player_stats: Vec<PlayerStatsView>,
     /// Present when fog of war is on: one byte per cell, for the renderer.
     pub fog: Option<Arc<Vec<u8>>>,
     pub match_result: Option<MatchResult>,
@@ -972,6 +1000,8 @@ pub struct SimWorld {
     pub players: Vec<Team>,
     /// By player.
     pub economies: Vec<Economy>,
+    /// What each player has destroyed and lost, by player (`PlayerTally`). Not hashed.
+    pub tallies: Vec<PlayerTally>,
     pub deposits: Vec<(u32, u32)>,
     /// Geothermal vents, by cell (GAME_SPECIFICATION.md §3.4). A plant is built with one at the
     /// middle of its footprint.
@@ -1178,6 +1208,7 @@ impl SimWorld {
             visibility,
             players: vec![Team::Blue, Team::Red],
             economies: vec![Economy::default(), Economy::default()],
+            tallies: vec![PlayerTally::default(); 2],
             deposits: Vec::new(),
             vents: Vec::new(),
             occupancy: BTreeMap::new(),
@@ -1283,6 +1314,7 @@ impl SimWorld {
         self.players = teams.to_vec();
         self.units_spawned = vec![0; teams.len()];
         self.economies = vec![Economy::default(); teams.len()];
+        self.tallies = vec![PlayerTally::default(); teams.len()];
         self.commanders = vec![None; teams.len()];
         self.eliminated = vec![false; teams.len()];
         self.player_starts = vec![Vec2Fp::ZERO; teams.len()];
@@ -4866,6 +4898,39 @@ impl SimWorld {
         grid.for_each_candidate(None, Layer::Structure, blast.x, blast.y, search + self.max_structure_radius, &mut consider);
     }
 
+    /// Every player's figures for a watcher (`PlayerStatsView`), seen or not.
+    pub fn player_stats(&self) -> Vec<PlayerStatsView> {
+        let mut all = vec![(0_u32, 0_i64); self.players.len()];
+        for &(_, entity) in &self.units {
+            let (Ok(stats), Ok(blueprint)) = (self.ecs.get::<&UnitStats>(entity), self.ecs.get::<&Blueprinted>(entity)) else {
+                continue;
+            };
+            if let Some(tally) = all.get_mut(stats.owner.index()) {
+                tally.0 += 1;
+                if !stats.is_structure {
+                    tally.1 += self.blueprints.get(blueprint.0).mass.to_num::<i64>();
+                }
+            }
+        }
+        (0..self.players.len())
+            .map(|index| PlayerStatsView { economy: self.economies[index].view(), units: all[index].0, army: all[index].1, tally: self.tallies.get(index).copied().unwrap_or_default() })
+            .collect()
+    }
+
+    /// Counts a unit of `owner`'s worth `mass` destroyed, by `attacker`'s owner if an enemy
+    /// made the final hit.
+    fn tally_loss(&mut self, owner: super::components::PlayerId, attacker: Option<SimId>, mass: i64) {
+        if let Some(tally) = self.tallies.get_mut(owner.index()) {
+            tally.losses += 1;
+            tally.mass_lost += mass;
+        }
+        let killer = attacker.and_then(|attacker| self.find_unit(attacker)).and_then(|(_, entity)| self.ecs.get::<&UnitStats>(entity).ok().map(|stats| stats.owner));
+        if let Some(tally) = killer.and_then(|killer| self.tallies.get_mut(killer.index())) {
+            tally.kills += 1;
+            tally.mass_killed += mass;
+        }
+    }
+
     /// Resolves this tick's damage, including blasts from units that die here and the
     /// chain reactions they cause, then removes everything that died.
     pub fn step_cleanup(&mut self) {
@@ -4922,6 +4987,9 @@ impl SimWorld {
                     }
                     if dies {
                         self.dead_units.push(id);
+                        if let Some(blueprint) = blueprint {
+                            self.tally_loss(owner, attacker, (self.blueprints.get(blueprint).mass * built).to_num::<i64>());
+                        }
                         // The enemy that made the final hit has destroyed one more.
                         if let Some((_, killer)) = attacker.and_then(|killer| self.find_unit(killer)) {
                             let before = self.ecs.get::<&super::components::Kills>(killer).map_or(0, |kills| kills.0);
@@ -5988,6 +6056,7 @@ impl SimWorld {
                 }
             })
             .collect();
+        let player_stats = self.player_stats();
         let fog = match viewer {
             Some(viewer) if self.config.fog_of_war => Some(Arc::new(self.visibility.fog_bytes(viewer))),
             _ => None,
@@ -6079,6 +6148,7 @@ impl SimWorld {
             campaign: None,
             detonations,
             players,
+            player_stats,
             fog,
             match_result: self.match_result,
         }
