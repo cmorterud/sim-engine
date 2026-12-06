@@ -140,3 +140,21 @@ fn the_nuclear_scenarios_land_every_missile_none_and_one() {
         assert_eq!((lost, hit), (groups_lost, groups_lost), "{id}: groups destroyed and groups touched");
     }
 }
+
+/// The scenarios page lists every scenario under its theme, at the address `#<id>` that links
+/// elsewhere point at, with links to play it that `?scenario=<id>` understands.
+#[test]
+fn the_page_lists_every_scenario_where_links_point() {
+    let db = BlueprintDb::standard();
+    let scenarios = playtest_scenarios::all();
+    let page = scenario_page::page(&scenarios, &db);
+    for scenario in &scenarios {
+        let id = &scenario.id;
+        assert!(page.contains(&format!("id=\"{id}\"")), "{id}: no row to link to");
+        assert!(page.contains(&format!("data-theme=\"{}\"", scenario.theme.key())), "{id}: not filed under its theme");
+        assert!(page.contains(&format!("?scenario={id}&amp;fog=on")) && page.contains(&format!("?scenario={id}&amp;fog=off")), "{id}: no play links");
+    }
+    for theme in playtest_scenarios::Theme::ALL {
+        assert!(scenarios.iter().any(|scenario| scenario.theme == theme), "theme {} has no scenario", theme.key());
+    }
+}

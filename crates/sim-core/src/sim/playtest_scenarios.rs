@@ -33,6 +33,8 @@ const SPACING_RADII: i32 = 3;
 pub struct PlaytestScenario {
     pub id: String,
     pub title: String,
+    /// What it is about, which the scenarios page groups and filters by.
+    pub theme: Theme,
     /// What the scenario shows.
     pub shows: String,
     /// What to try in it.
@@ -54,6 +56,59 @@ pub struct PlaytestScenario {
     /// The player's groups.
     pub blue: Vec<Group>,
     pub red: Vec<Group>,
+}
+
+/// What a scenario is about, for finding it on the scenarios page.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Land,
+    Air,
+    Navy,
+    Coast,
+    Defense,
+    Nuclear,
+}
+
+impl Theme {
+    /// Every theme, in the page's order.
+    pub const ALL: [Self; 6] = [Self::Land, Self::Air, Self::Navy, Self::Coast, Self::Defense, Self::Nuclear];
+
+    /// Its key, as the file writes it.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Land => "land",
+            Self::Air => "air",
+            Self::Navy => "navy",
+            Self::Coast => "coast",
+            Self::Defense => "defense",
+            Self::Nuclear => "nuclear",
+        }
+    }
+
+    /// Its heading on the page.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Land => "Land",
+            Self::Air => "Air",
+            Self::Navy => "Navy",
+            Self::Coast => "Coasts",
+            Self::Defense => "Defenses",
+            Self::Nuclear => "Nuclear",
+        }
+    }
+
+    /// One line on what its scenarios are.
+    pub const fn about(self) -> &'static str {
+        match self {
+            Self::Land => "Tanks, walkers, artillery and hovercraft against each other on open ground.",
+            Self::Air => "Bombers, gunships and fighters, against armies, anti-air, and each other.",
+            Self::Navy => "Fleets on open sea, against submarines, aircraft and each other.",
+            Self::Coast => "On a shore: ships against coastal defenses, and a coastal base under attack.",
+            Self::Defense => "Point defenses holding against more than their cost in line units.",
+            Self::Nuclear => "Strategic missiles against bases, with and without a missile defense.",
+        }
+    }
 }
 
 /// A block of one unit, or one structure.
