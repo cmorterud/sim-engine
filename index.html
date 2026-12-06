@@ -3,26 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>sim-engine</title>
-  <meta name="description" content="A real-time strategy game of factories, engineers, and armies of hundreds. Build an economy, out-produce your opponent, and destroy their commander to win.">
+  <!-- What search results and link previews say of the site: the SITE placeholders below are
+       filled from data/site.toml (the game's name, address and description, in one place) when
+       the site is published, by `cargo run --example site -- dist` (.github/workflows/ci.yml),
+       which also writes the crawlable unit database and scenarios pages and the sitemap. -->
+  <title>__SITE_TITLE__</title>
+  <!--__SITE_HEAD__-->
+  <meta name="theme-color" content="#0b0d0c">
   <link rel="icon" type="image/png" href="thumbnail.png">
   <link rel="apple-touch-icon" href="thumbnail.png">
-
-  <!-- Open Graph / Facebook -->
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://codymorterud.com/sim-engine/">
-  <meta property="og:title" content="sim-engine">
-  <meta property="og:description" content="A real-time strategy game of factories, engineers, and armies of hundreds. Build an economy, out-produce your opponent, and destroy their commander to win.">
-  <meta property="og:image" content="https://codymorterud.com/sim-engine/social-preview.png">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-
-  <!-- Twitter -->
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:url" content="https://codymorterud.com/sim-engine/">
-  <meta name="twitter:title" content="sim-engine">
-  <meta name="twitter:description" content="A real-time strategy game of factories, engineers, and armies of hundreds. Build an economy, out-produce your opponent, and destroy their commander to win.">
-  <meta name="twitter:image" content="https://codymorterud.com/sim-engine/social-preview.png">
+  <!-- Before the page draws: with options in the address the game starts, so the landing page
+       is hidden from the first frame; without, it shows even before any script runs (and to
+       search engines that read the page as written). -->
+  <script>if (location.search.length > 1) document.documentElement.classList.add('playing');</script>
 
   <!-- The commit this page was built from, when it was made, and the release it is published
        as: the web build (the Pages build in .github/workflows/ci.yml) writes them in. Left as
@@ -85,7 +78,7 @@
     /* The game sizes its drawing to whatever the canvas is given: the whole page. */
     canvas { width: 100% !important; height: 100% !important; display: block; outline: none; }
     #status { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
-    body:has(canvas) #status, body:has(canvas) #landing { display: none; }
+    body:has(canvas) #status, body:has(canvas) #landing, html.playing #landing { display: none; }
     [hidden] { display: none !important; }
     a { color: var(--brass-strong); }
     select:focus-visible, input:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--brass-strong); outline-offset: 2px; }
@@ -256,16 +249,16 @@
   </style>
 </head>
 <body>
-  <div id="landing" hidden>
+  <div id="landing">
     <header class="topbar">
       <div class="wrap">
-        <a class="brand" href="#" data-view-link="home"><img src="thumbnail.png" alt="">sim-engine</a>
+        <a class="brand" href="#" data-view-link="home"><img src="thumbnail.png" alt="" width="28" height="28">__SITE_NAME__</a>
         <nav aria-label="Main">
           <a href="#play" data-view-link="play">Play</a>
           <a href="?tutorial">Tutorial</a>
           <a href="?campaign">Campaign</a>
           <a href="#watch" data-view-link="watch">Watch</a>
-          <a href="?units">Unit database</a>
+          <a href="units/" data-local-href="?units">Unit database</a>
           <a href="https://github.com/cmorterud/sim-engine">Source</a>
         </nav>
         <a class="cta" href="#play" id="topbar-play">Play</a>
@@ -273,7 +266,7 @@
     </header>
 
     <!-- Home: what the game is, and every way into it. -->
-    <main id="view-home" data-view="home" data-title="sim-engine: a real-time strategy game in your browser">
+    <main id="view-home" data-view="home" data-title="__SITE_TITLE__">
       <section class="hero">
         <video class="hero-media" muted loop playsinline preload="none" poster="media/torpedo_swarm.jpg" aria-hidden="true" data-set-piece>
           <source src="media/torpedo_swarm_small.mp4" type="video/mp4" media="(max-width: 860px)">
@@ -334,13 +327,13 @@
               <span class="about">Every unit in the game, to build and try against each other.</span>
               <span class="go">Open the sandbox &rarr;</span>
             </a>
-            <a class="way" href="?scenarios">
+            <a class="way" href="scenarios/" data-local-href="?scenarios">
               <span class="kicker">Challenge</span>
               <strong>Playtest scenarios</strong>
               <span class="about">The fights the balance tests check, set up for you to play yourself.</span>
               <span class="go">Pick a scenario &rarr;</span>
             </a>
-            <a class="way" href="?units">
+            <a class="way" href="units/" data-local-href="?units">
               <span class="kicker">Reference</span>
               <strong>Unit database</strong>
               <span class="about">Every stat of every unit, written by the game from the data it plays with. Compare any two side by side.</span>
@@ -446,7 +439,7 @@
 
     <!-- Play: setting up a match against the AI. Submitting puts the choices in the address,
          which starts the game (parse_options). -->
-    <main id="view-play" data-view="play" data-title="Set up a match: sim-engine" hidden>
+    <main id="view-play" data-view="play" data-title="Set up a match | __SITE_NAME__" hidden>
       <div class="wrap">
         <div class="view-head">
           <a class="crumb" href="#">&larr; Home</a>
@@ -729,7 +722,7 @@
     </main>
 
     <!-- Watch: an AI match, the same one the soak test plays for a map and seed. -->
-    <main id="view-watch" data-view="watch" data-title="Watch a match: sim-engine" hidden>
+    <main id="view-watch" data-view="watch" data-title="Watch a match | __SITE_NAME__" hidden>
       <div class="wrap">
         <div class="view-head">
           <a class="crumb" href="#">&larr; Home</a>
@@ -832,14 +825,14 @@
 
     <footer>
       <div class="wrap">
-        <p>sim-engine is free and open source, under the GPL. <a href="https://github.com/cmorterud/sim-engine">Source on GitHub</a> &middot; <a href="https://github.com/cmorterud/sim-engine/blob/main/docs/how-balance-works.md">How balance works</a></p>
+        <p>__SITE_NAME__ is free and open source, under the GPL. <a href="https://github.com/cmorterud/sim-engine">Source on GitHub</a> &middot; <a href="https://github.com/cmorterud/sim-engine/blob/main/docs/how-balance-works.md">How balance works</a></p>
         <p id="deployed" hidden>This is <span id="deployed-release" hidden><a id="deployed-release-link"></a>, </span>the game as of commit <a id="deployed-link"><code id="deployed-commit"></code></a><span id="deployed-date"></span>.</p>
       </div>
     </footer>
   </div>
 
   <div id="status" hidden>
-    <p>Loading sim-engine&hellip;<br><small>Needs a browser with WebGPU or WebGL2.</small></p>
+    <p>Loading __SITE_NAME__&hellip;<br><small>Needs a browser with WebGPU or WebGL2.</small></p>
   </div>
 
   <script>
@@ -847,7 +840,20 @@
     // page, and (by the address's #) the match setup (#play, or #play=<map> with that map picked)
     // and the AI match to watch (#watch). A # never starts the game.
     const playing = location.search.length > 1;
-    document.getElementById(playing ? 'status' : 'landing').hidden = false;
+    // A local build (trunk serve) has the site's placeholders as they are, unfilled: show the
+    // repository's name in their place there. The published site has them filled already.
+    if (document.title.startsWith('__SITE')) {
+      const fill = (text) => text.replaceAll('__SITE_TITLE__', 'sim-engine (local build)').replaceAll('__SITE_NAME__', 'sim-engine');
+      document.title = fill(document.title);
+      for (const element of document.querySelectorAll('[data-title]')) element.dataset.title = fill(element.dataset.title);
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) if (walker.currentNode.data.includes('__SITE_')) walker.currentNode.data = fill(walker.currentNode.data);
+      // The unit database and scenarios pages are written into their folders on publishing
+      // too; locally the game writes them instead.
+      for (const link of document.querySelectorAll('[data-local-href]')) link.href = link.dataset.localHref;
+    }
+    document.getElementById('landing').hidden = playing;
+    document.getElementById('status').hidden = !playing;
     const loadingLines = { units: 'Loading the unit database', replay: 'Loading the replay', tutorial: 'Loading the tutorial', campaign: 'Loading the campaign', scenarios: 'Loading the playtest scenarios' };
     for (const [param, line] of Object.entries(loadingLines)) {
       if (new URLSearchParams(location.search).has(param)) document.querySelector('#status p').firstChild.textContent = `${line}…`;

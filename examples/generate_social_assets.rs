@@ -604,11 +604,11 @@ fn generate_social_preview(assets_dir: &Path, output_path: &Path) -> Result<(), 
                 Color32::from_rgb(90, 180, 255),
             );
 
-            // Main Title: "sim-engine"
+            // Main Title: the game's name (data/site.toml)
             painter.text(
                 Pos2::new(74.0, 96.0),
                 Align2::LEFT_TOP,
-                "sim-engine",
+                sim_engine::site::site().name.as_str(),
                 font_bold(82.0),
                 Color32::from_rgb(255, 255, 255),
             );
@@ -837,11 +837,11 @@ fn generate_thumbnail(assets_dir: &Path, output_path: &Path) -> Result<(), Box<d
                 Stroke::new(2.0_f32, Color32::from_rgb(70, 150, 255)),
             );
 
-            // Title: "SIM-ENGINE"
+            // Title: the game's name (data/site.toml), in capitals
             painter.text(
                 Pos2::new(cx, 428.0),
                 Align2::CENTER_CENTER,
-                "SIM-ENGINE",
+                sim_engine::site::site().name.to_uppercase(),
                 font_bold(32.0),
                 Color32::from_rgb(255, 255, 255),
             );

@@ -20,6 +20,7 @@ pub mod render;
 pub mod net;
 pub mod scenario_page;
 pub mod sim_worker;
+pub mod site;
 pub mod tutorial;
 pub mod ui;
 pub mod unit_database;

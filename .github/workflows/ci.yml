@@ -770,7 +770,7 @@ jobs:
     name: Build for the browser
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.run == 'pages') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -824,6 +824,26 @@ jobs:
           sed -i "s|__DEPLOYED_COMMIT__|$commit|; s|__DEPLOYED_COMMIT_DATE__|$date|; s|__DEPLOYED_VERSION__|$VERSION|" dist/index.html
           grep -q "content=\"$commit\"" dist/index.html
           grep -q "content=\"$VERSION\"" dist/index.html
+
+      # For search engines and link previews (examples/site.rs): the landing page's site
+      # placeholders filled from data/site.toml (the game's name and address, in one place), the
+      # unit database and scenarios as plain pages in units/ and scenarios/, which crawlers read
+      # without running the game, and sitemap.xml and robots.txt. It runs natively, so it needs
+      # the sound headers the game compiles against.
+      - name: Install audio headers
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev && exit 0
+            echo "Install attempt $attempt failed; trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+
+      - name: Finish the site for search engines
+        run: |
+          cargo run --locked --example site -- dist "$(git log -1 --format=%cs HEAD)"
+          ! grep -q "<title>__SITE_" dist/index.html
+          test -s dist/units/index.html && test -s dist/scenarios/index.html && test -s dist/sitemap.xml
 
       - uses: actions/configure-pages@v6
 
