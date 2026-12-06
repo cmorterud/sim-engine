@@ -1594,12 +1594,14 @@ jobs:
       - name: Run the tests, measuring
         run: cargo llvm-cov --locked --release --workspace --no-report
 
+      # --workspace here too: without it the report keeps only the root package's files and drops
+      # crates/sim-core and crates/sim-balance, although their tests ran (70.8% on 2026-12-06).
       - name: Report
         run: |
           ignore='(tests|examples|benches)/'
-          cargo llvm-cov report --release --ignore-filename-regex "$ignore" --json --summary-only --output-path coverage.json
-          cargo llvm-cov report --release --ignore-filename-regex "$ignore" --html --output-dir coverage-html
-          cargo llvm-cov report --release --ignore-filename-regex "$ignore" --summary-only > coverage.txt
+          cargo llvm-cov report --release --workspace --ignore-filename-regex "$ignore" --json --summary-only --output-path coverage.json
+          cargo llvm-cov report --release --workspace --ignore-filename-regex "$ignore" --html --output-dir coverage-html
+          cargo llvm-cov report --release --workspace --ignore-filename-regex "$ignore" --summary-only > coverage.txt
           # Also in the log, which can be read through the API (artifacts and summaries can't always).
           echo "::group::Coverage by file"; cat coverage.txt; echo "::endgroup::"
           {
