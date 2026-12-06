@@ -1,27 +1,105 @@
 name: CI
 
+# The one pipeline for everything GitHub runs for this repository. What runs depends on why the
+# run started:
+#
+# - A pull request into main: the checks main requires (provenance, both test suites, clippy,
+#   the determinism matrix, the browser build), the small soak when it changes something the
+#   soak plays, and the relay test and landscape pictures when it touches what they cover.
+#   Nothing is ever deployed from a pull request.
+# - A push to main: the same checks, Autotest, and the website: built for GitHub Pages beside the
+#   tests and published as soon as the checks pass, if that commit is still main's newest.
+# - The nights: the full soak (07:17 UTC, with a second chance at 09:43) and coverage (05:11).
+# - A release tag (v*): the set pieces, rendered again into a pull request.
+# - By hand (Actions tab, or `gh workflow run ci.yml -f run=<what>`): `checks` (the default,
+#   what a pull request runs, sized as for one; the Set pieces job starts it on the pull requests
+#   it opens, which get no checks otherwise), `soak` (sized by the inputs below), `strategy-soak`,
+#   `coverage`, `autotest`, `set-pieces`, or `pages` (publish main again).
+#
+# Code scanning is GitHub's CodeQL default setup, configured in the repository's settings rather
+# than here.
 on:
   push:
     branches: [main]
-  # Every pull request into main gets the same checks, so that main only takes what passes.
+    tags: ["v*"]
   pull_request:
     branches: [main]
-  # The Set pieces workflow starts it on the pull requests it opens, which get no checks otherwise.
+  # GitHub can delay or drop a scheduled event, so the soak gets a second slot. Both compare main
+  # with the last night whose soak passed, so a second night on the same passing commit plays
+  # nothing, but it can still pick up changes or retry a failed soak.
+  schedule:
+    - cron: "11 5 * * *"
+    - cron: "17 7 * * *"
+    - cron: "43 9 * * *"
   workflow_dispatch:
+    inputs:
+      run:
+        description: What to run
+        type: choice
+        default: checks
+        options: [checks, soak, strategy-soak, coverage, autotest, set-pieces, pages]
+      skirmish_matches:
+        description: "soak: matches on the generated skirmish map"
+        default: "200"
+      bundled_matches:
+        description: "soak: matches on each bundled map"
+        default: "120"
+      team_matches:
+        description: "soak: 2v2 matches on each map with team starts, and 3v3s on Saddleback"
+        default: "60"
+      four_team_matches:
+        description: "soak: 4v4 matches on each map with starts for eight"
+        default: "20"
+      first_seed:
+        description: "soak: the first seed, for more matches on fresh seeds"
+        default: "1"
+      alert:
+        description: "soak: if it fails, report it as a failed night would, to check that the alert arrives"
+        type: boolean
+        default: false
+      shard_size:
+        description: "soak and strategy-soak: matches per runner"
+        default: "25"
+      maps:
+        description: "soak and strategy-soak: only these maps (soak: space-separated, empty plays every map; strategy-soak: comma-separated, generated ones as generated:<kind>:<km>:<water>, empty plays the six usual maps)"
+        default: ""
+      matches_per_pair:
+        description: "strategy-soak: matches per pair of strategies on each map, half each way round"
+        default: "50"
+      strategies:
+        description: "strategy-soak: the strategies to play, by id"
+        default: "balanced,rush,tech,air,naval"
+
+# Nightly runs and runs by hand name themselves, so that they stand apart in the Actions list.
+# Anything else keeps GitHub's usual name (an empty run-name falls back to it).
+run-name: >-
+  ${{ github.event_name == 'schedule' && (github.event.schedule == '11 5 * * *' && 'Nightly coverage' || 'Nightly soak')
+  || github.event_name == 'workflow_dispatch' && format('By hand: {0}', inputs.run)
+  || '' }}
 
 permissions:
   contents: read
+  # To find the last night whose soak or coverage passed.
+  actions: read
 
 # A new push to a pull request cancels the run still going for the old one, whose result no one
-# needs. Runs on main, and runs started by hand, each get a group of their own and are never
-# cancelled: the website deploys from a finished run on main.
+# needs. The nightly soak and coverage, the set pieces, and their runs by hand each keep one run
+# at a time, a newer one waiting in place of any already waiting. Everything else, main's pushes
+# included, gets a group of its own and is never cancelled.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: >-
+    ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)
+    || (github.event.schedule == '11 5 * * *' || inputs.run == 'coverage') && 'coverage'
+    || (github.event_name == 'schedule' || inputs.run == 'soak') && 'soak'
+    || (inputs.run == 'set-pieces' || startsWith(github.ref, 'refs/tags/v')) && 'set-pieces'
+    || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Pinned so that a new compiler release cannot break the build unexpectedly.
   RUST_VERSION: "1.99.1"
+  # Keep in step between the browser check and the Pages build.
+  TRUNK_VERSION: "0.22.1"
   # Disk space on the runners is tight, and the unoptimized test binaries, each with the whole
   # graphics stack and full debug information, ran it out mid-link (the linker died with a bus
   # error). Line tables keep file and line in panics at a fraction of the size, and incremental
@@ -29,11 +107,19 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
+# Every job says which runs it belongs to, in its `if`:
+#   checks:     github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks'
+#   soak:       pull requests, inputs.run == 'checks' or 'soak', and the two soak nights
+#   coverage:   the 05:11 night, inputs.run == 'coverage'
+# Job names that main's ruleset requires are kept as they were: Provenance names, Build and test
+# (release), Build and test (unoptimized), Determinism on ARM, Browser build compiles, Build the
+# release binary, Plan the shards, Summary. A required job that is skipped counts as passed.
 jobs:
   # Other games' names appear only in PROVENANCE.md (GAME_SPECIFICATION.md §20). This fails on any
   # entry of the deny-list anywhere else, matched as whole words in any case, in text files only.
   provenance:
     name: Provenance names
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -51,6 +137,7 @@ jobs:
   # its 30-minute limit), so they run in a job of their own beside the other release tests.
   build-and-test:
     name: ${{ matrix.name }}
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -157,7 +244,7 @@ jobs:
   release-gate:
     name: Build and test (release)
     needs: build-and-test
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -173,6 +260,7 @@ jobs:
   # All runners execute the same seeded scenarios and upload actual checkpoints.
   determinism:
     name: Determinism (${{ matrix.platform }})
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -254,7 +342,7 @@ jobs:
     # This is now the aggregate gate for every platform, WebAssembly too, not just an ARM test.
     name: Determinism on ARM
     needs: determinism
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -280,6 +368,7 @@ jobs:
   # The browser build is published only once every gate passes, so it must be one of them.
   browser-build:
     name: Browser build compiles
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -325,3 +414,1210 @@ jobs:
       - name: Smoke-test browser startup and redraw
         run: |
           "$RUNNER_TEMP/browser-smoke/bin/python" scripts/browser_smoke.py
+
+  # Which of the path-limited jobs this run needs. A pull request is compared with main as it
+  # stands, a push with the commit before it, and a run by hand with where it left main. With
+  # nothing to compare with, everything runs.
+  changes:
+    name: What changed
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'checks' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relay: ${{ steps.diff.outputs.relay }}
+      landscape: ${{ steps.diff.outputs.landscape }}
+    steps:
+      # Every commit, without file contents: enough to compare trees.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            push) base=$BEFORE ;;
+            *) base=$(git merge-base origin/main HEAD || true) ;;
+          esac
+          if [ -z "$base" ] || ! changed=$(git diff --name-only "$base" HEAD); then
+            echo "Nothing to compare with; everything runs."
+            echo "relay=true" >> "$GITHUB_OUTPUT"
+            echo "landscape=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$changed"
+          # The relay for online matches (server/) and the game's side of it (src/net/).
+          relay='^(server/|src/net/|crates/sim-core/src/sim/(ownership|commands)\.rs$|src/driver\.rs$|tests/online_test\.rs$|\.github/workflows/ci\.yml$)'
+          # How the game looks.
+          landscape='^(src/render/|src/minimap\.rs$|scripts/(landscape_pairs\.py|landscape_maps\.sh|polish_pairs\.py|polish_views\.sh)$|data/polish_views\.toml$|\.github/workflows/ci\.yml$)'
+          for name in relay landscape; do
+            if echo "$changed" | grep -qE "${!name}"; then
+              echo "$name=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$name=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+  # The relay for online matches (server/) and the game's side of it (src/net/): the relay's own
+  # tests with two fake clients, then two real game clients playing 25 seconds through it.
+  relay:
+    name: Relay and two online clients
+    needs: changes
+    if: ${{ needs.changes.outputs.relay == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install the relay's packages
+        working-directory: server
+        run: npm ci
+
+      - name: Type check
+        working-directory: server
+        run: npm run check
+
+      - name: Relay tests (two fake clients under wrangler dev)
+        working-directory: server
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: npm test
+
+      - name: Install audio headers
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev && exit 0
+            sleep 20
+          done
+          exit 1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ env.RUST_VERSION }}-relay-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-relay-
+
+      - name: Two game clients play through the relay
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          cargo build --locked --release --test online_test
+          (cd server && npx wrangler dev --port 8787 --ip 127.0.0.1 > ../wrangler.log 2>&1 &)
+          for i in $(seq 90); do curl -sf http://127.0.0.1:8787/api/health && break; sleep 1; done
+          RELAY_URL=http://127.0.0.1:8787 cargo test --locked --release --test online_test -- --nocapture
+
+      - name: Relay log
+        if: failure()
+        run: cat wrangler.log || true
+
+  # Pictures of the land and sea on three maps (`--landscape`), and of the polish views
+  # (`--polish`, data/polish_views.toml), from the pull request and from main, laid side by side,
+  # for reviewing changes to how the game looks. Software rendered, so they are for looking at,
+  # never compared pixel by pixel as a test.
+  landscape:
+    name: Landscape pictures
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.landscape == 'true' }}
+    env:
+      MAPS: "stillwater scattered_isles highland"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install headers and a software display
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 python3-pil && exit 0
+            echo "Install attempt $attempt failed; trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ env.RUST_VERSION }}-autotest-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-release-
+
+      - name: Pictures from this branch
+        run: |
+          cargo build --locked --release
+          scripts/landscape_maps.sh ./target/release/sim-engine pictures/after $MAPS
+          scripts/polish_views.sh ./target/release/sim-engine polish/after
+
+      # Main's build of the same program, if it has `--landscape` yet.
+      - name: Pictures from main
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add ../base "origin/${{ github.base_ref }}"
+          cd ../base
+          if ! grep -q -- '--landscape' src/main.rs; then
+            echo "main has no --landscape yet; only this branch's pictures are kept."
+            exit 0
+          fi
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --locked --release
+          "$GITHUB_WORKSPACE/scripts/landscape_maps.sh" "$GITHUB_WORKSPACE/target/release/sim-engine" "$GITHUB_WORKSPACE/pictures/before" $MAPS
+          # The polish views come from this branch's list, so main's build must have `--polish`.
+          if grep -q -- '--polish' src/main.rs; then
+            "$GITHUB_WORKSPACE/scripts/polish_views.sh" "$GITHUB_WORKSPACE/target/release/sim-engine" "$GITHUB_WORKSPACE/polish/before"
+          else
+            echo "main has no --polish yet; only this branch's polish views are kept."
+          fi
+
+      - name: Side by side
+        if: github.event_name == 'pull_request'
+        run: |
+          if [ -d pictures/before ]; then
+            python3 scripts/landscape_pairs.py pictures/before pictures/after pictures/pairs | tee pairs.txt
+            { echo "## Landscape, main on the left"; echo; echo '```'; cat pairs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -d polish/before ]; then
+            python3 scripts/polish_pairs.py polish/before polish/after polish/pairs | tee polish.txt
+            { echo "## Polish views, main on the left (strips: main above)"; echo; echo '```'; cat polish.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: landscape-pictures
+          path: |
+            pictures/pairs
+            pictures/after
+            polish/pairs
+            polish/after
+          if-no-files-found: error
+
+  # The game run in a window, as the local gates do: a full AI match fast-forwarded to tick 10,000
+  # and then watched for a minute, and the 5,000-unit battle for half a minute. The runner has no
+  # graphics card, so it draws in software, under a virtual display: frame times here say nothing
+  # about speed, only that the game starts, draws, plays, and exits cleanly. The website does not
+  # wait for it.
+  autotest:
+    name: Autotest
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' || inputs.run == 'autotest' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # Sound headers to build; a virtual display and software Vulkan to draw.
+      - name: Install headers and a software display
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 && exit 0
+            echo "Install attempt $attempt failed; trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ env.RUST_VERSION }}-autotest-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-release-
+
+      - name: Build
+        run: cargo build --locked --release
+
+      # Each must draw frames, reach its checksum, and exit cleanly. Software drawing manages a
+      # few frames a second for the match, and far fewer for 5,000 units, so the battle gets
+      # longer and a smaller screen: given half a minute at full size, it drew none.
+      - name: A full match, fast-forwarded
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" ./target/release/sim-engine --autotest 60 --fast-forward 10000 | tee match.txt
+          grep -q "^autotest: [0-9]* frames" match.txt
+          grep -q "^autotest: tick" match.txt
+
+      - name: The 5,000-unit battle
+        run: |
+          xvfb-run -a -s "-screen 0 800x500x24" ./target/release/sim-engine --battle --autotest 120 | tee battle.txt
+          grep -q "^autotest: [0-9]* frames" battle.txt
+          grep -q "^autotest: tick" battle.txt
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Autotest"
+            echo
+            echo '```'
+            tail -3 match.txt 2>/dev/null || echo "no match output"
+            tail -3 battle.txt 2>/dev/null || echo "no battle output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The website, https://codymorterud.com/sim-engine/: built for GitHub Pages beside the tests on
+  # each push to main, so that it is ready the moment they pass.
+  pages-build:
+    name: Build for the browser
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.run == 'pages') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ env.RUST_VERSION }}-pages-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-pages-
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-wasm-check-
+
+      # trunk builds the game, runs wasm-bindgen, and writes the page, from index.html.
+      - name: Install trunk
+        run: |
+          curl -fsSL --retry 3 "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | sudo tar -xz -C /usr/local/bin trunk
+          trunk --version
+
+      # The page lives under /sim-engine/ on GitHub Pages, so its files are linked from there.
+      - name: Build
+        run: trunk build --release --locked --public-url /sim-engine/
+
+      # The landing page names the commit it was built from, and links to it: the one checked
+      # out above, so what it names is what was built.
+      - name: Stamp the commit
+        run: |
+          commit=$(git rev-parse HEAD)
+          date=$(git log -1 --format=%cI HEAD)
+          sed -i "s|__DEPLOYED_COMMIT__|$commit|; s|__DEPLOYED_COMMIT_DATE__|$date|" dist/index.html
+          grep -q "content=\"$commit\"" dist/index.html
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  # Published only once every check main requires has passed on this commit, and only if it is
+  # still main's newest, so that a broken build or an older one never replaces what is there.
+  # The soak does not hold it back: each pull request played its smaller soak before it merged,
+  # and the full soak runs nightly. A publish run by hand (`-f run=pages`) skips the checks.
+  pages-deploy:
+    name: Publish
+    needs: [pages-build, provenance, build-and-test, release-gate, determinism-summary, browser-build, relay]
+    if: >-
+      ${{ !cancelled() && needs.pages-build.result == 'success'
+      && (inputs.run == 'pages'
+          || needs.provenance.result == 'success' && needs.build-and-test.result == 'success'
+             && needs.release-gate.result == 'success' && needs.determinism-summary.result == 'success'
+             && needs.browser-build.result == 'success'
+             && (needs.relay.result == 'success' || needs.relay.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One publish at a time, never cut off partway; a newer one waits in place of an older.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$newest" = "$GITHUB_SHA" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$GITHUB_SHA is no longer main's newest commit ($newest); not publishing." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - id: deployment
+        if: steps.newest.outputs.publish == 'true'
+        uses: actions/deploy-pages@v5
+
+  # Splits the matches into shards of seeds. A pull request plays 14 skirmish matches, 7 on each
+  # bundled map, 4 of each team match, and 2 4v4s, packed onto four runners: the account runs only
+  # about 20 jobs at once, and its old soak of thirteen runners kept a busy day's pull requests
+  # waiting hours for one. A night runs one shard per runner. A pull request or a night that changes nothing the soak runs (the
+  # drawing, the sound, the interface, the docs) plays no soak at all. A night on main that
+  # changes something the soak runs plays the 200 skirmish
+  # matches of the exit criteria and 120 on each bundled map (Highland, Twin Passes, Saddleback,
+  # Stillwater, and Scattered Isles): enough matches that a side winning 60% of them stands out
+  # from chance. And 60 2v2s on each of Saddleback, Stillwater, and Scattered Isles, four AIs,
+  # which take longer each, 60 3v3s on Saddleback, and 20 4v4s on Scattered Isles, eight AIs:
+  # too few to judge a lean, but enough to show that they finish and replay.
+  plan:
+    name: Plan the shards
+    if: ${{ github.event_name == 'pull_request' || inputs.run == 'checks' || inputs.run == 'soak' || github.event_name == 'schedule' && github.event.schedule != '11 5 * * *' }}
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      run: ${{ steps.changes.outputs.run }}
+    steps:
+      - name: Record the scheduled slot
+        if: github.event_name == 'schedule'
+        env:
+          SOAK_CRON: ${{ github.event.schedule }}
+        run: |
+          printf 'Scheduled UTC cron: `%s`\n' "$SOAK_CRON" >> "$GITHUB_STEP_SUMMARY"
+
+      # Every commit, without file contents: enough to compare trees with any of them.
+      - uses: actions/checkout@v7
+        if: inputs.run != 'soak'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      # What the soak runs: the simulation and its arithmetic, the AI, the soak itself, the
+      # command line that starts it, the unit and map data, the dependencies, and this workflow.
+      # A change that touches none of them cannot change what the soak finds, so it plays no
+      # soak. A pull request is compared with main as it stands, and a run of the checks by hand
+      # with where it left main. A nightly run is compared with the newest commit on main whose
+      # nightly soak passed, played or skipped (a skipped one is, for the soak, the same as the
+      # one it was compared with), so that a night that failed leaves its changes to be soaked
+      # again. With no such commit to compare with, or a soak by hand, it always soaks.
+      - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN: ${{ inputs.run }}
+        run: |
+          if [ "$RUN" = soak ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" = pull_request ]; then
+            base=HEAD^1
+          elif [ "$RUN" = checks ]; then
+            base=$(git merge-base origin/main HEAD || true)
+          else
+            # The newest nightly run on main that passed and played its soak plan (the coverage
+            # nights share this workflow, and skip the plan).
+            base=""
+            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=success&per_page=30" --jq '.workflow_runs[].id'); do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                  --jq '.jobs[] | select(.name == "Plan the shards" and .conclusion == "success") | .name' | grep -q .; then
+                base=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .head_sha)
+                break
+              fi
+            done
+            # Before the pipeline was one workflow, the nights ran in soak.yml.
+            if [ -z "$base" ]; then
+              base=$(gh run list -R "$GITHUB_REPOSITORY" --workflow soak.yml --branch main --event schedule \
+                --status success --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)
+            fi
+            echo "Last commit on main whose soak passed: ${base:-none}"
+          fi
+          if [ -z "$base" ] || ! changed=$(git diff --name-only "$base" HEAD); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$changed"
+          # Of the data, only what the matches read: units, experimentals, the AI's strategies, the
+          # balance targets the soak checks, and the maps. The tutorial, set pieces, scenarios,
+          # camera views and stat sources play no part in a soak.
+          pattern='^(crates/sim-core/|crates/sim-balance/src/soak\.rs$|src/lib\.rs$|src/main\.rs$|crates/sim-balance/src/experimentals\.rs$|data/(units|experimentals|ai_strategies|balance_targets)\.toml$|data/maps/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$)'
+          if echo "$changed" | grep -qE "$pattern"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing the soak runs has changed since $base, so this run plays no soak." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - id: plan
+        env:
+          # A nightly run plays the full soak in shards of 25. A pull request plays a small one,
+          # every map and team size but a third of the matches it once did, packed onto four
+          # runners (PR_RUNNERS) so that two or three pull requests can soak at once: enough to
+          # catch a match that never ends, a replay that differs, or a panic. The night plays
+          # the rest.
+          SKIRMISH: ${{ (github.event_name == 'pull_request' || inputs.run == 'checks') && '14' || inputs.skirmish_matches || '200' }}
+          BUNDLED: ${{ (github.event_name == 'pull_request' || inputs.run == 'checks') && '7' || inputs.bundled_matches || '120' }}
+          SHARD: ${{ inputs.shard_size || '25' }}
+          ISLES_SHARD: ${{ inputs.shard_size || '25' }}
+          TEAMS: ${{ (github.event_name == 'pull_request' || inputs.run == 'checks') && '4' || inputs.team_matches || '60' }}
+          FOURS: ${{ (github.event_name == 'pull_request' || inputs.run == 'checks') && '2' || inputs.four_team_matches || '20' }}
+          PR_RUNNERS: ${{ (github.event_name == 'pull_request' || inputs.run == 'checks') && '4' || '0' }}
+          MAPS: ${{ inputs.maps || '' }}
+          FIRST_SEED: ${{ inputs.first_seed || '1' }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          shard = max(1, int(os.environ["SHARD"]))
+          isles_shard = max(1, int(os.environ["ISLES_SHARD"]))
+          only = set(os.environ["MAPS"].split())
+          start = int(os.environ["FIRST_SEED"])
+          shards = []
+          for map_name, matches, teams, size in [("skirmish", int(os.environ["SKIRMISH"]), "", shard),
+                                           ("highland", int(os.environ["BUNDLED"]), "", shard),
+                                           ("twin_passes", int(os.environ["BUNDLED"]), "", shard),
+                                           ("saddleback", int(os.environ["BUNDLED"]), "", shard),
+                                           ("saddleback", int(os.environ["TEAMS"]), "2v2", shard),
+                                           ("saddleback", int(os.environ["TEAMS"]), "3v3", shard),
+                                           ("stillwater", int(os.environ["BUNDLED"]), "", shard),
+                                           ("stillwater", int(os.environ["TEAMS"]), "2v2", shard),
+                                           ("scattered_isles", int(os.environ["BUNDLED"]), "", isles_shard),
+                                           ("scattered_isles", int(os.environ["TEAMS"]), "2v2", shard),
+                                           ("scattered_isles", int(os.environ["FOURS"]), "4v4", shard)]:
+              if only and map_name not in only:
+                  continue
+              for first in range(start, start + matches, size):
+                  count = min(size, start + matches - first)
+                  map_arg = "" if map_name == "skirmish" else f"--map {map_name} "
+                  team_arg = f" --teams {teams}" if teams else ""
+                  label = f"{map_name} {teams}".strip()
+                  shards.append({"name": f"{label} {first}-{first + count - 1}",
+                                 "args": f"{map_arg}--soak {count} --seed {first}{team_arg}"})
+          # A pull request packs its shards onto PR_RUNNERS runners, longest first onto the
+          # runner with the least to do, by each match's minutes on a runner (measured on CI,
+          # 2026-12-04 and 05). A runner plays its shards one after another, each with a log of
+          # its own.
+          runners = int(os.environ["PR_RUNNERS"])
+          if runners > 0:
+              minutes = {"skirmish": 0.24, "highland": 0.21, "twin_passes": 0.25, "saddleback": 0.2,
+                         "stillwater": 0.31, "scattered_isles": 0.45, "saddleback 2v2": 0.48,
+                         "saddleback 3v3": 0.81, "stillwater 2v2": 0.52, "scattered_isles 2v2": 0.67,
+                         "scattered_isles 4v4": 1.32}
+              def cost(shard):
+                  label, seeds = shard["name"].rsplit(" ", 1)
+                  first, last = map(int, seeds.split("-"))
+                  return minutes.get(label, 0.5) * (last - first + 1)
+              bins = [{"cost": 0.0, "names": [], "args": []} for _ in range(runners)]
+              for shard in sorted(shards, key=cost, reverse=True):
+                  b = min(bins, key=lambda b: b["cost"])
+                  b["cost"] += cost(shard)
+                  b["names"].append(shard["name"])
+                  b["args"].append(shard["args"])
+              shards = [{"name": ", ".join(b["names"]), "args": " | ".join(b["args"])} for b in bins if b["args"]]
+          print("shards=" + json.dumps(shards))
+          EOF
+
+  build:
+    name: Build the release binary
+    needs: plan
+    # The soak's shards, and the strategy soak's, play this binary.
+    if: ${{ !cancelled() && (needs.plan.outputs.run == 'true' || inputs.run == 'strategy-soak') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The audio library needs the system's sound headers to compile. The package mirrors
+      # sometimes time out, so each download is retried, and the whole install tried again.
+      - name: Install audio headers
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev && exit 0
+            echo "Install attempt $attempt failed; trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      # The same key as CI's release job, so a push usually finds its build already cached.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ env.RUST_VERSION }}-release-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-release-
+
+      - name: Build
+        run: cargo build --locked --release --bin sim-engine
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sim-engine
+          path: target/release/sim-engine
+          retention-days: 3
+
+  soak:
+    name: Soak (${{ matrix.name }})
+    needs: [plan, build]
+    # The shards play the build's binary, so they need it to have built.
+    if: ${{ !cancelled() && needs.plan.outputs.run == 'true' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      # Every shard reports, so that one run shows every failing seed.
+      fail-fast: false
+      max-parallel: 40
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sim-engine
+
+      # The binary links the system's sound library, which the runner may not have.
+      - name: Install the sound library if missing
+        run: |
+          chmod +x sim-engine
+          if ldd sim-engine | grep -q "not found"; then
+            sudo apt-get update && sudo apt-get install -y libasound2t64
+          fi
+          ldd sim-engine | grep "not found" && exit 1 || true
+          echo "cores: $(nproc)"
+
+      # Tick times are reported but not gated: on a shared runner they measure its other load
+      # as much as the game. Unfinished matches, replay mismatches, and panics still fail.
+      # A shard's args may hold several soaks, split by " | " (a pull request's packed runner),
+      # played one after another, each to a log of its own. Every one plays even if one fails.
+      - name: Soak
+        env:
+          SOAK_ARGS: ${{ matrix.args }}
+        run: |
+          set -o pipefail
+          status=0
+          i=0
+          while IFS= read -r -u 3 args; do
+            [ -n "$args" ] || continue
+            i=$((i + 1))
+            # shellcheck disable=SC2086
+            ./sim-engine $args --threads "$(nproc)" --no-tick-gate | tee "soak-$i.txt" || status=1
+          done 3< <(printf '%s\n' "$SOAK_ARGS" | sed 's/ | /\n/g')
+          exit $status
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: soak-${{ strategy.job-index }}
+          path: soak-*.txt
+          retention-days: 14
+
+  summary:
+    name: Summary
+    needs: soak
+    if: ${{ !cancelled() && needs.soak.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: soak-*
+
+      # One table for the whole run: wins by side, matches that did not finish, and replays
+      # that did not match, per map. Fails if any shard failed.
+      - name: Summarize
+        run: |
+          python3 - <<'EOF' > summary.md
+          import glob, re
+          totals = {}
+          for path in sorted(glob.glob("soak-*/soak*.txt")):
+              text = open(path).read()
+              mapname = re.search(r"^map (\S+):", text, re.M)
+              teams = re.search(r"^teams: (\S+)", text, re.M)
+              key = (mapname.group(1) if mapname else "skirmish") + (f" {teams.group(1)}" if teams else "")
+              t = totals.setdefault(key, [0, 0, 0, 0, 0, [], []])
+              wins = re.search(r"Blue wins (\d+), Red wins (\d+), draws (\d+), unfinished (\d+)", text)
+              mismatches = re.search(r"replay mismatches (\d+)", text)
+              if wins:
+                  for i in range(4):
+                      t[i] += int(wins.group(i + 1))
+              if mismatches:
+                  t[4] += int(mismatches.group(1))
+              seeds = re.search(r"unfinished seeds: \[([^\]]*)\]", text)
+              if seeds:
+                  t[5] += [seed.strip() for seed in seeds.group(1).split(",")]
+              drawn = re.search(r"drawn seeds: \[([^\]]*)\]", text)
+              if drawn:
+                  t[6] += [seed.strip() for seed in drawn.group(1).split(",")]
+          # How likely a split at least this lopsided is if both sides are equally strong: a
+          # two-sided binomial test of the decided matches. Below 0.05 suggests a real lean.
+          from math import comb
+          def p_value(blue, red):
+              n = blue + red
+              if n == 0:
+                  return 1.0
+              k = min(blue, red)
+              tail = sum(comb(n, i) for i in range(k + 1)) / 2 ** n
+              return min(1.0, 2 * tail)
+          print("| Map | Blue | Red | Blue share | p (even sides) | Draws | Unfinished | Replay mismatches | Unfinished seeds | Drawn seeds |")
+          print("| :-- | --: | --: | --: | --: | --: | --: | --: | :-- | :-- |")
+          for key, t in totals.items():
+              decided = t[0] + t[1]
+              share = f"{100 * t[0] / decided:.1f}%" if decided else "-"
+              print(f"| {key} | {t[0]} | {t[1]} | {share} | {p_value(t[0], t[1]):.3f} | {t[2]} | {t[3]} | {t[4]} | {', '.join(t[5])} | {', '.join(t[6])} |")
+          EOF
+          tee -a "$GITHUB_STEP_SUMMARY" < summary.md
+
+      # For the alert, which puts the table in the notification itself.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: summary-table
+          path: summary.md
+          retention-days: 14
+
+      - name: Fail if any shard failed
+        if: needs.soak.result != 'success'
+        run: |
+          echo "A soak shard failed: see its log."
+          exit 1
+
+  # A nightly soak that fails tells the repository's owner: which jobs failed, and the summary's
+  # table, so that the failing seeds are in the notification itself. With issues turned on, it
+  # opens an issue, which notifies the repository's watchers, or comments on the one still open,
+  # so that failing nights gather in one place until it is closed. With issues turned off, as they
+  # are here, it comments on the commit it soaked instead, mentioning the owner, which notifies
+  # them as an issue would: the first night that failed (2026-11-25) could only try to open an
+  # issue, and nobody heard. If neither can be posted, this job fails.
+  alert:
+    name: Report a failed nightly soak
+    needs: [plan, build, soak, summary]
+    if: failure() && (github.event_name == 'schedule' || inputs.alert)
+    runs-on: ubuntu-latest
+    permissions:
+      # To name the jobs that failed.
+      actions: read
+      # A commit comment needs only read access to the code.
+      contents: read
+      issues: write
+    steps:
+      # The summary's table, if the soak got that far.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: summary-table
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          title="Nightly soak failed"
+          failed=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json jobs \
+            --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")') || failed=""
+          {
+            echo "@$OWNER The nightly soak failed on $GITHUB_SHA: $RUN_URL"
+            echo
+            echo "Failed: ${failed:-see the run}."
+            echo
+            if [ -s summary.md ]; then
+              cat summary.md
+            else
+              echo "The soak did not get as far as its summary; the run's failing job has the reason."
+            fi
+          } > body.md
+          posted=""
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" = true ]; then
+            number=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number,title \
+              --jq "[.[] | select(.title == \"$title\")][0].number // empty") || number=""
+            if [ -n "$number" ]; then
+              posted=$(gh issue comment "$number" -R "$GITHUB_REPOSITORY" --body-file body.md) || posted=""
+            else
+              posted=$(gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body-file body.md) || posted=""
+            fi
+          fi
+          if [ -z "$posted" ]; then
+            posted=$(gh api -X POST "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@body.md --jq .html_url)
+          fi
+          echo "Reported at $posted" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Every AI strategy against every other (GAME_SPECIFICATION.md §17.1, data/ai_strategies.toml),
+  # on every map, to check [strategy]'s balance rule in data/balance_targets.toml: a single matchup
+  # may be lopsided, but none wins more than 55% over every opponent and map. Naval is judged only
+  # on maps with water. Each pair plays half its matches with each strategy as Blue, on the same
+  # seeds, so that neither side's start counts. Turtle, which never attacks, is left out. Heavy,
+  # so it runs only by hand: `gh workflow run ci.yml -f run=strategy-soak`, optionally with
+  # `-f matches_per_pair=20`. For balance between domains (BALANCE.md, 2026-11-24), choose the
+  # strategies and maps, generated ones too, as `generated:<kind>:<km>:<water>`, so that results
+  # can be read against how much water a map has:
+  # `-f strategies=air,naval,balanced -f maps=stillwater,scattered_isles,generated:islands:20:lots`.
+  strategy-plan:
+    name: Plan the strategy soak
+    if: ${{ inputs.run == 'strategy-soak' }}
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        env:
+          MATCHES: ${{ inputs.matches_per_pair }}
+          STRATEGIES: ${{ inputs.strategies }}
+          SHARD: ${{ inputs.shard_size }}
+          MAPS: ${{ inputs.maps || 'skirmish,highland,twin_passes,saddleback,stillwater,scattered_isles' }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import itertools, json, os
+          strategies = [name.strip() for name in os.environ["STRATEGIES"].split(",") if name.strip()]
+          each_way = max(1, int(os.environ["MATCHES"]) // 2)
+          shard = max(1, int(os.environ["SHARD"]))
+          shards = []
+          for map_name in [name.strip() for name in os.environ["MAPS"].split(",") if name.strip()]:
+              if map_name.startswith("generated:"):
+                  _, kind, km, water = map_name.split(":")
+                  water_arg = "" if kind == "passes" else f" --water {water}"
+                  map_arg = f"--generate {kind} --map-size {km}{water_arg} "
+              else:
+                  map_arg = "" if map_name == "skirmish" else f"--map {map_name} "
+              for a, b in itertools.combinations(strategies, 2):
+                  for blue, red in [(a, b), (b, a)]:
+                      for first in range(1, each_way + 1, shard):
+                          count = min(shard, each_way + 1 - first)
+                          shards.append({"name": f"{map_name} {blue}-{red} {first}-{first + count - 1}",
+                                         "args": f"{map_arg}--soak {count} --seed {first} --strategies {blue},{red}"})
+          print("shards=" + json.dumps(shards))
+          EOF
+
+
+  strategy-soak:
+    name: Strategy soak (${{ matrix.name }})
+    needs: [strategy-plan, build]
+    # The shards play the build's binary on the plan's shards, so they need both.
+    if: ${{ !cancelled() && needs.strategy-plan.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 40
+      matrix:
+        include: ${{ fromJSON(needs.strategy-plan.outputs.shards) }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sim-engine
+
+      - name: Install the sound library if missing
+        run: |
+          chmod +x sim-engine
+          if ldd sim-engine | grep -q "not found"; then
+            sudo apt-get update && sudo apt-get install -y libasound2t64
+          fi
+          ldd sim-engine | grep "not found" && exit 1 || true
+
+      # A strategy that stalls a match past the time limit fails its shard; the results are
+      # still summarized.
+      - name: Soak
+        run: |
+          set -o pipefail
+          ./sim-engine ${{ matrix.args }} --threads "$(nproc)" --no-tick-gate | tee soak.txt
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: strategy-soak-${{ strategy.job-index }}
+          path: soak.txt
+          retention-days: 14
+
+  strategy-summary:
+    name: Strategy soak summary
+    needs: strategy-soak
+    if: ${{ !cancelled() && needs.strategy-soak.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: strategy-soak-*
+
+      # Each matchup on each map, both ways round added up, and each strategy's share of the
+      # matches it decided over every opponent and map, against the 55% limit.
+      - name: Summarize
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import glob, re
+          from math import comb
+          def p_value(a, b):
+              n = a + b
+              if n == 0:
+                  return 1.0
+              k = min(a, b)
+              return min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2 ** n)
+          WATER = {"twin_passes", "stillwater", "scattered_isles"}
+          DOMAINS = ["base", "land", "hover", "naval", "air"]
+          pairs, overall, problems, spending = {}, {}, [], {}
+          for path in sorted(glob.glob("strategy-soak-*/soak.txt")):
+              text = open(path).read()
+              mapname = re.search(r"^map (\S+):", text, re.M)
+              where = mapname.group(1) if mapname else "skirmish"
+              # A generated map, by its kind, size, and water: its own row, and water if it has any.
+              generated = re.search(r"^generated: (\S+) of (\d+) km[^\n]*?(?:, (\S+) water)?, map seed", text, re.M)
+              if generated:
+                  kind, km, water = generated.group(1), generated.group(2), generated.group(3) or "no"
+                  where = f"generated {kind} {km} km, {water} water"
+                  if kind != "passes":
+                      WATER.add(where)
+              sides = re.search(r"^strategies: blue (\S+), red (\S+)", text, re.M)
+              wins = re.search(r"Blue wins (\d+), Red wins (\d+), draws (\d+), unfinished (\d+)", text)
+              mismatches = re.search(r"replay mismatches (\d+)", text)
+              if not (sides and wins):
+                  problems.append(f"{path}: no result")
+                  continue
+              blue, red = sides.group(1), sides.group(2)
+              blue_wins, red_wins, draws, unfinished = (int(wins.group(i)) for i in range(1, 5))
+              if mismatches and int(mismatches.group(1)):
+                  problems.append(f"{where} {blue} as Blue against {red}: {mismatches.group(1)} replay mismatches")
+              a, b = sorted([blue, red])
+              row = pairs.setdefault((where, a, b), {a: 0, b: 0, "draws": 0, "unfinished": 0})
+              row[blue] += blue_wins
+              row[red] += red_wins
+              row["draws"] += draws
+              row["unfinished"] += unfinished
+              # Where each side's mass went, by domain: spent, and lost.
+              for side, strategy in (("blue", blue), ("red", red)):
+                  line = re.search(rf"^  {side} mass by domain: (.*)$", text, re.M)
+                  if not line:
+                      continue
+                  tally = spending.setdefault((where, strategy), {domain: [0, 0] for domain in DOMAINS})
+                  for domain, spent, lost in re.findall(r"(\w+) (\d+) lost (\d+)", line.group(1)):
+                      tally[domain][0] += int(spent)
+                      tally[domain][1] += int(lost)
+              for strategy, won, lost in [(blue, blue_wins, red_wins), (red, red_wins, blue_wins)]:
+                  if strategy == "naval" and where not in WATER:
+                      continue
+                  total = overall.setdefault(strategy, [0, 0])
+                  total[0] += won
+                  total[1] += lost
+          print("## Each strategy over every opponent and map")
+          print()
+          print("Naval counts only on maps with water. The rule: none wins more than 55% of the matches it decides.")
+          print()
+          print("| Strategy | Won | Lost | Share | Within 55% |")
+          print("| :-- | --: | --: | --: | :-- |")
+          for strategy, (won, lost) in sorted(overall.items(), key=lambda item: -item[1][0] / max(1, sum(item[1]))):
+              share = won / max(1, won + lost)
+              print(f"| {strategy} | {won} | {lost} | {100 * share:.1f}% | {'yes' if share <= 0.55 else '**no**'} |")
+          print()
+          print("## Each matchup")
+          print()
+          print("| Map | First | Second | First wins | Second wins | First's share | p (even) | Draws | Unfinished |")
+          print("| :-- | :-- | :-- | --: | --: | --: | --: | --: | --: |")
+          for (where, a, b), row in sorted(pairs.items()):
+              decided = row[a] + row[b]
+              share = f"{100 * row[a] / decided:.1f}%" if decided else "-"
+              print(f"| {where} | {a} | {b} | {row[a]} | {row[b]} | {share} | {p_value(row[a], row[b]):.3f} | {row['draws']} | {row['unfinished']} |")
+          if spending:
+              print()
+              print("## Where each strategy's mass went, by domain")
+              print()
+              print("Each domain's share of what a strategy spent on its armies (land, hover, naval, air; the base left out), over every match on the map, and in brackets the share of that domain's mass it lost.")
+              print()
+              print("| Map | Strategy | Land | Hover | Naval | Air |")
+              print("| :-- | :-- | --: | --: | --: | --: |")
+              for (where, strategy), tally in sorted(spending.items()):
+                  army = sum(tally[domain][0] for domain in DOMAINS[1:])
+                  cells = []
+                  for domain in DOMAINS[1:]:
+                      spent, lost = tally[domain]
+                      cells.append(f"{100 * spent / max(1, army):.0f}% ({100 * lost / max(1, spent):.0f}%)" if spent else "-")
+                  print(f"| {where} | {strategy} | " + " | ".join(cells) + " |")
+          if problems:
+              print()
+              print("## Problems")
+              print()
+              for problem in problems:
+                  print(f"- {problem}")
+          EOF
+          cat "$GITHUB_STEP_SUMMARY"
+
+  # How much of the code the tests run (README, Validate): line coverage by area and by file, in
+  # the run's summary, the full report, browsable line by line, as an artifact, and the README's
+  # coverage badge. It measures and never fails a build, and the website does not wait for it.
+  # Nightly, not on every push: an instrumented run takes about an hour of a runner. A nightly
+  # run measures only when main has moved since the last nightly run that passed. A run by hand
+  # always measures.
+  changed:
+    name: Has main moved
+    if: ${{ github.event.schedule == '11 5 * * *' || inputs.run == 'coverage' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != schedule ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The newest nightly run on main that passed and checked for coverage (the soak nights
+          # share this workflow, and skip it).
+          last=""
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=success&per_page=30" --jq '.workflow_runs[].id'); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "Has main moved" and .conclusion == "success") | .name' | grep -q .; then
+              last=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .head_sha)
+              break
+            fi
+          done
+          # Before the pipeline was one workflow, the nights ran in coverage.yml.
+          if [ -z "$last" ]; then
+            last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow coverage.yml --branch main --event schedule \
+              --status success --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)
+          fi
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Main has not moved since ${last::7} was measured, so this night measures nothing." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  coverage:
+    name: Coverage
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+    runs-on: ubuntu-latest
+    # The tests alone take 50 to 60 minutes instrumented; 60 cut some runs off just short.
+    timeout-minutes: 120
+    permissions:
+      # Only to push the badge's numbers to the badges branch.
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # As in CI: the runner's unused toolchains, removed, free room for instrumented builds.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install audio headers
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev && exit 0
+            echo "Install attempt $attempt failed; trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component llvm-tools-preview
+          rustup default "$RUST_VERSION"
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ env.RUST_VERSION }}-coverage-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-coverage-
+
+      # Release, as some tests run only there, such as the full-length determinism checks. The
+      # tests, examples, and benchmarks themselves are not counted, only what they exercise.
+      - name: Run the tests, measuring
+        run: cargo llvm-cov --locked --release --workspace --no-report
+
+      - name: Report
+        run: |
+          ignore='(tests|examples|benches)/'
+          cargo llvm-cov report --release --ignore-filename-regex "$ignore" --json --summary-only --output-path coverage.json
+          cargo llvm-cov report --release --ignore-filename-regex "$ignore" --html --output-dir coverage-html
+          cargo llvm-cov report --release --ignore-filename-regex "$ignore" --summary-only > coverage.txt
+          {
+            echo "## Line coverage"
+            echo
+            echo "| Area | Lines run | Lines | Share |"
+            echo "|---|---:|---:|---:|"
+            jq -r '
+              def area: if test("/crates/sim-core/src/sim/") then "Simulation (src/sim)"
+                elif test("/crates/sim-core/src/ai\\.rs$") then "AI (src/ai.rs)"
+                elif test("/src/(balance|soak)\\.rs$") then "Balance and soak"
+                elif test("/src/(render|input)/") or test("/src/(ui|hud|minimap|icons|audio|main)\\.rs$") then "Rendering, input, and interface"
+                else "Everything else" end;
+              [.data[0].files[] | {area: (.filename | area), covered: .summary.lines.covered, count: .summary.lines.count}]
+              | group_by(.area)
+              | map({area: .[0].area, covered: (map(.covered) | add), count: (map(.count) | add)})
+              | (.[] | "| \(.area) | \(.covered) | \(.count) | \((.covered * 1000 / .count | floor) / 10)% |"),
+                ("| **All** | **\(map(.covered) | add)** | **\(map(.count) | add)** | **\(((map(.covered) | add) * 1000 / (map(.count) | add) | floor) / 10)%** |")
+            ' coverage.json
+            echo
+            echo "The whole report, line by line, is the coverage-report artifact below."
+            echo
+            echo "<details><summary>By file</summary>"
+            echo
+            echo '```'
+            cat coverage.txt
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: |
+            coverage-html
+            coverage.json
+          retention-days: 30
+
+      # The README's badge: shields.io draws it from a small JSON file kept on its own branch,
+      # badges, which holds nothing else, so no account or token beyond this run's is needed.
+      # Only main's runs update it.
+      - name: Update the badge
+        if: github.ref == 'refs/heads/main'
+        run: |
+          share=$(jq -r '.data[0].totals.lines.percent' coverage.json)
+          color=$(jq -nr --argjson p "$share" 'if $p >= 80 then "brightgreen" elif $p >= 70 then "green"
+            elif $p >= 60 then "yellowgreen" elif $p >= 50 then "yellow" elif $p >= 40 then "orange" else "red" end')
+          mkdir badges && cd badges
+          jq -n --arg msg "$(printf '%.1f%%' "$share")" --arg color "$color" \
+            '{schemaVersion: 1, label: "coverage", message: $msg, color: $color}' > coverage.json
+          cat coverage.json
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.json
+          git commit -q -m "Coverage badge for ${GITHUB_SHA::7}"
+          # A single commit, replaced each time, so the branch never grows.
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" badges
+
+  # Renders the README's animations from the set pieces (data/set_pieces.toml, `--set-pieces`):
+  # staged fights filmed along fixed camera paths, the same every run. On every release tag, and
+  # by hand. It never commits to main: if any animation changed, it opens a pull request with the
+  # new ones in docs/media/ to look at before they land, and starts this pipeline's checks on it
+  # (a pull request opened by a workflow gets no checks of its own). Software rendered.
+  set-pieces:
+    name: Render set pieces
+    if: ${{ inputs.run == 'set-pieces' || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install headers, a software display and ffmpeg
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libasound2-dev xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 ffmpeg && exit 0
+            echo "Install attempt $attempt failed; trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ env.RUST_VERSION }}-autotest-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ env.RUST_VERSION }}-release-
+
+      - name: Render
+        run: |
+          cargo build --locked --release
+          scripts/set_pieces.sh ./target/release/sim-engine set-pieces
+          mkdir -p docs/media
+          cp set-pieces/*.webp docs/media/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: set-pieces
+          path: set-pieces/*.webp
+          if-no-files-found: error
+
+      - name: Open a pull request with the new animations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+          WHY: ${{ github.ref_type == 'tag' && format('release {0}', github.ref_name) || 'a run by hand' }}
+        run: |
+          if [ -z "$(git status --porcelain -- docs/media)" ]; then
+            echo "The animations are unchanged; no pull request." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="set-pieces/refresh-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add docs/media
+          git commit -m "Refresh the README's set-piece animations (${WHY})"
+          git push origin "$branch"
+          sizes=$(cd set-pieces && for f in *.webp; do printf -- '- `%s` %s\n' "$f" "$(du -h "$f" | cut -f1)"; done)
+          body=$(printf 'The set pieces (data/set_pieces.toml) rendered again for %s, from %s.\n\n%s\n\nLook at them in the Files tab (rich diff) before merging. Made by [this run](%s/%s/actions/runs/%s).\n' "$WHY" "$(git rev-parse --short HEAD~1)" "$sizes" "$GITHUB_SERVER_URL" "$REPO" "$GITHUB_RUN_ID")
+          if url=$(gh api "repos/$REPO/pulls" -f title="Refresh the README's set-piece animations" -f head="$branch" -f base="$BASE" -f body="$body" --jq .html_url); then
+            echo "Pull request: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Could not open the pull request. Allow GitHub Actions to create pull requests (Settings, Actions, General, Workflow permissions), or open one from $branch by hand."
+            echo "Open a pull request from \`$branch\`: $GITHUB_SERVER_URL/$REPO/compare/$BASE...$branch" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # A pull request opened with the workflow's token starts no workflows, so start this
+          # pipeline's checks on its branch, for the checks main requires.
+          gh api "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref="$branch" -f "inputs[run]=checks" || echo "::warning::Could not start CI on $branch; push to it to start the checks."
