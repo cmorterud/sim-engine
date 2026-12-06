@@ -332,6 +332,11 @@ pub enum Shape {
     Pebble,
     /// A clump of reeds standing in the shallows, with dark heads, in the hull color.
     Reed,
+    /// One of the four armored sides of a commander's drop pod (`render::planetfall`): a
+    /// tapering plate along -y, hinged at its foot, that falls open outward once it lands.
+    PodPetal,
+    /// The drop pod's nose: a squat cap with a beacon, blown off as the pod opens.
+    PodCap,
     /// A gull gliding over the coast (`render::life`): a white body, and long wings bent at the
     /// elbow, their tips in the trim color.
     Gull,
@@ -342,7 +347,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Self; 154] = [
+    pub const ALL: [Self; 156] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -495,6 +500,8 @@ impl Shape {
         Self::Flower,
         Self::Pebble,
         Self::Reed,
+        Self::PodPetal,
+        Self::PodCap,
         Self::Gull,
         Self::Flare,
     ];
@@ -2638,6 +2645,46 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                     mesh.beam([top[0] * 0.95, top[1] * 0.95, top[2] - 0.16], [top[0], top[1], top[2] - 0.02], 0.045, 0.045);
                 }
             });
+        }
+        Shape::PodPetal => {
+            // A side of a square pod narrowing to its nose: the plate's outer face runs from
+            // its foot along y = -0.5 up and in to y = -0.17 under the cap, and it is this
+            // thick inward. Its four sides meet edge to edge.
+            let (foot, top, thick) = (0.5_f32, 0.17_f32, 0.07_f32);
+            let plate = |mesh: &mut MeshBuilder, z: [f32; 2], inset: f32| {
+                let at = |z: f32| foot + (top - foot) * (z + 0.5);
+                let (low, high) = (at(z[0]) - inset, at(z[1]) - inset);
+                let outer = [Vec3::new(-low, -low, z[0]), Vec3::new(low, -low, z[0]), Vec3::new(high, -high, z[1]), Vec3::new(-high, -high, z[1])];
+                let inner = outer.map(|corner| corner + Vec3::new(0.0, thick, 0.0));
+                mesh.cuboid([outer[0], outer[1], inner[1], inner[0]], [outer[3], outer[2], inner[2], inner[3]]);
+            };
+            // The scorched heat shield at its foot, the armor, the team's band, and armor again.
+            mesh.paint(Material::Metal);
+            plate(mesh, [-0.5, -0.36], 0.0);
+            mesh.paint(Material::Hull);
+            plate(mesh, [-0.36, 0.02], 0.0);
+            mesh.paint(Material::Trim);
+            plate(mesh, [0.02, 0.16], 0.0);
+            mesh.paint(Material::Hull);
+            plate(mesh, [0.16, 0.42], 0.0);
+            // A rib up the middle, and the hinge's knuckles along the foot.
+            mesh.paint(Material::Panel);
+            mesh.beam([0.0, -0.45, -0.4], [0.0, -0.19, 0.36], 0.05, 0.025);
+            mesh.paint(Material::Metal);
+            for x in [-0.3_f32, 0.3] {
+                mesh.beam([x - 0.06, -0.46, -0.46], [x + 0.06, -0.46, -0.46], 0.035, 0.035);
+            }
+            // The latch at its top, reaching in under the cap to lock onto the other three.
+            mesh.block([-0.05, -0.16, 0.36], [0.05, 0.05, 0.42]);
+        }
+        Shape::PodCap => {
+            mesh.paint(Material::Hull);
+            let square = |half: f32, z: f32| [Vec3::new(-half, -half, z), Vec3::new(half, -half, z), Vec3::new(half, half, z), Vec3::new(-half, half, z)];
+            mesh.cuboid(square(0.5, -0.5), square(0.36, 0.05));
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.0], [0.05, 0.3], [0.2, 0.16], 8);
+            mesh.paint(Material::Glow);
+            mesh.ball([0.0, 0.0, 0.36], 0.1, 8, 4);
         }
         Shape::Gull => {
             // Nose forward along y, wings out along x, from a slim body up to the elbow and then

@@ -227,7 +227,14 @@ impl Camera {
 
     /// The tilt for the altitude, steeper further out: the usual view's.
     fn zoom_pitch_degrees(&self) -> f64 {
-        NEAR_PITCH_DEGREES + (FAR_PITCH_DEGREES - NEAR_PITCH_DEGREES) * self.zoom_fraction()
+        self.usual_pitch_at(self.altitude)
+    }
+
+    /// The usual view's tilt at `altitude`, in degrees: where a camera following a path of its
+    /// own (`render::planetfall`) must end to hand back to the player without a jump.
+    pub fn usual_pitch_at(&self, altitude: f64) -> f64 {
+        let fraction = ((altitude / MIN_ALTITUDE).ln() / (self.max_altitude / MIN_ALTITUDE).ln()).clamp(0.0, 1.0);
+        NEAR_PITCH_DEGREES + (FAR_PITCH_DEGREES - NEAR_PITCH_DEGREES) * fraction
     }
 
     fn direction(&self) -> [f64; 3] {

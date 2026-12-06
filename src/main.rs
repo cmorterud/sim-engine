@@ -31,6 +31,7 @@ use sim_engine::icons::ICON_ALTITUDE;
 use sim_engine::render::instances::{self, InstanceBatches};
 use sim_engine::render::links;
 use sim_engine::render::pipeline::{FrameScene, Quality, Renderer, UiFrame};
+use sim_engine::render::planetfall::{self, Planetfall};
 use sim_engine::render::scene::{FrameInputs, MapFeatures, WorldScene};
 use sim_engine::sim::blueprints::{BlueprintDb, BlueprintId};
 use sim_engine::sim::commands::SimCommand;
@@ -218,6 +219,11 @@ Usage: sim-engine [options]
                        lights. Costs the graphics card more (default off). F8 in the game.
                        --bloom both saves each picture of --landscape or --capture twice,
                        without it and with it (as name_bloom.bmp)
+  --entrance <on|off>  The match's opening, planetfall: each commander comes down from orbit
+                       in a drop pod while the camera follows. Any key or click skips it
+                       (default on; off in test runs)
+  --entrance-capture <dir>  Save every frame of the opening here, a fifteenth of a second
+                       apart, then exit: for pictures of it
   --landscape <dir>    Save pictures of the map's land and sea, with no units or interface,
                        from fixed views picked from its heights, then exit
   --landscape-frames <n>  With --landscape or --polish, also draw each view n more times and
@@ -371,6 +377,11 @@ struct Options {
     campaign: Option<Option<String>>,
     /// How much the land and sea draw, if not the platform's default.
     quality: Option<Quality>,
+    /// Whether a match opens with planetfall (`render::planetfall`), if said.
+    entrance: Option<bool>,
+    /// Save each frame of the opening here, then exit. Not in the browser.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    entrance_capture: Option<PathBuf>,
     /// Draw with bloom, which is off unless asked for (render/bloom.rs).
     /// In the browser, keep the simulation on the page's thread instead of in a worker.
     no_worker: bool,
@@ -469,6 +480,7 @@ fn parse_options() -> Result<Option<Options>, String> {
     options.campaign = params.has("campaign").then(|| params.get("campaign").filter(|id| !id.is_empty()));
     options.quality = params.get("quality").and_then(|name| Quality::parse(&name));
     options.bloom = params.get("bloom").and_then(|name| parse_switch(&name)) == Some(true);
+    options.entrance = params.get("entrance").and_then(|name| parse_switch(&name));
     options.no_worker = params.get("worker").and_then(|name| parse_switch(&name)) == Some(false);
     Ok(Some(options))
 }
@@ -596,6 +608,8 @@ fn parse_options() -> Result<Option<Options>, String> {
                 name => options.bloom = parse_switch(name).ok_or("--bloom needs on, off, or both")?,
             },
             "--fog" => options.no_fog = !parse_switch(&value("--fog")?).ok_or("--fog needs on or off")?,
+            "--entrance" => options.entrance = Some(parse_switch(&value("--entrance")?).ok_or("--entrance needs on or off")?),
+            "--entrance-capture" => options.entrance_capture = Some(PathBuf::from(value("--entrance-capture")?)),
             "--landscape" => options.landscape_dir = Some(PathBuf::from(value("--landscape")?)),
             "--polish" => options.polish_dir = Some(PathBuf::from(value("--polish")?)),
             "--profile" => options.profile = true,
@@ -1493,6 +1507,19 @@ impl Session {
             driver.send(command);
         }
     }
+}
+
+/// The sound of a moment in the match's opening.
+fn entrance_sound(cue: planetfall::Cue) -> audio::SoundEvent {
+    let (sound, gain) = match cue {
+        planetfall::Cue::Reentry => (audio::OneShot::Reentry, 1.0),
+        planetfall::Cue::Retro => (audio::OneShot::RetroBurn, 1.0),
+        planetfall::Cue::Touchdown { followed: true } => (audio::OneShot::Touchdown, 1.0),
+        // Another commander landing, further off.
+        planetfall::Cue::Touchdown { followed: false } => (audio::OneShot::Touchdown, 0.3),
+        planetfall::Cue::Open => (audio::OneShot::PodOpen, 1.0),
+    };
+    audio::SoundEvent { sound, gain, pan: 0.0 }
 }
 
 /// Stops or restarts the game clock, which only the one human player controls for now.
@@ -2475,7 +2502,13 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     let viewer = if watching { watch_view } else { is_match.then_some(player_team()) };
     // A campaign level waits behind its briefing.
     let briefing = campaign.is_some() && (autotest_seconds.is_none() || fast_forward == 0);
-    let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario || briefing, linger: watching && autotest_seconds.is_none() };
+    // A match opens with planetfall (`render::planetfall`): not a lesson, which starts over what
+    // it teaches, nor a scenario, nor one joined part way through, nor a test run, unless asked.
+    let entrance_wanted = is_match && tutorial.is_none() && scenario_start.is_none() && fast_forward == 0 && options.entrance.unwrap_or(autotest_seconds.is_none() || options.entrance_capture.is_some());
+    // Played on this machine, the match waits for it, so that nobody loses a moment of play.
+    // Online, the relay keeps the time, and the pods come down as the match begins.
+    let entrance_holds = entrance_wanted && online.is_none();
+    let mut driver_options = DriverOptions { viewer, fast_forward_ticks: fast_forward, start_paused: testing_scenario || briefing || entrance_holds, linger: watching && autotest_seconds.is_none() };
     // Every match and watched AI match is recorded, for saving as a replay; a replay itself,
     // the battle and the playtest scenarios are not.
     let players_of_match = scenario.world.players.clone();
@@ -2549,6 +2582,16 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     if let Some([x, y, altitude]) = autotest.as_ref().and_then(|test| test.look_at) {
         camera.look_at(x, y, altitude);
     }
+    // Where the match's opening hands the camera back: where it would have started.
+    let opening_view = [camera.focus()[0], camera.focus()[1], camera.altitude()];
+    // The opening: waiting for the first snapshot (a campaign level's, for its briefing to
+    // close), then under way, with whether it holds the camera and the match's clock.
+    let mut entrance_pending = entrance_wanted && campaign.is_none();
+    let mut entrance: Option<Planetfall> = None;
+    let mut entrance_camera = false;
+    let mut entrance_held = entrance_holds;
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut entrance_frames = 0_u32;
     // Whether the fog has been cleared for seeing everything, since snapshots then carry none.
     let mut fog_cleared = false;
     // Which kinds of range are outlined for all the viewer's units, and those outlines' rings,
@@ -2654,6 +2697,13 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                     if let Some(engine) = &sound {
                         engine.resume();
                     }
+                }
+                // Any key or click skips the match's opening, and does nothing else.
+                if gesture && entrance_camera {
+                    if let Some(opening) = entrance.as_mut() {
+                        opening.skip();
+                    }
+                    return;
                 }
                 match event {
                     WindowEvent::CloseRequested => target.exit(),
@@ -3234,7 +3284,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             }
                             let started = *test.started.get_or_insert(now);
                             let fraction = ((now - started).as_secs_f64() / test.duration.as_secs_f64()).min(1.0);
-                            if test.look_at.is_none() {
+                            if test.look_at.is_none() && !entrance_camera {
                                 camera.set_altitude(Autotest::altitude_at(fraction, camera.min_altitude(), camera.max_altitude()));
                             }
                             progress = Some(fraction);
@@ -3244,6 +3294,41 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     autotest_selected = true;
                                 }
                             }
+                        }
+                        // The match's opening, once there is a first snapshot to land the
+                        // commanders of: it moves the camera, and lets the match begin when done.
+                        if entrance_pending && !session.current.units.is_empty() {
+                            entrance_pending = false;
+                            let followed = if watching { None } else { commander_of(&session.current, &map.blueprints) };
+                            let is_commander = |unit: &sim_engine::sim::world::UnitView| unit.blueprint != u16::MAX && map.blueprints.get(BlueprintId(unit.blueprint)).is_commander();
+                            entrance = Planetfall::new(&session.current, is_commander, &map.heights, followed, [map.map_units / 2.0; 2]);
+                            entrance_camera = entrance.is_some();
+                        }
+                        if let Some(opening) = entrance.as_mut() {
+                            // Pictures of it are taken a fifteenth of a second apart, however slow the drawing.
+                            opening.advance(if options.entrance_capture.is_some() { 1.0 / 15.0 } else { dt });
+                            if session.online.is_some() {
+                                opening.track(&session.current, &map.heights);
+                            }
+                            if let Some(shot) = opening.shot(&camera, opening_view).filter(|_| entrance_camera) {
+                                camera.look_at(shot.focus[0], shot.focus[1], shot.altitude);
+                                camera.set_view(shot.yaw, Some(shot.pitch));
+                            }
+                        }
+                        // Handed back: the usual view where the match always started, and the clock running.
+                        if entrance_camera && entrance.as_ref().is_none_or(Planetfall::camera_done) {
+                            entrance_camera = false;
+                            camera.end_orbit();
+                            camera.look_at(opening_view[0], opening_view[1], opening_view[2]);
+                        }
+                        if entrance_held && !entrance_pending && !entrance_camera {
+                            entrance_held = false;
+                            if let Some(driver) = &session.driver {
+                                driver.set_paused(false);
+                            }
+                        }
+                        if entrance.as_ref().is_some_and(Planetfall::finished) {
+                            entrance = None;
                         }
                         camera.update(dt, &map.heights);
                         feedback.update(dt);
@@ -3448,9 +3533,15 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         }
                         let nuclear_missiles = ui::nuclear_missiles(&session.previous.projectiles, &snapshot.projectiles, alpha);
                         let player_palette = session.colors.shown(ally_colors);
+                        let opening_time = entrance.as_ref().filter(|_| entrance_camera).map(Planetfall::time);
                         let output = egui_context.run(raw_input, |ctx| {
                             player_palette.clone().store(ctx);
                             ui::release_keyboard_focus(ctx);
+                            // While the match opens, only its titles: the interface comes after.
+                            if let Some(time) = opening_time {
+                                ui::planetfall_overlay(ctx, time, planetfall::CAMERA_SECONDS, &map_name);
+                                return;
+                            }
                             ui::draw_map_frame(ctx, &camera, &map.heights, pixels_per_point);
                             ui::draw_deposit_markers(ctx, &camera, &map.heights, &map.deposits, &map.vents, pixels_per_point);
                             ui::placement_grid(ctx, &camera, &grid_lines, f64::from(TERRAIN_CELL_UNITS), pixels_per_point);
@@ -3611,6 +3702,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         }
                         for action in campaign_actions {
                             match action {
+                                // The level opens with planetfall, which starts the clock when done.
+                                sim_engine::campaign_panel::CampaignAction::Begin if entrance_wanted => entrance_pending = true,
                                 sim_engine::campaign_panel::CampaignAction::Begin => {
                                     if let Some(driver) = &session.driver {
                                         driver.set_paused(false);
@@ -3760,6 +3853,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     let speed = session.driver.as_ref().map_or(1, SimDriver::speed);
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });
                                     session = Session::start(map_source.scenario(seed).with_fog_of_war(fog), watch_source(seed, map_source.per_team(), map_source.map_units()), driver_options, record, recipe_for(seed, false));
+                                    (entrance, entrance_pending, entrance_held) = (None, entrance_wanted, entrance_holds);
                                     if let Some(driver) = &session.driver {
                                         driver.set_speed(speed);
                                     }
@@ -3783,6 +3877,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     };
                                     let record = record.clone().map(|record| RecordAs { seed, ..record });
                                     session = Session::start(scenario, source, driver_options, record, recipe_for(seed, false));
+                                    // The match opens again, a campaign level's after its briefing.
+                                    (entrance, entrance_pending, entrance_held) = (None, entrance_wanted && campaign.is_none(), entrance_holds);
                                     // A campaign level starts again behind its briefing.
                                     if let Some(campaign) = campaign.as_mut() {
                                         campaign.reset();
@@ -3798,7 +3894,11 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
 
                         // The scene.
                         let eye = camera.eye();
-                        let (previous, current) = (&session.previous, &session.current);
+                        // Commanders still up in their pods are not drawn.
+                        let shown_previous = entrance.as_ref().and_then(|opening| opening.without_hidden(&session.previous));
+                        let shown_current = entrance.as_ref().and_then(|opening| opening.without_hidden(&session.current));
+                        let previous: &SimSnapshot = shown_previous.as_ref().unwrap_or(&session.previous);
+                        let current: &SimSnapshot = shown_current.as_ref().unwrap_or(&session.current);
                         scene_instances.clear();
                         let frame = FrameInputs {
                             previous,
@@ -3816,6 +3916,14 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             ground_cover: renderer.quality() == sim_engine::render::pipeline::Quality::High,
                         };
                         let drawn_units_and_shells = world_scene.build(&frame, &map_features, &mut scene_instances).units_and_shells;
+                        if let Some(opening) = entrance.as_mut() {
+                            opening.build(eye, &player_palette, &mut scene_instances);
+                            for cue in opening.take_cues() {
+                                if let Some(sound) = &sound {
+                                    sound.play(entrance_sound(cue));
+                                }
+                            }
+                        }
                         if let Some(blueprint) = placing {
                             let cell = f64::from(TERRAIN_CELL_UNITS);
                             if let Some(spot) = placement_spot {
@@ -3845,6 +3953,20 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                         };
 
                         renderer.begin_ui(&ui_frame);
+                        // Every frame of the opening, for pictures of it, and then a second of the match.
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if let Some(directory) = &options.entrance_capture {
+                            let path = directory.join(format!("entrance_{entrance_frames:04}.bmp"));
+                            if let Err(error) = capture(&mut renderer, &scene, Some(&ui_frame), &path, false) {
+                                println!("capture failed: {error}");
+                            }
+                            entrance_frames += 1;
+                            let last = if entrance_wanted { ((planetfall::CAMERA_SECONDS + 1.0) * 15.0) as u32 } else { 15 };
+                            if entrance_frames >= last && !entrance_pending {
+                                println!("captured {entrance_frames} frames of the opening in {}", directory.display());
+                                target.exit();
+                            }
+                        }
                         if let (Some(test), Some(fraction)) = (autotest.as_mut(), progress) {
                             if test.capture_points.first().is_some_and(|&point| fraction >= point) {
                                 let point = test.capture_points.remove(0);
