@@ -360,6 +360,9 @@ pub struct WeaponDef {
     /// long across the ground as a flat shell at `projectile_speed` would (`lobbed` in the unit
     /// data). Artillery always lobs.
     pub lobbed: bool,
+    /// How high a lobbed shell's arc rises, in thousandths of the distance to its aim
+    /// (`combat::ARC_PERMILLE` unless the unit data's `arc_permille` says higher).
+    pub arc_permille: u16,
 }
 
 /// Ticks between one gun of a broadside and the next (`WeaponDef::broadside`).
@@ -390,7 +393,7 @@ impl WeaponDef {
     /// The way its shot leaves the gun at its full range over level ground: where a turret's
     /// barrels are laid as it waits for a target.
     pub fn laid_for_range(&self) -> Vec3Fp {
-        super::combat::launch_velocity(Vec3Fp::ZERO, Vec3Fp::new(self.range, Fp::ZERO, Fp::ZERO), self.projectile_speed, None, 1, self.lobbed || self.artillery)
+        super::combat::launch_velocity(Vec3Fp::ZERO, Vec3Fp::new(self.range, Fp::ZERO, Fp::ZERO), self.projectile_speed, None, 1, (self.lobbed || self.artillery).then_some(self.arc_permille))
     }
 
     /// Shots each reload: a volley's, or one.
@@ -686,6 +689,8 @@ struct RawWeapon {
     /// Its shells go up in a high arc, as artillery's do.
     #[serde(default)]
     lobbed: bool,
+    /// How high a lobbed shell rises, in thousandths of the distance, if not the usual.
+    arc_permille: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -1109,6 +1114,9 @@ impl BlueprintDb {
                 if weapon.lobbed && kind != WeaponKind::Shell {
                     return Err(context("only shells are lobbed".into()));
                 }
+                if weapon.arc_permille.is_some() && !(weapon.lobbed || weapon.artillery) {
+                    return Err(context("only a lobbed shell has an arc_permille".into()));
+                }
                 if kind == WeaponKind::Laser && (weapon.splash_radius.is_some() || weapon.spread.is_some() || weapon.artillery || weapon.homing) {
                     return Err(context("a laser hits one target where it is aimed: it has no splash_radius or spread, and is neither artillery nor homing".into()));
                 }
@@ -1149,6 +1157,7 @@ impl BlueprintDb {
                     salvo: weapon.salvo.as_ref().map(|salvo| SalvoDef { shots: salvo.shots, ticks: salvo.ticks }),
                     broadside: weapon.broadside,
                     lobbed: weapon.lobbed || weapon.artillery,
+                    arc_permille: weapon.arc_permille.unwrap_or(super::combat::ARC_PERMILLE),
                 })
             };
             let weapon = unit.weapon.as_ref().map(parse_weapon).transpose()?;
@@ -1156,6 +1165,10 @@ impl BlueprintDb {
             let extra_weapons = unit.extra_weapons.iter().map(parse_weapon).collect::<Result<Vec<_>, _>>()?;
             // Extra weapons fire shells, flak (an experimental's, 2026-12-05), steering shots, or
             // missiles that pick their own targets.
+            // An extra weapon lobs at the usual arc: only a main gun's can be its own.
+            if extra_weapons.iter().any(|extra| extra.arc_permille != super::combat::ARC_PERMILLE) {
+                return Err(context("only a main weapon can have an arc_permille".into()));
+            }
             if extra_weapons.iter().any(|extra| extra.artillery || !(matches!(extra.kind, WeaponKind::Shell | WeaponKind::Flak | WeaponKind::Laser) || (extra.kind == WeaponKind::TacticalMissile && extra.automatic))) {
                 return Err(context("extra weapons can only fire shells, flak, lasers, or automatic tactical missiles".into()));
             }

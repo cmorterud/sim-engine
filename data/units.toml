@@ -1226,7 +1226,10 @@ health = 15024
 footprint = 4
 adjacency_size = 16
 vision = 580
-weapon = { range = 16500, reload_ticks = 133, projectile_speed = "147.4", damage = 11191, splash_radius = 44, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000 }
+# Its shell flies a quarter longer than the square-root rule and lobs higher, the design owner's
+# ([shells] flight_over_rule, 2026-12-06). Its shell destroys an unupgraded commander in two hits and
+# its blast is 1.1 times the Strategic Bomber's ([kills], the design owner's targets, 2026-12-06).
+weapon = { range = 16500, reload_ticks = 133, projectile_speed = "118.0", damage = 11191, splash_radius = 44, turn_rate = 3, artillery = true, min_range = 3000, spread = 175, energy_per_shot = 16000, arc_permille = 625 }
 
 # Artillery: it reaches three times the Heavy Walker's range and outranges the T3 heavy point
 # defense by a fifth ([ranges] defense window, 2026-11-26), so that it shells defenses

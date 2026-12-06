@@ -1589,7 +1589,22 @@ pub fn artillery_shell_speed(db: &BlueprintDb, unit: &Blueprint, weapon: &Weapon
     }
     let anchor = db.get(db.find(anchor_key)?).weapon?;
     let ratio = weapon.range.to_num::<f64>() / anchor.range.to_num::<f64>();
-    Some((anchor.projectile_speed.to_num::<f64>() * ratio.sqrt() * 10.0).round() / 10.0)
+    let longer = artillery_flight_over_rule(&unit.key);
+    Some((anchor.projectile_speed.to_num::<f64>() * ratio.sqrt() / longer * 10.0).round() / 10.0)
+}
+
+/// How many times as long as the square-root rule a unit's artillery shell flies, [shells]
+/// flight_over_rule: 1 for most.
+pub fn artillery_flight_over_rule(key: &str) -> f64 {
+    let table: toml::Table = TARGETS.parse().expect("data/balance_targets.toml is valid");
+    table["shells"].get("flight_over_rule").and_then(|longer| longer.get(key)).map_or(1.0, |value| value.as_float().or_else(|| value.as_integer().map(|value| value as f64)).expect("a number"))
+}
+
+/// How high a unit's artillery shell lobs, in thousandths of the distance (`WeaponDef::arc_permille`):
+/// one that flies longer than the rule, under the same fall, rises the square of it as high.
+pub fn artillery_arc(key: &str) -> u16 {
+    let longer = artillery_flight_over_rule(key);
+    (f64::from(sim_core::sim::combat::ARC_PERMILLE) * longer * longer).round() as u16
 }
 
 /// A copy with one unit's mass, energy and build time scaled together to a cost at a tier.

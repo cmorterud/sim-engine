@@ -52,23 +52,26 @@ pub fn firing_solution_within(from: Vec3Fp, to: Vec3Fp, horizontal_speed: Fp, le
     }
 }
 
-/// How high an artillery shell's arc rises above the line from gun to aim, as a share of the
-/// distance across: about a 58 degree launch, a high lob.
-pub const ARC_HEIGHT_SHARE: (i64, i64) = (2, 5);
-/// And no higher than this, in units, so that the longest-ranged shells stay in view.
+/// How high an artillery shell's arc rises above the line from gun to aim, in thousandths of
+/// the distance across: about a 58 degree launch, a high lob. A weapon may lob higher
+/// (`WeaponDef::arc_permille`).
+pub const ARC_PERMILLE: u16 = 400;
+/// And no higher than this, in units, at `ARC_PERMILLE`, so that the longest-ranged shells stay in
+/// view; a higher lob's ceiling is as much higher.
 pub const ARC_HEIGHT_MAX_UNITS: i64 = 3_000;
 
 /// An artillery shell's flight (GAME_SPECIFICATION.md §7, Artillery): as long as a flat shell's
 /// at the same speed across the ground, so that it leads its target the same, but up in a high
-/// arc, under a gravity of its own, and down on where it was aimed. Returns the solution and that
-/// gravity, the fall a tick.
-pub fn lobbed_solution(from: Vec3Fp, to: Vec3Fp, horizontal_speed: Fp, least: u32) -> (FiringSolution, Fp) {
+/// arc, `arc_permille` of the distance high (`ARC_PERMILLE` for most), under a gravity of its own,
+/// and down on where it was aimed. Returns the solution and that gravity, the fall a tick.
+pub fn lobbed_solution(from: Vec3Fp, to: Vec3Fp, horizontal_speed: Fp, least: u32, arc_permille: u16) -> (FiringSolution, Fp) {
     let delta = to - from;
     let distance = sqrt_wide(delta.xy().length_squared()).to_bits() as i64;
     let speed = i64::from(horizontal_speed.to_bits()).max(1);
     let ticks = ((distance + speed - 1) / speed).max(i64::from(least)).max(1);
-    let max_height = ARC_HEIGHT_MAX_UNITS << crate::math::fp::FP_FRAC_BITS;
-    let height = (distance * ARC_HEIGHT_SHARE.0 / ARC_HEIGHT_SHARE.1).min(max_height);
+    let arc = i64::from(arc_permille);
+    let max_height = (ARC_HEIGHT_MAX_UNITS << crate::math::fp::FP_FRAC_BITS) * arc / i64::from(ARC_PERMILLE);
+    let height = (distance * arc / 1_000).min(max_height);
     // A rise of `height` at the middle of a flight of `ticks`: g t^2 / 8.
     let gravity = (height * 8 / (ticks * ticks)).max(i64::from(GRAVITY_RAW));
     let divide = |raw: i32| Fp::from_bits((i64::from(raw) / ticks) as i32);
@@ -145,7 +148,7 @@ pub fn lead_aim(from: Vec3Fp, to: Vec3Fp, speed: Fp, fused: bool, velocity: Opti
 /// The velocity a shot leaves its gun with to land on `to`: straight there for flak, which
 /// takes `flak_ticks`, and for a beam; up in a high arc if `lobbed`; otherwise on a flat shell's
 /// arc. A gun on a turret points along it before it fires.
-pub fn launch_velocity(from: Vec3Fp, to: Vec3Fp, speed: Fp, flak_ticks: Option<u32>, least_ticks: u32, lobbed: bool) -> Vec3Fp {
+pub fn launch_velocity(from: Vec3Fp, to: Vec3Fp, speed: Fp, flak_ticks: Option<u32>, least_ticks: u32, lobbed: Option<u16>) -> Vec3Fp {
     if is_beam(speed) {
         return to - from;
     }
@@ -154,8 +157,8 @@ pub fn launch_velocity(from: Vec3Fp, to: Vec3Fp, speed: Fp, flak_ticks: Option<u
         let ticks = i32::try_from(ticks).unwrap_or(1).max(1);
         return Vec3Fp::new(offset.x / ticks, offset.y / ticks, offset.z / ticks);
     }
-    if lobbed {
-        lobbed_solution(from, to, speed, least_ticks).0.velocity
+    if let Some(arc) = lobbed {
+        lobbed_solution(from, to, speed, least_ticks, arc).0.velocity
     } else {
         firing_solution_within(from, to, speed, least_ticks).velocity
     }

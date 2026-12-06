@@ -876,8 +876,8 @@ struct PendingShot {
     /// Flak, which also scatters the more, the faster the aircraft and the longer the flight.
     flak: bool,
     /// An artillery shell, lobbed in a high arc to come down on where it was aimed
-    /// (GAME_SPECIFICATION.md §7, Artillery).
-    lobbed: bool,
+    /// (GAME_SPECIFICATION.md §7, Artillery): how high, in thousandths of the distance.
+    lobbed: Option<u16>,
 }
 
 /// How long a strategic defense's interceptor flies to meet its nuclear missile, at most, in
@@ -3173,7 +3173,7 @@ impl SimWorld {
         // on a turret points along it before it fires. A shot that steers itself, or a missile,
         // points straight at its target. `lead` is the unit it aims ahead of.
         let surface = |at: Vec2Fp| terrain.height_at(at).max(terrain.water_level());
-        let launch = |from: Vec3Fp, to: Vec3Fp, speed: Fp, lead: Option<&super::spatial::GridEntry>, fused: bool, lobbed: bool| {
+        let launch = |from: Vec3Fp, to: Vec3Fp, speed: Fp, lead: Option<&super::spatial::GridEntry>, fused: bool, lobbed: Option<u16>| {
             let (velocity, turn) = lead.map_or((None, Vec2Fp::new(Fp::ONE, Fp::ZERO)), |entry| {
                 let (velocity, turn) = courses[entry.index as usize];
                 (Some(velocity), turn)
@@ -3276,6 +3276,8 @@ impl SimWorld {
             };
             // Artillery cannot hit what is closer than its least range.
             let least = artillery.map_or(0, |artillery| i64::from(artillery.min_range.to_bits()));
+            // How high its shells lob, if they do.
+            let arc_permille = artillery.map_or(super::combat::ARC_PERMILLE, |artillery| artillery.arc_permille);
             let far_enough = |distance: i64| distance >= least * least;
             // What its team sees, or has on radar, deep scan, or sonar: any of it can be fired at,
             // as the team knows where it is and what it is. A bomber lets its bombs go far short of
@@ -3535,7 +3537,7 @@ impl SimWorld {
                     // be, on the arc the shell will fly, as `PendingShot` resolves it.
                     let raw = |x: i32, y: i32, z: i32| Vec3Fp::new(Fp::from_bits(x), Fp::from_bits(y), Fp::from_bits(z));
                     let from = raw(gun.0, gun.1, launch_height(muzzle, torpedo));
-                    let lobbed = (artillery.is_some() || high_arc.is_some()) && missile.is_none();
+                    let lobbed = ((artillery.is_some() || high_arc.is_some()) && missile.is_none()).then_some(arc_permille);
                     let laid = match (ground, aim_at.and_then(locate)) {
                         (Some(spot), _) => Some(launch(from, Vec3Fp::new(spot.x, spot.y, terrain.height_at(spot) - GROUND_AIM_DEPTH), combat.projectile_speed, None, false, lobbed)),
                         (None, Some(entry)) => {
@@ -3546,7 +3548,7 @@ impl SimWorld {
                             Some(if missile.is_some() || homing {
                                 to - from
                             } else {
-                                launch(from, to, combat.projectile_speed, Some(entry), fused, lobbed && !discharging)
+                                launch(from, to, combat.projectile_speed, Some(entry), fused, lobbed.filter(|_| !discharging))
                             })
                         }
                         (None, None) => None,
@@ -3622,7 +3624,7 @@ impl SimWorld {
                             lead: Some(entry.entity),
                             fused: false,
                             flak: false,
-                            lobbed: false,
+                            lobbed: None,
                         });
                         weapon.ticks_until_ready = weapon.def.reload_ticks;
                         finished_discharges.push(id);
@@ -3715,7 +3717,7 @@ impl SimWorld {
                             lead: (missile.is_none() && homing.is_none() && bomb.is_none()).then_some(entry.entity),
                             fused,
                             flak: fused && flak,
-                            lobbed: (artillery.is_some() || high_arc.is_some()) && missile.is_none(),
+                            lobbed: ((artillery.is_some() || high_arc.is_some()) && missile.is_none()).then_some(arc_permille),
                         });
                         economies[stats.owner.index()].energy -= weapon_energy;
                         combat.ticks_until_ready = salvo.as_mut().map_or(reload, |salvo| salvo.fire(reload));
@@ -3770,7 +3772,7 @@ impl SimWorld {
                         lead: None,
                         fused: false,
                         flak: false,
-                        lobbed: (artillery.is_some() || high_arc.is_some()) && missile.is_none(),
+                        lobbed: ((artillery.is_some() || high_arc.is_some()) && missile.is_none()).then_some(arc_permille),
                     });
                     economies[stats.owner.index()].energy -= weapon_energy;
                     combat.ticks_until_ready = salvo.as_mut().map_or(reload, |salvo| salvo.fire(reload));
@@ -3928,7 +3930,7 @@ impl SimWorld {
                                 // Its barrels follow the shot it would fire, as the main gun's do.
                                 let from = raw(gun.0, gun.1, launch_height(muzzle, weapon.torpedo));
                                 let velocity = match (spot, target) {
-                                    (Some(spot), _) => launch(from, Vec3Fp::new(spot.x, spot.y, terrain.height_at(spot) - GROUND_AIM_DEPTH), weapon.projectile_speed, None, false, weapon.lobbed),
+                                    (Some(spot), _) => launch(from, Vec3Fp::new(spot.x, spot.y, terrain.height_at(spot) - GROUND_AIM_DEPTH), weapon.projectile_speed, None, false, weapon.lobbed.then_some(super::combat::ARC_PERMILLE)),
                                     (None, Some(entry)) => {
                                         let to = raw(entry.x, entry.y, entry.z);
                                         let fused = !weapon.homing && !weapon.torpedo && weapon.missile_height.is_none() && entry.is_air;
@@ -3936,7 +3938,7 @@ impl SimWorld {
                                         if weapon.missile_height.is_some() || homing {
                                             to - from
                                         } else {
-                                            launch(from, to, weapon.projectile_speed, Some(entry), fused, weapon.lobbed && !fused)
+                                            launch(from, to, weapon.projectile_speed, Some(entry), fused, (weapon.lobbed && !fused).then_some(super::combat::ARC_PERMILLE))
                                         }
                                     }
                                     (None, None) => Vec3Fp::ZERO,
@@ -3991,7 +3993,7 @@ impl SimWorld {
                         },
                         fused,
                         flak: fused && weapon.flak,
-                        lobbed: weapon.lobbed && missile.is_none() && homing.is_none() && !fused,
+                        lobbed: (weapon.lobbed && missile.is_none() && homing.is_none() && !fused).then_some(super::combat::ARC_PERMILLE),
                     });
                     weapon.ticks_until_ready = weapon.fired();
                     weapon.due = false;
@@ -4164,8 +4166,8 @@ impl SimWorld {
             }
             // An artillery shell takes as long as a flat one would, so it leads the same, but
             // falls under a gravity of its own that sends it up in a high arc and down on its aim.
-            let (solution, lobbed) = if shot.lobbed {
-                let (solution, gravity) = super::combat::lobbed_solution(shot.from, to, shot.speed, least_ticks);
+            let (solution, lobbed) = if let Some(arc) = shot.lobbed {
+                let (solution, gravity) = super::combat::lobbed_solution(shot.from, to, shot.speed, least_ticks, arc);
                 (solution, Some(gravity))
             } else {
                 (firing_solution_within(shot.from, to, shot.speed, least_ticks), None)

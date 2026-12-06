@@ -565,7 +565,7 @@ impl SimWorld {
             self.ecs.insert_one(entity, super::components::Scatter(weapon.spread)).expect("entity was just spawned");
         }
         if let Some(weapon) = unit.weapon.filter(|weapon| weapon.artillery) {
-            let artillery = super::components::Artillery { min_range: weapon.min_range, spread: weapon.spread, energy_per_shot: weapon.energy_per_shot };
+            let artillery = super::components::Artillery { min_range: weapon.min_range, spread: weapon.spread, energy_per_shot: weapon.energy_per_shot, arc_permille: weapon.arc_permille };
             self.ecs.insert_one(entity, artillery).expect("entity was just spawned");
             if weapon.setup_ticks > 0 {
                 self.ecs.insert_one(entity, super::components::Setup::packed(weapon.setup_ticks)).expect("entity was just spawned");
