@@ -361,7 +361,7 @@ impl<'a> Portraits<'a> {
 /// How large a portrait is shown, in CSS pixels.
 const PORTRAIT_PX: usize = 72;
 
-/// The CSS class of a backdrop, which `STYLE` paints to match the game's buttons.
+/// The CSS class of a backdrop, which `DB_STYLE` paints to match the game's buttons.
 fn ground_class(ground: Ground) -> &'static str {
     match ground {
         Ground::Land => "g-land",
@@ -545,89 +545,6 @@ fn roster_row(out: &mut String, unit: &Blueprint, portraits: &Portraits, kind: K
     }
     let _ = write!(out, "<button type=\"button\" class=\"row-pick\" aria-pressed=\"false\" title=\"Compare {0}\" aria-label=\"Compare {0}\" hidden></button></li>", escape(&unit.name));
 }
-
-/// The look the playtest scenarios page shares (`src/scenario_page.rs`).
-pub(crate) const STYLE: &str = r#"
-:root { color-scheme: dark; --bg: #05060a; --panel: #10131b; --panel-raised: #171b26; --line: #262c3a; --text: #c8ccd4; --text-strong: #eef0f4; --muted: #8a91a0; --accent: #3c78ff; --accent-strong: #5b8eff; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
-a { color: var(--accent-strong); }
-.page { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
-h1 { color: var(--text-strong); font-size: 28px; margin: 8px 0 4px; }
-h2 { color: var(--text-strong); font-size: 22px; margin: 40px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-h3 { color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; margin: 20px 0 10px; }
-.lede { color: var(--muted); margin: 0 0 16px; max-width: 70ch; }
-.bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips button { font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
-.chips button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.bar input { font: inherit; color: var(--text-strong); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; min-width: 0; flex: 1 1 180px; max-width: 280px; }
-.count { color: var(--muted); font-size: 13px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; }
-.unit { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; scroll-margin-top: 64px; }
-.unit:target { border-color: var(--accent-strong); }
-.unit header { display: flex; gap: 12px; align-items: center; }
-.backdrop { flex: none; display: block; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background-color: var(--panel-raised); }
-.backdrop.g-land { background: linear-gradient(#58763e, #6a5c3a); }
-.backdrop.g-coast { background: linear-gradient(160deg, #b0a06a 0 50%, #46808f 50% 56%, #286894 56%); }
-.backdrop.g-air { background: radial-gradient(circle at 22% 80%, #fffc 0 9px, #fff0 10px), radial-gradient(circle at 80% 26%, #fffc 0 8px, #fff0 9px), linear-gradient(#4682c8, #a8d0ec); }
-.backdrop.g-ocean { background: repeating-linear-gradient(#bee4f578 0 1px, #0000 1px 18px), linear-gradient(#266ca0, #123a68); }
-.backdrop.g-deep { background: repeating-linear-gradient(#78aadc3c 0 1px, #0000 1px 28px), linear-gradient(#0e284e, #040c20); }
-.portrait { display: block; width: 72px; height: 72px; background-color: transparent; background-image: url("portraits.png"); background-repeat: no-repeat; }
-.portrait.none { background-image: none; }
-h4 { color: var(--text-strong); font-size: 17px; margin: 0; }
-h5 { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; margin: 12px 0 4px; }
-.sub { color: var(--muted); margin: 2px 0 0; font-size: 13px; }
-.glance { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0 8px; }
-.glance div { background: var(--panel-raised); border-radius: 6px; padding: 4px 8px; }
-.glance dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
-.glance dd { margin: 0; color: var(--text-strong); font-variant-numeric: tabular-nums; font-weight: 600; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { text-align: left; vertical-align: top; padding: 3px 0; border-top: 1px solid var(--line); }
-th { color: var(--muted); font-weight: normal; width: 42%; padding-right: 8px; }
-td { color: var(--text); font-variant-numeric: tabular-nums; }
-details { margin-top: 10px; font-size: 13px; }
-summary { cursor: pointer; color: var(--muted); }
-.builds { margin: 6px 0 0; }
-.empty { color: var(--muted); }
-.unit header > div { flex: 1; min-width: 0; }
-.pick { flex: none; align-self: flex-start; font: inherit; font-size: 12px; color: var(--text); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; cursor: pointer; }
-.pick::before { content: "+ "; }
-.pick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.pick[aria-pressed="true"]::before { content: "\2713  "; }
-.unit.picked { border-color: var(--accent); }
-body.picking .page { padding-bottom: 140px; }
-.tray { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px max(16px, calc((100% - 1208px) / 2)); background: var(--panel-raised); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px #0008; }
-.picked { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1 1 300px; }
-.picked button { font: inherit; font-size: 13px; color: var(--text-strong); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px 3px 12px; cursor: pointer; }
-.picked button span { color: var(--muted); margin-left: 6px; }
-.tray-actions { display: flex; gap: 8px; }
-.go, .back { font: inherit; font-size: 14px; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
-.go { color: #fff; background: var(--accent); border: 1px solid var(--accent); font-weight: 600; }
-.go:disabled { opacity: 0.5; cursor: default; }
-.back { color: var(--text); background: var(--panel); border: 1px solid var(--line); }
-#compare .bar h2 { margin: 0; padding: 0; border: 0; font-size: 18px; flex: 1 1 auto; }
-.toggle { white-space: nowrap; font-size: 13px; color: var(--text); display: flex; gap: 6px; align-items: center; cursor: pointer; }
-#compare .lede { margin-top: 12px; }
-.compare-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.compare-table { --label: 160px; --column: 200px; table-layout: fixed; width: max(100%, calc(var(--label) + var(--units, 2) * var(--column))); font-size: 13px; }
-@media (max-width: 600px) { .compare-table { --label: 104px; --column: 150px; } .compare-table th, .compare-table td { padding: 5px 8px; } }
-.compare-table th, .compare-table td { width: auto; padding: 5px 10px; }
-.compare-table tbody th { position: sticky; left: 0; z-index: 1; background: var(--panel); color: var(--muted); overflow-wrap: anywhere; }
-.compare-table td { overflow-wrap: anywhere; }
-.compare-table thead th { border-top: 0; vertical-align: bottom; padding-top: 12px; }
-.compare-table thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); width: var(--label); }
-.compare-table thead .head { display: flex; flex-direction: column; gap: 6px; }
-.compare-table thead .head > div { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.compare-table thead a { color: var(--text-strong); font-weight: 600; font-size: 15px; text-decoration: none; }
-.compare-table thead a:hover { text-decoration: underline; }
-.compare-table .remove { flex: none; font: inherit; font-size: 15px; line-height: 1; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; cursor: pointer; }
-.compare-table tr.section th { white-space: nowrap; position: sticky; left: 0; background: var(--panel-raised); color: var(--text-strong); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 8px; }
-.compare-table tr.section td { background: var(--panel-raised); }
-.compare-table td.best { color: var(--text-strong); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent-strong); }
-.compare-table td.none { color: var(--muted); }
-[hidden] { display: none !important; }
-"#;
 
 /// The unit database's look, in the landing page's colors: olive graphite with brass.
 const DB_STYLE: &str = r#"
