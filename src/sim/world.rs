@@ -413,7 +413,7 @@ pub struct PlayerView {
 
 /// What a player has destroyed and lost in the match so far, for watchers and replays. Kept
 /// alongside the match, never read by it, and not part of its checksum.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlayerTally {
     /// Enemy units and structures they made the final hit on.
     pub kills: u32,
@@ -427,7 +427,7 @@ pub struct PlayerTally {
 /// Everything about a player that a watcher sees, whoever's sight the snapshot is in: their
 /// economy, their army, and what they have destroyed and lost. For watching a match and replays;
 /// a person playing is shown only their own.
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlayerStatsView {
     pub economy: EconomyView,
     /// All their units and structures, seen or not.
