@@ -1,9 +1,9 @@
-"""Compare actual simulation checkpoint artifacts from the four CI runners."""
+"""Compare actual simulation checkpoint artifacts from every CI platform, WebAssembly included."""
 import re
 import sys
 from pathlib import Path
 
-PLATFORMS = ("linux-x64", "linux-arm64", "macos-arm64", "windows-x64")
+PLATFORMS = ("linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "wasm32-wasip1")
 SCENARIOS = {
     "battle_1000_units_1000_ticks.txt": 10,
     "battle_5000_units_10000_ticks.txt": 10,
@@ -52,5 +52,5 @@ if __name__ == "__main__":
         print(f"::error::{error}")
         success = False
     if success:
-        print("All three simulation checkpoint sequences agree across all four platforms.")
+        print("All three simulation checkpoint sequences agree on every platform.")
     sys.exit(0 if success else 1)
