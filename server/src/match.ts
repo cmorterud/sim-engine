@@ -9,7 +9,9 @@ import {
   HASH_EVERY,
   MAX_COMMANDS_PER_TURN,
   MAX_MESSAGE_BYTES,
+  PAUSE_GRACE_MS,
   PROTOCOL,
+  RECONNECT_WAIT_MS,
   TURN_MS,
   type ClientMessage,
   type MatchSettings,
@@ -21,6 +23,8 @@ import {
 export interface Env {
   MATCH: DurableObjectNamespace<import("./match").Match>;
   LOBBY: DurableObjectNamespace<import("./lobby").Lobby>;
+  /** Overrides RECONNECT_WAIT_MS, in milliseconds; for tests (`wrangler dev --var`). */
+  RECONNECT_WAIT_MS?: string;
 }
 
 type Phase = "new" | "waiting" | "running" | "ended";
@@ -46,6 +50,8 @@ interface Meta {
 const MAX_CATCH_UP = 10;
 /** A match nobody is connected to ends after this long. */
 const ABANDON_MS = 5 * 60 * 1000;
+/** How often a paused clock looks again at who is back. */
+const PAUSE_CHECK_MS = 250;
 
 export class Match extends DurableObject<Env> {
   private meta: Meta | null = null;
@@ -56,6 +62,10 @@ export class Match extends DurableObject<Env> {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private clockStart = 0;
   private clockTurn = 0;
+  /** Seats whose player dropped out mid-match without leaving, and since when. */
+  private absent = new Map<number, number>();
+  /** The seats the clock is paused for, as last told to everyone; empty while it runs. */
+  private pausedFor: number[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -158,6 +168,7 @@ export class Match extends DurableObject<Env> {
       }
     }
     this.sockets.set(socket, seat.slot);
+    this.absent.delete(seat.slot);
     this.send(socket, { t: "welcome", match_id: meta.id, slot: seat.slot, token: seat.token, settings: meta.settings, players: this.players() });
     if (meta.phase === "running") {
       this.send(socket, this.startMessage());
@@ -211,6 +222,7 @@ export class Match extends DurableObject<Env> {
   private async leave(slot: number, socket: WebSocket) {
     const seat = this.meta!.seats.find((s) => s.slot === slot);
     if (seat) seat.left = true;
+    this.absent.delete(slot);
     await this.save();
     socket.close(1000, "left");
     this.disconnect(socket);
@@ -218,13 +230,18 @@ export class Match extends DurableObject<Env> {
   }
 
   private disconnect(socket: WebSocket) {
+    const slot = this.sockets.get(socket);
     if (!this.sockets.delete(socket)) return;
+    const seat = slot === null || slot === undefined ? undefined : this.meta?.seats.find((s) => s.slot === slot);
+    const stillHere = [...this.sockets.values()].includes(slot ?? null);
+    if (seat && !seat.left && !stillHere && this.meta?.phase === "running") this.absent.set(seat.slot, Date.now());
     if (this.meta && this.meta.phase !== "ended") {
       this.broadcast({ t: "players", players: this.players() });
       void this.tellLobby();
     }
     if (this.sockets.size === 0) {
       this.stopClock();
+      if (this.meta) void this.save();
       void this.ctx.storage.setAlarm(Date.now() + ABANDON_MS);
     }
   }
@@ -264,6 +281,10 @@ export class Match extends DurableObject<Env> {
   private tick() {
     this.timer = null;
     if (this.meta?.phase !== "running" || this.sockets.size === 0) return;
+    if (this.pauseForAbsent()) {
+      this.timer = setTimeout(() => this.tick(), PAUSE_CHECK_MS);
+      return;
+    }
     const behind = Math.floor((Date.now() - this.clockStart) / TURN_MS) - (this.meta.nextTurn - this.clockTurn);
     if (behind > MAX_CATCH_UP) {
       // Too far behind to catch up: start counting again from now.
@@ -272,6 +293,34 @@ export class Match extends DurableObject<Env> {
     }
     for (let i = 0; i < Math.min(Math.max(1, behind), MAX_CATCH_UP); i++) this.closeTurn();
     this.schedule();
+  }
+
+  /**
+   * Holds the clock while a player who dropped out is given time to come back, so that nobody
+   * plays on against units whose owner cannot command them. A drop shorter than PAUSE_GRACE_MS
+   * does not pause; after the wait runs out the match goes on, and the player can still come
+   * back and catch up. Tells everyone when the pause starts, changes and ends.
+   */
+  private pauseForAbsent(): boolean {
+    const now = Date.now();
+    const wait = Number(this.env.RECONNECT_WAIT_MS) || RECONNECT_WAIT_MS;
+    const waiting = [...this.absent]
+      .filter(([, since]) => now - since >= PAUSE_GRACE_MS && now - since < wait)
+      .map(([slot, since]) => ({ slot, name: this.meta!.seats.find((s) => s.slot === slot)?.name ?? "Player", seconds_left: Math.ceil((since + wait - now) / 1000) }))
+      .sort((a, b) => a.slot - b.slot);
+    const slots = waiting.map((w) => w.slot);
+    if (slots.join() !== this.pausedFor.join()) {
+      this.pausedFor = slots;
+      if (slots.length > 0) {
+        this.broadcast({ t: "paused", waiting });
+      } else {
+        // Count turns from now again, rather than racing through the ones the pause skipped.
+        this.clockStart = now;
+        this.clockTurn = this.meta!.nextTurn;
+        this.broadcast({ t: "resumed" });
+      }
+    }
+    return slots.length > 0;
   }
 
   private closeTurn() {

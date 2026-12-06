@@ -48,12 +48,12 @@ fn two_players_stay_in_step_through_the_relay() {
     };
     let units_hash = sim_engine::sim::blueprints::BlueprintDb::standard().content_hash();
     let settings = MatchSettings { seed: 11, map: MapRef::Skirmish, per_team: 1, fog: true, version: build_version(units_hash) };
-    let mut host = Connecting::start(&server, &Join::Host(settings), "Host", units_hash).expect("host connects");
+    let mut host = Connecting::start(&server, &Join::Host(settings), "Host", units_hash, None).expect("host connects");
     // Wait for the match id, then join it as the second player.
     let match_id = loop {
         host = match host.poll().expect("hosting works") {
             Step::Waiting(host, Some(Waiting::Joined { match_id, .. })) => {
-                let guest = Connecting::start(&server, &Join::Match(match_id), "Guest", units_hash).expect("guest connects");
+                let guest = Connecting::start(&server, &Join::Match(match_id), "Guest", units_hash, None).expect("guest connects");
                 let guest = std::thread::spawn(move || wait(guest, |_| {}));
                 let host = wait(host, |_| {});
                 break (host, guest.join().expect("guest waits"));
@@ -131,5 +131,88 @@ fn two_players_stay_in_step_through_the_relay() {
     for player in &mut players {
         player.online.leave();
         player.online.poll(TICKS);
+    }
+}
+
+/// Hosts a match and joins it as a second player, returning both once it has started.
+fn start_pair(server: &str, seed: u64) -> (OnlineMatch, OnlineMatch) {
+    let units_hash = sim_engine::sim::blueprints::BlueprintDb::standard().content_hash();
+    let settings = MatchSettings { seed, map: MapRef::Skirmish, per_team: 1, fog: true, version: build_version(units_hash) };
+    let mut host = Connecting::start(server, &Join::Host(settings), "Host", units_hash, None).expect("host connects");
+    loop {
+        host = match host.poll().expect("hosting works") {
+            Step::Waiting(host, Some(Waiting::Joined { match_id, .. })) => {
+                let guest = Connecting::start(server, &Join::Match(match_id), "Guest", units_hash, None).expect("guest connects");
+                let guest = std::thread::spawn(move || wait(guest, |_| {}));
+                let host = wait(host, |_| {});
+                return (host, guest.join().expect("guest waits"));
+            }
+            Step::Waiting(host, _) => {
+                std::thread::sleep(Duration::from_millis(10));
+                host
+            }
+            Step::Started(_) => panic!("a match of two cannot start with one"),
+        };
+    }
+}
+
+/// Polls both players and runs every tick that has come, until `done` says so or time is up.
+fn play_until(players: &mut [Player], seconds: u64, mut done: impl FnMut(&[Player]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    while !done(players) {
+        assert!(Instant::now() < deadline, "timed out at ticks {:?}", players.iter().map(|p| p.world.current_tick).collect::<Vec<_>>());
+        for player in players.iter_mut() {
+            player.online.poll(player.world.current_tick);
+            while let Some(commands) = player.online.next_tick(&player.world, &player.opening) {
+                player.world.advance_tick(&commands);
+                player.online.ran(&player.world);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_player_who_drops_comes_back_and_the_match_waits_for_them() {
+    let Ok(server) = std::env::var("RELAY_URL") else {
+        eprintln!("RELAY_URL is not set: skipping the online test");
+        return;
+    };
+    let (host, guest) = start_pair(&server, 12);
+    let mut players: Vec<Player> = [host, guest]
+        .into_iter()
+        .map(|online| {
+            let Scenario { world, opening_commands } = online.scenario().expect("the map builds");
+            Player { online, world, opening: opening_commands }
+        })
+        .collect();
+    play_until(&mut players, 20, |p| p.iter().all(|player| player.world.current_tick >= 40));
+
+    // The guest's connection drops for 3 s, longer than the relay's 2 s grace: the relay pauses
+    // the match for the host, the guest gets back in by itself and the match resumes.
+    players[1].online.drop_connection_for(Duration::from_secs(3));
+    let mut paused = false;
+    play_until(&mut players, 20, |p| {
+        let status = p[0].online.status();
+        let status = status.lock().unwrap();
+        paused |= !status.paused_for.is_empty();
+        paused && status.paused_for.is_empty()
+    });
+    assert!(paused, "the host saw the match paused for the guest");
+    let tick_after_pause = players[0].world.current_tick;
+    play_until(&mut players, 60, |p| p.iter().all(|player| player.world.current_tick >= tick_after_pause + 150));
+    play_until(&mut players, 10, |p| p[0].world.current_tick == p[1].world.current_tick);
+    assert_eq!(players[0].world.compute_checksum(), players[1].world.compute_checksum(), "the guest caught up to the same match");
+    for player in &players {
+        let status = player.online.status();
+        let status = status.lock().unwrap();
+        assert_eq!(status.reconnecting, None);
+        assert_eq!(status.ended, None);
+        assert_eq!(status.desync, None);
+    }
+    for player in &mut players {
+        player.online.leave();
+        let tick = player.world.current_tick;
+        player.online.poll(tick);
     }
 }

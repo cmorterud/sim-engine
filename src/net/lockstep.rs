@@ -2,7 +2,12 @@
 //! next and with what, when to report a checksum, and what the relay has said about the
 //! match. `OnlineMatch` feeds it messages from the socket; the driver asks it for ticks.
 
+#![allow(clippy::disallowed_types)]
+
 use std::collections::BTreeMap;
+use std::time::Duration;
+
+use web_time::Instant;
 
 use super::protocol::{ClientMessage, PlayerInfo, ServerMessage};
 use crate::sim::commands::{PlayerCommand, SimCommand};
@@ -21,6 +26,11 @@ pub struct OnlineStatus {
     pub ended: Option<String>,
     /// The last thing the relay complained about.
     pub error: Option<String>,
+    /// While the relay has paused the match for players who dropped out: who, and until when
+    /// it waits for each before carrying on without them.
+    pub paused_for: Vec<(String, Instant)>,
+    /// While this machine has lost the relay and is trying to get back: since when.
+    pub reconnecting: Option<Instant>,
 }
 
 pub struct Lockstep {
@@ -43,7 +53,10 @@ impl Lockstep {
         match message {
             ServerMessage::Turn(turn) => self.arrived(turn.turn, turn.read()),
             ServerMessage::Catchup { turns, next_turn } => {
-                for turn in turns {
+                // Coming back mid-match, the log repeats turns this machine already has (and
+                // may have run): only the ones it missed are new.
+                let known = self.known_until;
+                for turn in turns.into_iter().filter(|turn| turn.turn >= known) {
                     self.arrived(turn.turn, turn.read());
                 }
                 self.known_until = self.known_until.max(next_turn);
@@ -54,6 +67,11 @@ impl Lockstep {
             }
             ServerMessage::Ended { reason } => self.status.ended = Some(reason),
             ServerMessage::Error { message } => self.status.error = Some(message),
+            ServerMessage::Paused { waiting } => {
+                let now = Instant::now();
+                self.status.paused_for = waiting.into_iter().map(|player| (player.name, now + Duration::from_secs(player.seconds_left.into()))).collect();
+            }
+            ServerMessage::Resumed => self.status.paused_for.clear(),
             ServerMessage::Pong { .. } => {}
         }
     }
@@ -143,6 +161,37 @@ mod tests {
         lockstep.receive(ServerMessage::Catchup { turns: vec![raw], next_turn: 120 });
         assert_eq!(lockstep.backlog(0), 120);
         assert_eq!(lockstep.next_tick(&world, &[]), Some(vec![]));
+    }
+
+    #[test]
+    fn coming_back_takes_only_the_turns_it_missed() {
+        let mut world = crate::sim::scenario::skirmish(1).world;
+        let mut lockstep = Lockstep::new(100);
+        let stop = |turn_at| {
+            let ServerMessage::Turn(raw) = turn(turn_at, &[PlayerCommand { player: PlayerId(0), command: SimCommand::Stop { units: vec![SimId(999_999)] } }]) else { unreachable!() };
+            raw
+        };
+        lockstep.receive(ServerMessage::Turn(stop(0)));
+        lockstep.receive(turn(1, &[]));
+        for _ in 0..2 {
+            let commands = lockstep.next_tick(&world, &[]).unwrap();
+            world.advance_tick(&commands);
+        }
+        // Back after a drop: the log has turn 0 again, which already ran, and turn 5, missed.
+        lockstep.receive(ServerMessage::Catchup { turns: vec![stop(0), stop(5)], next_turn: 8 });
+        assert_eq!(lockstep.turns.keys().copied().collect::<Vec<_>>(), vec![5], "turn 0 is not queued again");
+        assert_eq!(lockstep.backlog(world.current_tick), 6);
+    }
+
+    #[test]
+    fn the_relay_pausing_and_resuming_shows_in_the_status() {
+        let mut lockstep = Lockstep::new(100);
+        lockstep.receive(serde_json::from_str(r#"{"t":"paused","waiting":[{"slot":1,"name":"Ben","seconds_left":42}]}"#).unwrap());
+        let (name, until) = &lockstep.status.paused_for[0];
+        assert_eq!(name, "Ben");
+        assert!(until.saturating_duration_since(Instant::now()) > Duration::from_secs(40));
+        lockstep.receive(serde_json::from_str(r#"{"t":"resumed"}"#).unwrap());
+        assert!(lockstep.status.paused_for.is_empty());
     }
 
     #[test]

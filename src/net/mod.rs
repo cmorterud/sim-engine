@@ -4,12 +4,17 @@
 //!
 //! This is presentation code, like the driver: it handles sockets and wall-clock waits, and
 //! hands the simulation nothing but whole turns of commands.
+#![allow(clippy::disallowed_types)]
 
 pub mod lockstep;
 pub mod protocol;
 pub mod socket;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use web_time::Instant;
 
 use lockstep::{Lockstep, OnlineStatus};
 use protocol::{build_version, ClientMessage, MatchSettings, ServerMessage, PROTOCOL};
@@ -29,15 +34,51 @@ pub enum Join {
     Match(String),
 }
 
+/// What it takes to sit in this player's seat again: from a new connection after a drop, or
+/// after the game restarts, if whoever runs it saves this (the relay hands out the token).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    pub server: String,
+    pub match_id: String,
+    pub token: String,
+}
+
 /// A match that has started: the socket, the lockstep state, and who this player is.
 pub struct OnlineMatch {
-    socket: Socket,
+    /// None while the connection is lost and a new one is not yet open.
+    socket: Option<Socket>,
     lockstep: Lockstep,
     pub settings: MatchSettings,
     pub match_id: String,
     pub player: PlayerId,
     /// Shared with whoever shows the connection's state to the player.
     status: Arc<Mutex<OnlineStatus>>,
+    server: String,
+    name: String,
+    version: String,
+    token: String,
+    /// Set once this player has said they are leaving: a closed connection is then the end.
+    leaving: bool,
+    /// While the connection is lost: how getting it back is going.
+    reconnect: Option<Reconnect>,
+}
+
+/// Getting a lost connection back.
+struct Reconnect {
+    since: Instant,
+    attempts: u32,
+    next_try: Instant,
+    /// A new connection is open and has said hello; waiting for the relay's welcome.
+    hello_sent: bool,
+}
+
+/// How long a lost connection is tried again before the match is given up for lost. The relay
+/// pauses the match for a minute and then plays on, so coming back later still catches up.
+const RECONNECT_FOR: Duration = Duration::from_secs(180);
+
+/// The wait before each new try: quick at first, then every few seconds.
+fn reconnect_delay(attempts: u32) -> Duration {
+    Duration::from_millis((500u64 << attempts.min(4)).min(5_000))
 }
 
 /// What a connection reports while it waits for a match to start.
@@ -55,6 +96,10 @@ pub struct Connecting {
     slot: Option<u8>,
     early: Vec<ServerMessage>,
     capacity: usize,
+    server: String,
+    name: String,
+    version: String,
+    token: Option<String>,
 }
 
 /// The relay's WebSocket address for a join, from its base address (`https://…` or `http://…`).
@@ -79,16 +124,23 @@ fn percent_encode(text: &str) -> String {
 }
 
 impl Connecting {
-    /// Opens the connection and says hello. `units_hash` is this build's unit data.
-    pub fn start(server: &str, join: &Join, name: &str, units_hash: u64) -> Result<Self, String> {
+    /// Opens the connection and says hello. `units_hash` is this build's unit data; `token`,
+    /// from a saved `Seat`, takes that seat in a match again instead of a new one.
+    pub fn start(server: &str, join: &Join, name: &str, units_hash: u64, token: Option<String>) -> Result<Self, String> {
         let socket = Socket::connect(&socket_url(server, join))?;
-        let hello = ClientMessage::Hello { protocol: PROTOCOL, version: build_version(units_hash), name: name.to_string(), token: None };
+        let version = build_version(units_hash);
+        let hello = ClientMessage::Hello { protocol: PROTOCOL, version: version.clone(), name: name.to_string(), token: token.clone() };
         socket.send(serde_json::to_string(&hello).expect("hello serializes"));
         let capacity = match join {
             Join::Host(settings) => settings.per_team.max(1) * 2,
             Join::Match(_) => 2,
         };
-        Ok(Self { socket, match_id: None, slot: None, early: Vec::new(), capacity })
+        Ok(Self { socket, match_id: None, slot: None, early: Vec::new(), capacity, server: server.to_string(), name: name.to_string(), version, token })
+    }
+
+    /// This player's seat, once the relay has given them one.
+    pub fn seat(&self) -> Option<Seat> {
+        Some(Seat { server: self.server.clone(), match_id: self.match_id.clone()?, token: self.token.clone()? })
     }
 
     /// Reads what has come in: the started match once it starts, or this connection back
@@ -105,7 +157,8 @@ impl Connecting {
             match message {
                 ServerMessage::Error { message } => return Err(message),
                 ServerMessage::Ended { reason } => return Err(format!("the match ended: {reason}")),
-                ServerMessage::Welcome { match_id, slot, settings, players, .. } => {
+                ServerMessage::Welcome { match_id, slot, settings, players, token } => {
+                    self.token = Some(token);
                     self.capacity = settings.per_team.max(1) * 2;
                     progress = Some(Waiting::Joined { match_id: match_id.clone(), players: players.len(), capacity: self.capacity });
                     self.match_id = Some(match_id);
@@ -134,7 +187,21 @@ impl Connecting {
                             Incoming::Closed(why) => lockstep.status.ended = Some(format!("disconnected: {why}")),
                         }
                     }
-                    return Ok(Step::Started(Box::new(OnlineMatch { socket: self.socket, lockstep, settings, match_id, player: PlayerId(slot), status: Arc::default() })));
+                    let online = OnlineMatch {
+                        socket: Some(self.socket),
+                        lockstep,
+                        settings,
+                        match_id,
+                        player: PlayerId(slot),
+                        status: Arc::default(),
+                        server: self.server,
+                        name: self.name,
+                        version: self.version,
+                        token: self.token.unwrap_or_default(),
+                        leaving: false,
+                        reconnect: None,
+                    };
+                    return Ok(Step::Started(Box::new(online)));
                 }
                 other => self.early.push(other),
             }
@@ -144,6 +211,8 @@ impl Connecting {
 }
 
 /// Where a wait for a match to start has got to.
+// Waiting is the common case, handed back by value every poll; the match itself is boxed.
+#[allow(clippy::large_enum_variant)]
 pub enum Step {
     Started(Box<OnlineMatch>),
     /// Still waiting; with news, if there is any.
@@ -167,24 +236,42 @@ impl OnlineMatch {
         Arc::clone(&self.status)
     }
 
-    /// Reads what has come in and sends what is waiting.
+    /// This player's seat, to come back to the match after the game restarts.
+    pub fn seat(&self) -> Seat {
+        Seat { server: self.server.clone(), match_id: self.match_id.clone(), token: self.token.clone() }
+    }
+
+    /// Reads what has come in and sends what is waiting. A lost connection is opened again
+    /// here, a few times a second at first; the relay then sends the turns missed meanwhile.
     pub fn poll(&mut self, tick: u32) {
-        for incoming in self.socket.poll() {
+        self.try_reconnect();
+        let incoming = self.socket.as_ref().map(Socket::poll).unwrap_or_default();
+        for incoming in incoming {
             match incoming {
                 Incoming::Text(text) => {
-                    if let Ok(message) = serde_json::from_str::<ServerMessage>(&text) {
-                        self.lockstep.receive(message);
+                    let Ok(message) = serde_json::from_str::<ServerMessage>(&text) else { continue };
+                    if self.reconnect.is_some() {
+                        match &message {
+                            ServerMessage::Welcome { .. } => {
+                                self.reconnect = None;
+                                self.lockstep.status.reconnecting = None;
+                            }
+                            // Turned away (the match is over, say): no use trying again.
+                            ServerMessage::Error { message } => self.lockstep.status.ended = Some(format!("cannot rejoin the match: {message}")),
+                            _ => {}
+                        }
                     }
+                    self.lockstep.receive(message);
                 }
-                Incoming::Closed(why) => {
-                    if self.lockstep.status.ended.is_none() {
-                        self.lockstep.status.ended = Some(format!("disconnected: {why}"));
-                    }
-                }
+                Incoming::Closed(why) => self.lost(why),
             }
         }
-        for message in self.lockstep.take_outbox() {
-            self.socket.send(serde_json::to_string(&message).expect("messages serialize"));
+        let outbox = self.lockstep.take_outbox();
+        // Orders given while the connection is down are dropped rather than sent late.
+        if let (Some(socket), None) = (&self.socket, &self.reconnect) {
+            for message in outbox {
+                socket.send(serde_json::to_string(&message).expect("messages serialize"));
+            }
         }
         self.lockstep.status.backlog = self.lockstep.backlog(tick);
         if let Ok(mut status) = self.status.lock() {
@@ -222,15 +309,73 @@ impl OnlineMatch {
 
     /// Tells the relay this player is leaving for good.
     pub fn leave(&mut self) {
-        self.socket.send(serde_json::to_string(&ClientMessage::Leave).expect("serializes"));
+        self.leaving = true;
+        if let Some(socket) = &self.socket {
+            socket.send(serde_json::to_string(&ClientMessage::Leave).expect("serializes"));
+        }
+    }
+
+    /// The connection has closed: try again, unless the match is over, this player left, or
+    /// the seat is now played from somewhere else.
+    fn lost(&mut self, why: String) {
+        self.socket = None;
+        let status = &mut self.lockstep.status;
+        if status.ended.is_some() {
+            return;
+        }
+        if self.leaving || why.contains("replaced") {
+            status.ended = Some(if self.leaving { format!("disconnected: {why}") } else { "this seat is now played from another window".to_string() });
+            self.reconnect = None;
+            status.reconnecting = None;
+            return;
+        }
+        let now = Instant::now();
+        let reconnect = self.reconnect.get_or_insert(Reconnect { since: now, attempts: 0, next_try: now, hello_sent: false });
+        if now.duration_since(reconnect.since) > RECONNECT_FOR {
+            status.ended = Some(format!("lost the connection to the relay: {why}"));
+            self.reconnect = None;
+            status.reconnecting = None;
+            return;
+        }
+        reconnect.next_try = now + reconnect_delay(reconnect.attempts);
+        reconnect.attempts += 1;
+        reconnect.hello_sent = false;
+        status.reconnecting = Some(reconnect.since);
+    }
+
+    /// Opens a new connection when the next try is due, and asks for this player's seat back.
+    fn try_reconnect(&mut self) {
+        let Some(reconnect) = &mut self.reconnect else { return };
+        if reconnect.hello_sent || Instant::now() < reconnect.next_try {
+            return;
+        }
+        match Socket::connect(&socket_url(&self.server, &Join::Match(self.match_id.clone()))) {
+            Ok(socket) => {
+                let hello = ClientMessage::Hello { protocol: PROTOCOL, version: self.version.clone(), name: self.name.clone(), token: Some(self.token.clone()) };
+                socket.send(serde_json::to_string(&hello).expect("hello serializes"));
+                self.socket = Some(socket);
+                reconnect.hello_sent = true;
+            }
+            Err(why) => self.lost(why),
+        }
+    }
+
+    /// Drops the connection as a network failure would, and tries again only after `away`.
+    /// For tests of coming back.
+    #[doc(hidden)]
+    pub fn drop_connection_for(&mut self, away: Duration) {
+        self.lost("dropped by a test".into());
+        if let Some(reconnect) = &mut self.reconnect {
+            reconnect.next_try = Instant::now() + away;
+        }
     }
 }
 
 /// Waits, blocking, for a match to start, printing how it goes. For the desktop, before the
 /// window opens.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn connect_and_wait(server: &str, join: &Join, name: &str, units_hash: u64) -> Result<OnlineMatch, String> {
-    let mut connecting = Connecting::start(server, join, name, units_hash)?;
+pub fn connect_and_wait(server: &str, join: &Join, name: &str, units_hash: u64, token: Option<String>) -> Result<OnlineMatch, String> {
+    let mut connecting = Connecting::start(server, join, name, units_hash, token)?;
     let mut last = None;
     loop {
         connecting = match connecting.poll()? {

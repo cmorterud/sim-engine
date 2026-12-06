@@ -24,11 +24,25 @@ Every 100 ticks each client sends `compute_checksum()`; the relay compares them 
 if they differ, and the game shows "Out of sync". Both players must run the same build: the relay
 refuses a client whose game version or unit data (`build_version`) differ from the host's.
 
-CI checks determinism across four native platforms, but not yet in the browser, so play between
-the web build and the desktop build is not yet guaranteed to stay in step.
+CI checks determinism across four native platforms and the browser's WebAssembly build (run by
+wasmtime), so the web and desktop builds play the same match.
+
+## Dropping out and coming back
+
+A player whose connection drops gets back in by themselves: the game opens a new connection a few
+times a second at first, then every 5 s, for up to 3 minutes, and says "Reconnecting" meanwhile.
+The relay recognises them by the token it gave them (`welcome`), sends every turn they missed
+(`catchup`), and the game runs those turns quickly to catch up.
+
+The relay pauses the match for everyone else while they are away: a drop shorter than 2 s does not
+pause (`PAUSE_GRACE_MS`), and after 60 s (`RECONNECT_WAIT_MS`) the match goes on without them,
+their units standing idle until they return. The others see "Paused: waiting for Ben to
+reconnect (0:42)" (`paused` and `resumed` messages).
+
+Restarting the game, or reloading the page, during a match also takes the same seat again: the
+game saves the seat (`net::Seat`) in `online-seat.json` on the desktop and in the browser's storage
+on the web, and the host's page address changes to the match's join link so that a reload rejoins.
 
 ## Not yet
 
-Coming back after a disconnect (the relay already keeps the turn log and sends it to a player who
-returns with their token), a lobby screen, team matches with AI fill, and saving the online match's
-replay from the game.
+A lobby screen, team matches with AI fill, and saving the online match's replay from the game.

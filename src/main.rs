@@ -985,10 +985,11 @@ fn play_online(options: Options, join: &Join) {
     let name = options.name.clone().unwrap_or_else(|| "Player".into());
     let units_hash = BlueprintDb::standard().content_hash();
     println!("connecting to {server}");
-    let online = match sim_engine::net::connect_and_wait(&server, join, &name, units_hash) {
+    let online = match sim_engine::net::connect_and_wait(&server, join, &name, units_hash, saved_token(&server, join)) {
         Ok(online) => online,
         Err(message) => return cannot_start(&format!("the online match cannot start: {message}")),
     };
+    save_seat(&online.seat());
     let map_source = match online.settings.map.resolve(online.settings.per_team) {
         Ok(source) => source,
         Err(message) => return cannot_start(&message),
@@ -1004,7 +1005,7 @@ async fn play_online(options: Options, join: Join) {
     let server = options.online.clone().expect("checked by the caller");
     let name = options.name.clone().unwrap_or_else(|| "Player".into());
     show_status(&format!("Connecting to {server}…"));
-    let mut connecting = match Connecting::start(&server, &join, &name, BlueprintDb::standard().content_hash()) {
+    let mut connecting = match Connecting::start(&server, &join, &name, BlueprintDb::standard().content_hash(), saved_token(&server, &join)) {
         Ok(connecting) => connecting,
         Err(message) => return cannot_start(&message),
     };
@@ -1014,7 +1015,13 @@ async fn play_online(options: Options, join: Join) {
             Ok(Step::Started(online)) => break *online,
             Ok(Step::Waiting(connecting, news)) => {
                 if let Some(Waiting::Joined { match_id, players, capacity }) = news {
-                    let link = web_sys::window().and_then(|window| window.location().href().ok()).map(|href| join_link(&href, &match_id)).unwrap_or_default();
+                    // Reloading the page comes back to this seat, not a new match.
+                    if let Some(seat) = connecting.seat() {
+                        save_seat(&seat);
+                    }
+                    let href = web_sys::window().and_then(|window| window.location().href().ok()).unwrap_or_default();
+                    replace_page_address(&rejoin_link(&href, &match_id));
+                    let link = join_link(&href, &match_id);
                     show_status(&format!("Waiting for players: {players} of {capacity}. Send this link to your opponent: {link}"));
                 }
                 connecting
@@ -1033,12 +1040,57 @@ async fn play_online(options: Options, join: Join) {
 /// This page's address with `host` swapped for `join=<id>`, for the other player.
 #[cfg(target_arch = "wasm32")]
 fn join_link(href: &str, match_id: &str) -> String {
+    let Ok(url) = web_sys::Url::new(&rejoin_link(href, match_id)) else { return String::new() };
+    url.search_params().delete("name");
+    url.href()
+}
+
+/// This page's address with `host` swapped for `join=<id>`, keeping this player's name: the
+/// address to reload this match by.
+#[cfg(target_arch = "wasm32")]
+fn rejoin_link(href: &str, match_id: &str) -> String {
     let Ok(url) = web_sys::Url::new(href) else { return String::new() };
     let params = url.search_params();
     params.delete("host");
     params.set("join", match_id);
-    params.delete("name");
     url.href()
+}
+
+/// Changes the address bar without loading anything.
+#[cfg(target_arch = "wasm32")]
+fn replace_page_address(href: &str) {
+    if let Some(history) = web_sys::window().and_then(|window| window.history().ok()) {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(href));
+    }
+}
+
+/// Where this player's last online seat is kept, so that restarting the game (or reloading the
+/// page) during a match takes the same seat again: `online-seat.json` on the desktop, beside
+/// replays/, and the browser's storage on the web.
+#[cfg(not(target_arch = "wasm32"))]
+const SEAT_FILE: &str = "online-seat.json";
+#[cfg(target_arch = "wasm32")]
+const SEAT_KEY: &str = "calculus-belli-online-seat";
+
+fn save_seat(seat: &sim_engine::net::Seat) {
+    let Ok(text) = serde_json::to_string(seat) else { return };
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = std::fs::write(SEAT_FILE, text);
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten()) {
+        let _ = storage.set_item(SEAT_KEY, &text);
+    }
+}
+
+/// The saved token for joining this match again, if the last seat saved was in it.
+fn saved_token(server: &str, join: &Join) -> Option<String> {
+    let Join::Match(id) = join else { return None };
+    #[cfg(not(target_arch = "wasm32"))]
+    let text = std::fs::read_to_string(SEAT_FILE).ok()?;
+    #[cfg(target_arch = "wasm32")]
+    let text = web_sys::window()?.local_storage().ok()??.get_item(SEAT_KEY).ok()??;
+    let seat: sim_engine::net::Seat = serde_json::from_str(&text).ok()?;
+    (seat.server.trim_end_matches('/') == server.trim_end_matches('/') && seat.match_id == id.trim().to_lowercase()).then_some(seat.token)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1067,10 +1119,19 @@ fn online_banner(ctx: &egui::Context, status: &OnlineStatus) {
     if let Some(tick) = status.desync {
         lines.push((format!("Out of sync since {}:{:02}: the players' games no longer match", tick / 600, tick / 10 % 60), egui::Color32::from_rgb(255, 120, 100)));
     }
+    let clock = |seconds: u64| format!("{}:{:02}", seconds / 60, seconds % 60);
+    let now = web_time::Instant::now();
     if let Some(reason) = &status.ended {
         lines.push((format!("Online match over: {reason}"), egui::Color32::from_rgb(255, 200, 120)));
+    } else if let Some(since) = status.reconnecting {
+        lines.push((format!("Connection lost. Reconnecting… {}", clock(now.saturating_duration_since(since).as_secs())), egui::Color32::from_rgb(255, 200, 120)));
+    } else if !status.paused_for.is_empty() {
+        for (name, until) in &status.paused_for {
+            let left = until.saturating_duration_since(now).as_secs();
+            lines.push((format!("Paused: waiting for {name} to reconnect ({}). The match goes on without them after that.", clock(left)), egui::Color32::from_rgb(255, 200, 120)));
+        }
     } else if !away.is_empty() {
-        lines.push((format!("Disconnected: {}. Their units wait until they return.", away.join(", ")), egui::Color32::from_rgb(255, 200, 120)));
+        lines.push((format!("Disconnected: {}. Their units stand idle until they rejoin.", away.join(", ")), egui::Color32::from_rgb(255, 200, 120)));
     }
     if status.backlog > 5 {
         lines.push((format!("Catching up: {} turns behind", status.backlog), egui::Color32::LIGHT_GRAY));

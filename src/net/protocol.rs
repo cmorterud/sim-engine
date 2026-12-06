@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::replay::MapRef;
 use crate::sim::commands::{PlayerCommand, SimCommand};
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// What a match is played on, chosen by whoever hosts it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +26,14 @@ pub struct PlayerInfo {
     pub slot: u8,
     pub name: String,
     pub connected: bool,
+}
+
+/// A player the match is paused for, and how long it will still wait for them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AwaitedPlayer {
+    pub slot: u8,
+    pub name: String,
+    pub seconds_left: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +95,10 @@ pub enum ServerMessage {
     Ended { reason: String },
     Error { message: String },
     Pong { id: u32 },
+    /// The relay holds the turn clock until these players come back or their wait runs out.
+    Paused { waiting: Vec<AwaitedPlayer> },
+    /// The turn clock runs again.
+    Resumed,
 }
 
 /// This build, as far as playing the same match goes: the unit data and the game's version.

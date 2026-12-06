@@ -877,6 +877,9 @@ impl Inline {
             online.send(std::mem::take(&mut self.pending));
             online.poll(self.world.current_tick);
             let mut ran = false;
+            // Far behind (back from a drop, or joining a match long under way): spend more of
+            // each frame catching up, still drawing now and then to show the progress.
+            let budget = if online.backlog(self.world.current_tick) > 100 { FRAME_TICK_BUDGET * 4 } else { FRAME_TICK_BUDGET };
             for _ in 0..ticks_to_run(online.backlog(self.world.current_tick)) {
                 let Some(commands) = online.next_tick(&self.world, &self.opening) else { break };
                 let tick_started = Instant::now();
@@ -884,7 +887,7 @@ impl Inline {
                 self.tick_micros = tick_started.elapsed().as_micros() as u32;
                 online.ran(&self.world);
                 ran = true;
-                if started.elapsed() > FRAME_TICK_BUDGET {
+                if started.elapsed() > budget {
                     break;
                 }
             }
