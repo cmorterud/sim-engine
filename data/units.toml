@@ -648,7 +648,7 @@ health = 4005
 footprint = 4
 vision = 385
 build_power = 20
-builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t1_light_transport"]
+builds = ["t1_engineer", "t1_air_scout", "t1_interceptor", "t1_bomber", "t1_light_transport"]
 upgrades_to = "air_factory_t2"
 factory_kind = "air"
 
@@ -792,7 +792,7 @@ health = 7975
 footprint = 4
 vision = 480
 build_power = 49
-builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t1_light_transport", "t2_transport"]
+builds = ["t1_engineer", "t2_engineer", "t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t1_light_transport", "t2_transport"]
 upgrades_to = "air_factory_t3"
 factory_kind = "air"
 
@@ -809,7 +809,7 @@ health = 16014
 footprint = 4
 vision = 580
 build_power = 120
-builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_spy_plane", "t3_air_superiority", "t3_strategic_bomber", "t3_heavy_gunship", "t1_light_transport", "t2_transport", "t3_heavy_transport"]
+builds = ["t1_engineer", "t2_engineer", "t3_engineer", "t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_spy_plane", "t3_air_superiority", "t3_strategic_bomber", "t3_heavy_gunship", "t1_light_transport", "t2_transport", "t3_heavy_transport"]
 
 # Hovers over what it attacks and fires down on it. Cost, build time, health, and damage set
 # against the Medium Tank as the inspiration has its gunship against its T1 tank (2026-11-24, [domains], reports/balance/2026-11-24-t2-air-navy.md).
@@ -1068,7 +1068,7 @@ vision = 480
 build_power = 49
 factory_kind = "air"
 support = true
-builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t1_light_transport", "t2_transport"]
+builds = ["t1_engineer", "t2_engineer", "t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t1_light_transport", "t2_transport"]
 upgrades_to = "air_factory_t3_support"
 
 [[unit]]
@@ -1086,7 +1086,7 @@ vision = 580
 build_power = 120
 factory_kind = "air"
 support = true
-builds = ["t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_spy_plane", "t3_air_superiority", "t3_strategic_bomber", "t3_heavy_gunship", "t1_light_transport", "t2_transport", "t3_heavy_transport"]
+builds = ["t1_engineer", "t2_engineer", "t3_engineer", "t1_air_scout", "t1_interceptor", "t1_bomber", "t2_gunship", "t2_fighter_bomber", "t2_torpedo_bomber", "t3_spy_plane", "t3_air_superiority", "t3_strategic_bomber", "t3_heavy_gunship", "t1_light_transport", "t2_transport", "t3_heavy_transport"]
 
 [[unit]]
 id = "power_generator_t2"
@@ -1315,7 +1315,7 @@ vision = 640
 build_power = 20
 factory_kind = "naval"
 on_water = true
-builds = ["t1_frigate", "t1_attack_sub"]
+builds = ["t1_engineer", "t1_frigate", "t1_attack_sub"]
 upgrades_to = "naval_factory_t2"
 
 # A gun for ships and shore, and a twin railgun at aircraft, both muzzles at once. Cost, build
@@ -1373,7 +1373,7 @@ vision = 640
 build_power = 90
 factory_kind = "naval"
 on_water = true
-builds = ["t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t2_torpedo_boat"]
+builds = ["t1_engineer", "t2_engineer", "t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t2_torpedo_boat"]
 upgrades_to = "naval_factory_t3"
 
 [[unit]]
@@ -1391,7 +1391,7 @@ vision = 1000
 build_power = 150
 factory_kind = "naval"
 on_water = true
-builds = ["t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t3_battleship", "t3_battlecruiser", "t3_missile_sub", "t2_torpedo_boat"]
+builds = ["t1_engineer", "t2_engineer", "t3_engineer", "t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t3_battleship", "t3_battlecruiser", "t3_missile_sub", "t2_torpedo_boat"]
 
 [[unit]]
 id = "naval_factory_t2_support"
@@ -1409,7 +1409,7 @@ build_power = 90
 factory_kind = "naval"
 support = true
 on_water = true
-builds = ["t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t2_torpedo_boat"]
+builds = ["t1_engineer", "t2_engineer", "t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t2_torpedo_boat"]
 upgrades_to = "naval_factory_t3_support"
 
 [[unit]]
@@ -1428,7 +1428,7 @@ build_power = 150
 factory_kind = "naval"
 support = true
 on_water = true
-builds = ["t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t3_battleship", "t3_battlecruiser", "t3_missile_sub", "t2_torpedo_boat"]
+builds = ["t1_engineer", "t2_engineer", "t3_engineer", "t1_frigate", "t1_attack_sub", "t2_destroyer", "t2_cruiser", "t2_escort_corvette", "t3_battleship", "t3_battlecruiser", "t3_missile_sub", "t2_torpedo_boat"]
 
 # Two twin gauss cannons, a twin railgun at aircraft, torpedoes, and an anti-torpedo charge.
 # Each twin fires both muzzles at once (the inspiration's MuzzleSalvoDelay of 0). Cost, build time, health,

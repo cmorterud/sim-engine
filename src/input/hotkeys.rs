@@ -37,8 +37,9 @@ pub const SLOT_KEYS: [char; 8] = ['Q', 'E', 'G', 'T', 'C', 'Z', 'V', 'B'];
 /// A builder's structures, in families that share a key, in the order the bar shows them. Each
 /// family lists its members in the order its key steps through them; only those of the level
 /// shown are in the bar, so a key steps through the level's land, air, and naval factories, or
-/// its radar and sonar.
-pub const BUILDER_FAMILIES: [(char, &[&str]); 8] = [
+/// its radar and sonar. Storage is a family of its own, on Q beside the factories' W, apart from
+/// the extractors' E and the generators' S (Cody, 2026-12-07).
+pub const BUILDER_FAMILIES: [(char, &[&str]); 9] = [
     (
         'W',
         &[
@@ -54,8 +55,9 @@ pub const BUILDER_FAMILIES: [(char, &[&str]); 8] = [
             "rig_yard",
         ],
     ),
-    ('E', &["mass_extractor", "mass_extractor_t2", "mass_extractor_t3", "mass_fabricator", "mass_fabricator_t3", "mass_storage"]),
-    ('S', &["power_generator", "power_generator_t2", "power_generator_t3", "geothermal_plant", "energy_storage"]),
+    ('E', &["mass_extractor", "mass_extractor_t2", "mass_extractor_t3", "mass_fabricator", "mass_fabricator_t3"]),
+    ('S', &["power_generator", "power_generator_t2", "power_generator_t3", "geothermal_plant"]),
+    ('Q', &["mass_storage", "energy_storage"]),
     ('D', &["t1_point_defense", "t2_point_defense", "t3_heavy_point_defense", "t1_aa_turret", "t2_flak", "t3_sam", "t1_torpedo_launcher", "t2_torpedo_launcher"]),
     ('A', &["t2_artillery", "t3_artillery", "tactical_missile_launcher", "strategic_missile_launcher"]),
     ('Z', &["radar", "radar_t2", "deep_scan_array", "t1_sonar", "t2_sonar", "stealth_field_generator"]),
@@ -90,14 +92,15 @@ pub fn build_slot(key: &str) -> Option<(Bar, usize)> {
         return Some((Bar::Builder, family));
     }
     Some(match key {
-        // Builders and scouts, then bots, artillery and bombers, anti-air and gunships, tanks,
-        // support, and the rest.
-        "t1_engineer" | "t2_engineer" | "t3_engineer" | "field_rig" | "t1_air_scout" | "t3_spy_plane" => (Factory, 0),
+        // Builders (every factory makes engineers, so they hold the first slot in each bar), then
+        // bots, artillery and bombers, anti-air and gunships, tanks and air scouts, support, and
+        // the rest.
+        "t1_engineer" | "t2_engineer" | "t3_engineer" | "field_rig" => (Factory, 0),
         "tactical_missile" | "strategic_missile" | "strategic_interceptor" => (Factory, 0),
         "t1_light_walker" | "t2_grenadier_walker" | "t3_heavy_walker" | "t1_interceptor" | "t2_torpedo_bomber" | "t3_air_superiority" | "t1_frigate" | "t2_destroyer" | "t3_battleship" => (Factory, 1),
         "t1_light_artillery" | "t2_mobile_missile_launcher" | "t3_mobile_artillery" | "t1_bomber" | "t2_fighter_bomber" | "t3_strategic_bomber" | "t2_cruiser" | "t3_battlecruiser" => (Factory, 2),
         "t1_mobile_aa" | "t2_mobile_flak" | "t2_gunship" | "t3_heavy_gunship" | "t1_attack_sub" | "t2_escort_corvette" | "t3_missile_sub" => (Factory, 3),
-        "t1_medium_tank" | "t2_heavy_tank" | "t3_siege_walker" | "t2_torpedo_boat" => (Factory, 4),
+        "t1_medium_tank" | "t2_heavy_tank" | "t3_siege_walker" | "t2_torpedo_boat" | "t1_air_scout" | "t3_spy_plane" => (Factory, 4),
         "t1_land_scout" | "t2_mobile_shield" | "t1_light_transport" | "t2_transport" | "t3_heavy_transport" => (Factory, 5),
         "t2_assault_hovercraft" => (Factory, 6),
         "t2_combat_engineer" => (Factory, 7),
@@ -285,7 +288,7 @@ pub fn uses_of(letter: char) -> Vec<String> {
         (PATROL, "Patrol (hold for points)"),
         (ASSIST, "Assist"),
         (FORMATION, "Formation move"),
-        (ATTACK_GROUND, "Attack ground"),
+        (ATTACK_GROUND, "Attack (an enemy, or the ground)"),
         (STOP, "Stop"),
         (PAUSE, "Pause work"),
         (DISCHARGE, "Discharge, or launch"),
@@ -294,7 +297,7 @@ pub fn uses_of(letter: char) -> Vec<String> {
         (CLEAR_QUEUE, "Clear queue"),
     ];
     uses.extend(orders.iter().filter(|(key, _)| *key == letter).map(|(_, name)| (*name).to_string()));
-    const FAMILIES: [&str; 8] = ["Factories", "Materiel", "Energy", "Defenses", "Artillery and missiles", "Sensors", "Shields and missile defense", "Airfield and walls"];
+    const FAMILIES: [&str; 9] = ["Factories", "Materiel", "Energy", "Storage", "Defenses", "Artillery and missiles", "Sensors", "Shields and missile defense", "Airfield and walls"];
     uses.extend(BUILDER_FAMILIES.iter().zip(FAMILIES).filter(|((key, _), _)| *key == letter).map(|(_, name)| format!("Build: {name}")));
     uses.extend(SLOT_KEYS.iter().enumerate().filter(|(_, key)| **key == letter).map(|(slot, _)| format!("Factory item {}", slot + 1)));
     if letter == 'N' {
@@ -431,6 +434,7 @@ mod tests {
             assert!(!uses_of(letter).is_empty(), "{letter} does nothing listed");
         }
         assert!(uses_of('E').len() >= 2, "E builds materiel and is a factory slot");
+        assert!(uses_of('Q').contains(&"Build: Storage".to_string()), "Q builds storage");
     }
 
     const ALL_KEYS: [KeyCode; 36] = [
@@ -514,8 +518,10 @@ mod tests {
         same(&["land_factory_t1", "air_factory", "naval_factory", "land_factory_t2_support", "naval_factory_t3_support"], 'W');
         same(&["radar", "t1_sonar", "radar_t2", "t2_sonar", "deep_scan_array"], 'Z');
         same(&["t1_point_defense", "t1_aa_turret", "t2_point_defense", "t2_flak", "t3_heavy_point_defense", "t3_sam"], 'D');
-        same(&["mass_extractor", "mass_storage"], 'E');
-        same(&["power_generator", "geothermal_plant", "energy_storage"], 'S');
+        same(&["mass_extractor", "mass_fabricator"], 'E');
+        same(&["power_generator", "geothermal_plant"], 'S');
+        // Both storages share a key of their own, not the extractors' or the generators'.
+        same(&["mass_storage", "energy_storage"], 'Q');
         // Land comes first, so the key starts on a land factory.
         assert!(builder_family("land_factory_t1").unwrap().1 < builder_family("air_factory").unwrap().1);
         assert!(builder_family("radar").unwrap().1 < builder_family("t1_sonar").unwrap().1);
@@ -588,7 +594,7 @@ mod tests {
         assert_eq!(keys.len(), SLOT_KEYS.len(), "two slots share a key");
         // Every item fits.
         let db = BlueprintDb::standard();
-        assert!(buildable(&db).iter().all(|key| build_slot(key).is_some_and(|(_, slot)| slot < SLOT_KEYS.len())));
+        assert!(buildable(&db).iter().all(|key| build_slot(key).is_some_and(|(bar, slot)| slot < if bar == Bar::Factory { SLOT_KEYS.len() } else { BUILDER_FAMILIES.len() })));
     }
 
     #[test]
