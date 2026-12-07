@@ -216,6 +216,7 @@ fn without_launchers_out_of_reach(ids: &mut Vec<SimId>, click: &RightClick<'_>, 
 
 /// The enemy under the cursor, in sight or on radar, and what it is: a unit, or a contact's
 /// position when it names none (a decoy, which looks the same).
+#[derive(Copy, Clone)]
 pub enum Hovered {
     Unit(SimId, TargetKind),
     Contact(Option<SimId>, [f64; 2], TargetKind),
@@ -254,16 +255,23 @@ pub fn selection_reaches(click: &RightClick<'_>, kind: TargetKind) -> bool {
 /// reach `target` and can hit its kind.
 fn defenses_in_reach(click: &RightClick<'_>, target: &UnitView, kind: TargetKind) -> Vec<SimId> {
     let raw = |value: i32| f64::from(value) / 4096.0;
+    defenses_reaching(click, [raw(target.x), raw(target.y)], raw(target.radius), kind)
+}
+
+/// The selected structures with guns that reach a spot, `radius` short of it, and can hit
+/// what is there: a unit in sight, or a contact on radar, which is attacked as if seen.
+fn defenses_reaching(click: &RightClick<'_>, point: [f64; 2], radius: f64, kind: TargetKind) -> Vec<SimId> {
+    let raw = |value: i32| f64::from(value) / 4096.0;
     click
         .selected
         .iter()
         .filter_map(|id| click.units.binary_search_by_key(id, |unit| unit.id).ok().map(|index| &click.units[index]))
-        .filter(|unit| unit.blueprint != u16::MAX)
+        .filter(|unit| unit.blueprint != u16::MAX && unit.team == click.team)
         .filter(|unit| {
             let def = click.blueprints.get(BlueprintId(unit.blueprint));
             let guns = def.weapon.is_some_and(|weapon| matches!(weapon.kind, WeaponKind::Shell | WeaponKind::Flak));
-            let reach = def.weapon.map_or(0.0, |weapon| weapon.range.to_num::<f64>()) + raw(target.radius);
-            let apart = (raw(unit.x) - raw(target.x)).hypot(raw(unit.y) - raw(target.y));
+            let reach = reach_against(def, kind).unwrap_or(0.0) + radius;
+            let apart = (raw(unit.x) - point[0]).hypot(raw(unit.y) - point[1]);
             def.is_structure() && !def.is_factory() && guns && weapons_reach(def, kind) && apart <= reach
         })
         .map(|unit| unit.id)
@@ -288,13 +296,23 @@ pub fn right_click_orders(click: &RightClick<'_>) -> Vec<SimCommand> {
     let enemy = crate::input::selection::nearest_unit_within(click.units, click.camera, click.team.enemy(), click.cursor, crate::input::selection::TARGET_CLICK_RADIUS_PX);
     // A contact on radar, with nothing in sight there: attacked as if seen. A decoy, which looks
     // the same, is gone to, to find nothing.
-    if enemy.is_none() && !parts.armed.is_empty() {
-        if let Some(Hovered::Contact(unit, at, kind)) = hovered_enemy(click) {
+    let contact = if enemy.is_none() { hovered_enemy(click) } else { None };
+    // Artillery and other gun emplacements fire at a contact in their reach, as they would at a
+    // unit in sight: at a decoy, at its spot, as launchers do.
+    let contact_defenses = match contact {
+        Some(Hovered::Contact(_, at, kind)) => defenses_reaching(click, at, 0.0, kind),
+        _ => Vec::new(),
+    };
+    if !parts.armed.is_empty() || !contact_defenses.is_empty() {
+        if let Some(Hovered::Contact(unit, at, kind)) = contact {
             let mut armed = parts.armed.clone();
             without_launchers_out_of_reach(&mut armed, click, at, 0.0);
             if unit.is_some() {
                 able_to_attack(&mut armed, click, at, 0.0, kind);
             }
+            armed.extend(contact_defenses);
+            armed.sort_unstable();
+            armed.dedup();
             match unit {
                 Some(target) if !armed.is_empty() => commands.push(SimCommand::Attack { units: armed, target }),
                 Some(_) => {}
@@ -307,7 +325,7 @@ pub fn right_click_orders(click: &RightClick<'_>) -> Vec<SimCommand> {
                     let launchers: Vec<SimId> = armed
                         .iter()
                         .copied()
-                        .filter(|id| !parts.mobile.contains(id) && click.units.binary_search_by_key(id, |unit| unit.id).ok().is_some_and(|index| is_launcher(&click.units[index], click.blueprints)))
+                        .filter(|id| !parts.mobile.contains(id) && click.units.binary_search_by_key(id, |unit| unit.id).ok().is_some_and(|index| click.units[index].is_structure || is_launcher(&click.units[index], click.blueprints)))
                         .collect();
                     if !launchers.is_empty() {
                         commands.push(SimCommand::AttackGround { units: launchers, point });
@@ -1804,5 +1822,38 @@ mod tests {
         assert!(map.can_reach(crate::sim::components::MoveClass::Land, [2_100.0, 2_000.0], [2_000.0, 2_000.0], 10.0));
         assert!(!map.can_reach(crate::sim::components::MoveClass::Naval, [9_000.0, 9_000.0], [2_000.0, 2_000.0], 10.0), "the middle of the island is far from any sea");
         assert!(map.can_reach(crate::sim::components::MoveClass::Hover, [9_000.0, 9_000.0], [2_000.0, 2_000.0], 10.0), "a hovercraft goes ashore");
+    }
+
+    /// Heavy artillery, which cannot move and picks its own targets, fires on order at an enemy
+    /// in its reach, whether in sight or only a contact on radar (a decoy's spot is shelled),
+    /// and is refused what stands beyond its reach. It could not be ordered at a radar contact
+    /// at all.
+    #[test]
+    fn heavy_artillery_fires_on_order_at_contacts_and_units_in_reach() {
+        let db = db();
+        let camera = camera();
+        let artillery = db.id("t3_artillery");
+        let reach = db.get(artillery).weapon.expect("a gun").range.to_num::<f64>();
+        let mut units = vec![
+            view(1, Team::Blue, artillery, &db, 2_000.0 - reach + 300.0, 2_000.0),
+            view(2, Team::Blue, artillery, &db, 2_000.0 - reach - 600.0, 2_100.0),
+            view(3, Team::Red, db.id("power_generator"), &db, 2_000.0, 2_200.0),
+        ];
+        units.sort_by_key(|unit| unit.id);
+        let raw = |value: f64| (value * 4096.0) as i32;
+        let contact = |unit: Option<SimId>| crate::sim::world::ContactView { unit, x: raw(2_000.0), y: raw(2_000.0), z: raw(9.0), is_air: false, is_naval: false, is_sub: false, is_structure: true };
+        let at = |selected: &[SimId], contacts: &[crate::sim::world::ContactView], world: [f64; 2]| {
+            let cursor = camera.world_to_screen([world[0], world[1], 9.0]).unwrap();
+            let click = RightClick { selected, units: &units, wrecks: &[], blueprints: &db, team: Team::Blue, camera: &camera, cursor, ground: Some(world), attack_move: false, contacts, surfaced: &[], water: None, reach: None };
+            (right_click_orders(&click), right_click_target(&click))
+        };
+        let blip = [2_000.0, 2_000.0];
+        assert_eq!(at(&[SimId(1)], &[contact(Some(SimId(9)))], blip), (vec![SimCommand::Attack { units: vec![SimId(1)], target: SimId(9) }], Some(PointerTarget::Attack)), "a radar contact in reach");
+        assert_eq!(at(&[SimId(1), SimId(2)], &[contact(Some(SimId(9)))], blip).0, [SimCommand::Attack { units: vec![SimId(1)], target: SimId(9) }], "the far one keeps to its own targets");
+        assert_eq!(at(&[SimId(1)], &[contact(None)], blip).0, [SimCommand::AttackGround { units: vec![SimId(1)], point: Vec2Fp::new(Fp::from_num(2_000.0), Fp::from_num(2_000.0)) }], "a decoy's spot");
+        let (orders, pointer) = at(&[SimId(2)], &[contact(Some(SimId(9)))], blip);
+        assert!(orders.is_empty());
+        assert_eq!(pointer, Some(PointerTarget::OutOfReach));
+        assert_eq!(at(&[SimId(1)], &[], [2_000.0, 2_200.0]).0, [SimCommand::Attack { units: vec![SimId(1)], target: SimId(3) }], "a unit in sight");
     }
 }

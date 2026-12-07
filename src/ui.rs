@@ -744,6 +744,19 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     }
 }
 
+/// The orders for gun emplacements, which cannot move: fire at a spot, and stop. They pick
+/// their own targets otherwise; a right-click on an enemy in reach focuses them on it.
+fn structure_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, actions: &mut Vec<UiAction>) {
+    let order = ArmedOrder::AttackGround;
+    let key = hotkeys::key_name(order.letter());
+    if glyph_button(ui, order_glyph(order), &key, armed == Some(order), &format!("[{key}] {}\n{}", order.name(), order.description())).clicked() {
+        actions.push(UiAction::Arm(order));
+    }
+    if glyph_button(ui, Glyph::Stop, &hotkeys::key_name(hotkeys::STOP), false, &format!("[{}] Stop\nDrop all orders.", hotkeys::key_name(hotkeys::STOP))).clicked() {
+        actions.push(UiAction::Stop);
+    }
+}
+
 /// The Launch button: a missile, its key, and the missiles stowed out of how many fit, which
 /// turns dim with none stowed.
 fn launch_button(ui: &mut egui::Ui, armed: Option<ArmedOrder>, (stowed, room): (u32, u32), actions: &mut Vec<UiAction>) {
@@ -2706,6 +2719,8 @@ pub fn command_panel(ctx: &egui::Context, snapshot: &SimSnapshot, selected: &[Si
                         launch: !launching.is_empty(),
                     };
                     unit_order_buttons(ui, armed, &offers, actions);
+                } else if has_weapons(snapshot, selected, db) {
+                    structure_order_buttons(ui, armed, actions);
                 }
                 if !launching.is_empty() {
                     launch_button(ui, armed, missiles_stowed(snapshot, &launching, db), actions);
