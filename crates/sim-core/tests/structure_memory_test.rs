@@ -127,7 +127,7 @@ fn a_remembered_structure_can_be_fired_at_unseen() {
 }
 
 /// Destroyed out of sight, it stays on the map until Blue sees the spot, but nothing fires at it
-/// of its own accord. An order to attack it fires at the spot.
+/// of its own accord. An order to attack it fires at the spot, until the spot is seen empty.
 #[test]
 fn a_structure_destroyed_out_of_sight_stays_until_the_spot_is_seen() {
     let mut world = foggy_world();
@@ -161,6 +161,10 @@ fn a_structure_destroyed_out_of_sight_stays_until_the_spot_is_seen() {
     run(&mut world, 10);
     assert!(blue_sees(&world, generator).is_none(), "seen gone, it is forgotten");
     assert!(world.known_structures[Team::Blue.index()].is_empty());
+    // And the order with it: nothing is left there to fire at.
+    let ground = world.ecs.get::<&Combat>(world.unit_entity(artillery).unwrap()).unwrap().ground_target;
+    assert_eq!(ground, None, "seen gone, the attack on it is dropped");
+    assert_eq!(shots(&mut world, artillery, 100), 0, "and it stops firing at the empty spot");
 }
 
 /// Found only on radar, a structure stays as an unidentified contact once the radar is gone, and
