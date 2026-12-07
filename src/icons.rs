@@ -12,6 +12,15 @@
 //! - The tab holds one to three upright bars, white, yellow, and orange, so the level reads by
 //!   count or by color. It is dark, so it reads the same on any ground.
 //!
+//! On the map an icon is solid (`map_shapes`): its frame filled with its player's color, its mark
+//! near black, and a thin near-black keyline round the outside. Light ground meets the dark
+//! keyline and dark ground the bright fill, so its outline stands out by at least 3:1 (the
+//! accessibility guidelines' least for shapes that carry meaning) on lit land, water, fog, and off
+//! the map, whatever the player's color (a test checks). Until 2026-12-07 map icons were dark
+//! frames outlined in the player's color, which stood out from lit land and water by only 1.1 to
+//! 1.7:1, and they were a quarter larger. Build bars keep that look (`shapes`), on their dark
+//! buttons.
+//!
 //! All are vector shapes, drawn in code, so they stay sharp at any size and need no image files.
 //! Until 2026-11-20 every kind of unit had a small picture of its own (a turret, a funnel, an
 //! arrowhead), which blurred together at map size, and the tech level was small white dots.
@@ -51,10 +60,11 @@ pub enum Frame {
 pub const ICON_ALTITUDE: f64 = 1_200.0;
 /// The area round a unit's icon where a click picks it, in points from its center: half its
 /// width, and how far it reaches above and below, the tech tab being beneath. Enough to take in
-/// every icon, its frame and tech tab, whatever its kind (a test checks).
-pub const HIT_HALF_WIDTH_PT: f64 = 15.0;
-pub const HIT_ABOVE_PT: f64 = 15.0;
-pub const HIT_BELOW_PT: f64 = 22.5;
+/// every icon, its frame, keyline, and tech tab, whatever its kind (a test checks). Shrunk with
+/// the icons on 2026-12-07, from 15, 15, and 22.5.
+pub const HIT_HALF_WIDTH_PT: f64 = 13.0;
+pub const HIT_ABOVE_PT: f64 = 12.5;
+pub const HIT_BELOW_PT: f64 = 18.5;
 
 /// One look on the map: units sharing it share frame and mark, and differ by tech level.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -690,13 +700,36 @@ pub fn role_header_shapes(rect: Rect, icon: Icon, symbol: bool) -> Vec<Shape> {
 
 /// Half the height, in points, of an icon on the map: large enough that its mark reads without
 /// squinting, and the command rigs larger still. Made a quarter larger on 2026-11-20, then a
-/// quarter smaller than that, which left them a little under their first size.
+/// quarter smaller than that, which left them a little under their first size; a fifth smaller
+/// again on 2026-12-07 (from 9.8, 8.9, and 8.45), when they became solid, which reads at a
+/// smaller size than an outline.
 pub const fn map_half(icon: Icon) -> f32 {
     match icon.frame() {
-        Frame::Commander => 9.8,
-        Frame::Factory | Frame::Structure => 8.9,
-        _ => 8.45,
+        Frame::Commander => 7.85,
+        Frame::Factory | Frame::Structure => 7.1,
+        _ => 6.75,
     }
+}
+
+/// How wide, in points, the near-black keyline round a map icon shows outside its frame, and
+/// round a selected one, in white.
+pub const KEYLINE_PT: f32 = 1.2;
+pub const SELECTED_KEYLINE_PT: f32 = 1.6;
+/// The keyline's near black, and the map icon's mark's.
+pub const INK: Color32 = Color32::from_rgb(14, 16, 20);
+
+/// How a unit's icon is drawn on the map.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum MapLook {
+    /// Solid in its player's color, with a near-black mark and keyline.
+    Plain,
+    /// Solid, with a white keyline, wider: one of the person's selection. Until 2026-12-07 a
+    /// selected icon turned pale green, losing its player's color.
+    Selected,
+    /// Hollow: a dark frame outlined in its player's color, with its mark in that color. A
+    /// structure remembered out of sight, which may be gone. Until 2026-12-07 it was drawn
+    /// dimmer, which cost it its contrast.
+    Remembered,
 }
 
 /// How far the frame reaches above and below its center, as shares of `half`.
@@ -720,14 +753,15 @@ const BAR_GAP: f32 = 0.24;
 const TAB_MARGIN: f32 = 0.2;
 const TAB_GAP: f32 = 1.0;
 
-/// How far, in points, an icon with `half` and its tech tab reach below its center.
+/// How far, in points, a map icon with `half`, its keyline, and its tech tab reach below its
+/// center (`map_shapes`).
 pub fn reach_below(icon: Icon, half: f32, tier: u8) -> f32 {
     let frame = half * frame_reach(icon.frame()).1;
     if tier == 0 || icon.frame() == Frame::Munition {
-        // With half its outline's width.
-        frame + (half / 4.5).clamp(1.2, 3.0) * 0.5
+        // Out to the widest keyline, outside a remembered icon's outline.
+        frame + (half / 4.5).clamp(1.2, 3.0) * 0.5 + SELECTED_KEYLINE_PT
     } else {
-        frame + TAB_GAP + half * (BAR_HEIGHT + TAB_MARGIN * 2.0) + 1.0
+        frame + KEYLINE_PT + TAB_GAP + half * (BAR_HEIGHT + TAB_MARGIN * 2.0) + 1.0
     }
 }
 
@@ -869,6 +903,54 @@ pub fn shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32) -> 
     draw_mark(&mut out, at(0.0, down), half * size, mark, extra, stroke);
     if tier > 0 && frame != Frame::Munition {
         rank_tab(&mut out, Pos2::new(center.x, center.y + half * frame_reach(frame).1 + TAB_GAP), half, tier, color);
+    }
+    out
+}
+
+/// Draws a unit's icon on the map (`map_shapes`).
+pub fn draw_map(painter: &Painter, center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32, look: MapLook) {
+    for shape in map_shapes(center, half, icon, tier, color, look) {
+        painter.add(shape);
+    }
+}
+
+/// The shapes of a unit's icon on the map: its frame filled with `color`, its mark in near black,
+/// a keyline round the outside, and its tech tab beneath; or hollow, for `MapLook::Remembered`.
+/// One more shape a frame part than `shapes`, for the keyline.
+pub fn map_shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32, look: MapLook) -> Vec<Shape> {
+    let width = (half / 4.5).clamp(1.2, 3.0);
+    let (key, key_color) = match look {
+        MapLook::Selected => (SELECTED_KEYLINE_PT, Color32::WHITE),
+        MapLook::Plain | MapLook::Remembered => (KEYLINE_PT, INK),
+    };
+    let (fill, edge, ink) = match look {
+        MapLook::Remembered => (Color32::from_rgba_unmultiplied(color.r() / 6, color.g() / 6, color.b() / 6, 235), Stroke::new(width, color), color),
+        MapLook::Plain | MapLook::Selected => (color, Stroke::NONE, INK),
+    };
+    let frame = icon.frame();
+    let at = |x: f32, y: f32| center + Vec2::new(x * half, y * half);
+    let mut out = Vec::new();
+    // The keyline: a stroke along the outline, twice as wide as it shows, half of it then covered
+    // by the frame drawn over it. Outside an outlined frame, it starts at the outline's edge.
+    let keyline = Stroke::new(edge.width + key * 2.0, key_color);
+    for part in parts(frame) {
+        out.push(Shape::convex_polygon(part.into_iter().map(|(x, y)| at(x, y)).collect(), Color32::TRANSPARENT, keyline));
+    }
+    if frame == Frame::Commander {
+        out.push(Shape::circle_stroke(at(0.0, -0.72), half * 0.45, keyline));
+    }
+    for part in parts(frame) {
+        out.push(Shape::convex_polygon(part.into_iter().map(|(x, y)| at(x, y)).collect(), fill, edge));
+    }
+    if frame == Frame::Commander {
+        out.push(Shape::circle_filled(at(0.0, -0.72), half * 0.45, fill));
+        out.push(Shape::circle_stroke(at(0.0, -0.72), half * 0.45, edge));
+    }
+    let (down, size) = mark_place(frame);
+    let (mark, extra) = icon.mark();
+    draw_mark(&mut out, at(0.0, down), half * size, mark, extra, Stroke::new(width, ink));
+    if tier > 0 && frame != Frame::Munition {
+        rank_tab(&mut out, Pos2::new(center.x, center.y + half * frame_reach(frame).1 + KEYLINE_PT + TAB_GAP), half, tier, color);
     }
     out
 }
@@ -1201,7 +1283,7 @@ mod tests {
         for icon in Icon::ALL {
             for tier in 0..=4 {
                 let mut bounds = Rect::NOTHING;
-                for shape in shapes(Pos2::ZERO, map_half(icon), icon, tier, Color32::WHITE) {
+                for shape in map_shapes(Pos2::ZERO, map_half(icon), icon, tier, Color32::WHITE, MapLook::Selected).into_iter().chain(map_shapes(Pos2::ZERO, map_half(icon), icon, tier, Color32::WHITE, MapLook::Remembered)) {
                     bounds = bounds.union(shape.visual_bounding_rect());
                 }
                 let (width, above, below) = (HIT_HALF_WIDTH_PT as f32, HIT_ABOVE_PT as f32, HIT_BELOW_PT as f32);

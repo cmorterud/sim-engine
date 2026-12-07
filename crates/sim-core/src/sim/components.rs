@@ -282,6 +282,23 @@ pub enum BuildTask {
     Capture { target: SimId },
     /// Walk somewhere as part of a queue. Until `started`, this task holds the route's reference.
     Walk { order: Order, started: bool },
+    /// The player's Repair order: help finish the one thing `target` is making or mending, then
+    /// stop. Its construction, upgrade or enhancement; the item its factory is building now, not
+    /// the ones after; the site a builder is building now; or, damaged, mending it to full
+    /// health. Assist, unlike it, stays with the target and helps whatever it starts next.
+    Finish { target: SimId, job: FinishJob },
+}
+
+/// How far a Repair order (`BuildTask::Finish`) has got with its target.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FinishJob {
+    /// Not yet looked at, in reach.
+    Unseen,
+    /// On its construction, upgrade or enhancement: done once that is.
+    Work,
+    /// On a factory's item, which had this progress (its bits) when last looked at: done once the
+    /// progress goes back, as the item is finished and the next one starts.
+    Item { progress: i64 },
 }
 
 impl BuildTask {
@@ -1106,6 +1123,12 @@ pub struct Builder {
     pub arms: u8,
     /// Whether it stood at its work this tick, with its arms out or reaching out.
     pub arms_held: bool,
+    /// Its post in the ring of builders round a structure it helps, and the structure: claimed
+    /// when it sets out to it from out of reach, so that a crowd settles round the structure in
+    /// a formation, each at a spot of its own, rather than all pushing for the nearest edge. It
+    /// works from its post even beyond its build range. Held only while its task is on that
+    /// structure.
+    pub post: Option<(SimId, Vec2Fp)>,
 }
 
 #[derive(Clone, Debug)]

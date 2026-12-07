@@ -134,6 +134,7 @@ Destroy the enemy commander to win. Yours explodes if it dies, and your whole te
 | O, with a cloaking commander selected | Switch its cloak on or off, when nothing selected can be paused |
 | U | Upgrade a factory or a materiel extractor to its next tier, or a radar to a deep scan array |
 | Ctrl (or Cmd) + T, then left-click | Teleport a commander that has a teleporter, to open ground you can see or have on radar |
+| R, with builders selected, then left-click | Repair: the selected builders help finish the one thing a friendly unit or structure is building, upgrading or mending now (a site, the unit its factory is making, the structure a builder is on, or its damage), then stop. Assist (Y) stays and helps with whatever comes next |
 | Ctrl (or Cmd) + C, then left-click | Capture an enemy unit or structure with the selected builders, in half its build time for its energy cost. Right-clicking an enemy with engineers alone does it too. Commanders cannot be captured |
 | Ctrl (or Cmd) + K | Self-destruct the selected units in 5 seconds, leaving no debris. Press again to stop |
 | Right-click your transport with land units selected | Board it: it flies to them, and they get in while there is room |

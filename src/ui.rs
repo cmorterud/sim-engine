@@ -78,6 +78,8 @@ pub enum ArmedOrder {
     Teleport,
     /// Not on a letter: Ctrl+C, for builders.
     Capture,
+    /// R, shared with a factory's Repeat, for builders.
+    Repair,
     /// Not on a letter: Ctrl+U, for transports with something on board.
     Unload,
     /// L, shared with Discharge, for missile launchers, structures as well as the submarine.
@@ -100,6 +102,7 @@ impl ArmedOrder {
             Self::Discharge => hotkeys::DISCHARGE,
             Self::Teleport => 'T',
             Self::Capture => 'C',
+            Self::Repair => hotkeys::REPAIR,
             Self::Unload => 'U',
             Self::Launch => hotkeys::LAUNCH,
             Self::Spread => 'F',
@@ -117,6 +120,7 @@ impl ArmedOrder {
             Self::Discharge => "Discharge",
             Self::Teleport => "Teleport",
             Self::Capture => "Capture",
+            Self::Repair => "Repair",
             Self::Unload => "Unload",
             Self::Launch => "Launch",
             Self::Spread => "Spread attack",
@@ -133,6 +137,7 @@ impl ArmedOrder {
             Self::Assist => "Stay with a friendly unit and protect it. Builders also help it build.",
             Self::Discharge => "Needs 7,500 energy in store. Spends what destroys the toughest enemy where it lands, 6 energy a point of damage, up to 90% of the store and 15,000 damage. Does 400 to commanders and 800 to structures.",
             Self::Teleport => "Charge up, standing still, and jump to a spot you can see or have on radar. Costs a great deal of energy, more the farther it goes, and aborts if the energy runs out. Lands on enemy units destroy them.",
+            Self::Repair => "Help finish the one thing a friendly unit or structure is building, upgrading or mending, then stop: a site, the unit its factory is making now, the structure a builder is on now, or its damage. Assist, unlike it, stays and helps with whatever comes next.",
             Self::Capture => "Take over an enemy unit or structure, in half its build time at your builders' build power, for its energy cost. Stopping starts it over. Commanders cannot be captured.",
             Self::Unload => "Fly there and set down everything on board around the spot. To load, select land units and right-click the transport.",
             Self::Launch => "Fire stowed missiles at an enemy or a spot on the ground, from the selected launchers that reach it. A strategic missile goes once for each order; a tactical launcher keeps firing at its target until it is gone or given another order. Right-clicking an enemy launches too.",
@@ -151,6 +156,7 @@ impl ArmedOrder {
             Self::Assist => "Assist: left-click a friendly unit. Right-click or Esc to cancel.",
             Self::Discharge => "Discharge: left-click an enemy. Right-click or Esc to cancel.",
             Self::Teleport => "Teleport: left-click open ground you can see or have on radar. Right-click or Esc to cancel.",
+            Self::Repair => "Repair: left-click a friendly unit or structure that is being built, damaged, or building something. Right-click or Esc to cancel.",
             Self::Capture => "Capture: left-click an enemy unit or structure. Right-click or Esc to cancel.",
             Self::Unload => "Unload: left-click where to set the cargo down. Right-click or Esc to cancel.",
             Self::Launch => "Launch: left-click an enemy or a spot on the ground. Right-click or Esc to cancel.",
@@ -714,6 +720,7 @@ const fn order_glyph(order: ArmedOrder) -> Glyph {
         ArmedOrder::Discharge => Glyph::Discharge,
         ArmedOrder::Teleport => Glyph::Teleport,
         ArmedOrder::Capture => Glyph::Capture,
+        ArmedOrder::Repair => Glyph::Repair,
         ArmedOrder::Unload => Glyph::Unload,
         ArmedOrder::Launch => Glyph::Launch,
         ArmedOrder::Spread => Glyph::Spread,
@@ -741,6 +748,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     }
     arm(ui, ArmedOrder::Spread, "^F");
     if capture {
+        arm(ui, ArmedOrder::Repair, &hotkeys::key_name(hotkeys::REPAIR));
         arm(ui, ArmedOrder::Capture, "^C");
     }
     if teleport {
@@ -1250,6 +1258,10 @@ pub fn hotkey_action(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintD
         }
     }
     let is_key = |blueprint: BlueprintId| blueprint_hotkey(&db.get(blueprint).key) == Some(letter);
+    // R repairs with builders, unless a factory is selected, whose R repeats its queue.
+    if letter == hotkeys::REPAIR && has_mobile_builders(snapshot, selected, db) && factory_menu(snapshot, selected, db).is_none() {
+        return Some(UiAction::Arm(ArmedOrder::Repair));
+    }
     // With a factory selected, the build keys are its bar's, and a builder's bar is not shown.
     let Some(menu) = factory_menu(snapshot, selected, db) else {
         let options = builder_options(snapshot, selected, db);
@@ -1597,7 +1609,7 @@ fn task_icon(task: &BuildTask) -> ChipIcon {
         BuildTask::Build { blueprint, .. } => ChipIcon::Item(blueprint),
         BuildTask::Assist { .. } => ChipIcon::Order(Glyph::Assist),
         BuildTask::Reclaim { .. } => ChipIcon::Order(Glyph::Reclaim),
-        BuildTask::Repair { .. } => ChipIcon::Order(Glyph::Repair),
+        BuildTask::Repair { .. } | BuildTask::Finish { .. } => ChipIcon::Order(Glyph::Repair),
         BuildTask::Capture { .. } => ChipIcon::Order(Glyph::Capture),
         BuildTask::Walk { order, .. } => ChipIcon::Order(if order.kind == OrderKind::AttackMove { Glyph::AttackMove } else { Glyph::Move }),
     }
@@ -1609,7 +1621,7 @@ pub fn task_name(task: &BuildTask, db: &BlueprintDb) -> String {
         BuildTask::Build { blueprint, .. } => db.get(blueprint).name.clone(),
         BuildTask::Assist { .. } => "Assist".to_string(),
         BuildTask::Reclaim { .. } => "Reclaim".to_string(),
-        BuildTask::Repair { .. } => "Repair".to_string(),
+        BuildTask::Repair { .. } | BuildTask::Finish { .. } => "Repair".to_string(),
         BuildTask::Capture { .. } => "Capture".to_string(),
         BuildTask::Walk { order, .. } => if order.kind == OrderKind::AttackMove { "Attack-move" } else { "Move" }.to_string(),
     }
@@ -3402,6 +3414,18 @@ pub fn draw_target_pointer(ctx: &egui::Context) {
     }
 }
 
+/// The armed order's glyph, small, below and to the right of the crosshair, so that the pointer
+/// says what a click does: for Repair, which would otherwise look like Assist.
+pub fn draw_armed_pointer(ctx: &egui::Context, order: ArmedOrder) {
+    let Some(at) = ctx.pointer_hover_pos() else {
+        return;
+    };
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("armed pointer")));
+    let rect = egui::Rect::from_min_size(at + Vec2::new(10.0, 10.0), Vec2::splat(18.0));
+    painter.rect_filled(rect.expand(2.0), 3.0, Color32::from_black_alpha(170));
+    hud::draw_glyph(&painter, rect, order_glyph(order));
+}
+
 /// Half the side of the red target's square of corner brackets, in points.
 const TARGET_HALF: f32 = 13.0;
 /// How long each arm of a corner bracket is, in points.
@@ -4605,11 +4629,11 @@ pub fn draw_deposit_markers(ctx: &egui::Context, camera: &Camera, heights: &crat
     }
 }
 
-/// Draws a unit's icon on the map: its kind's symbol in its frame, in the team's color, or pale
-/// green when selected, with a dot beneath for each tech level.
-fn draw_icon(painter: &egui::Painter, center: Pos2, key: &str, tier: u8, color: Color32, selected: bool) {
+/// Draws a unit's icon on the map: its kind's frame and mark, solid in its player's color, with
+/// its tech tab beneath (`icons::map_shapes`).
+fn draw_icon(painter: &egui::Painter, center: Pos2, key: &str, tier: u8, color: Color32, look: icons::MapLook) {
     let icon = Icon::for_key(key);
-    icons::draw(painter, center, icons::map_half(icon), icon, tier, if selected { Color32::from_rgb(170, 255, 170) } else { color });
+    icons::draw_map(painter, center, icons::map_half(icon), icon, tier, color, look);
 }
 
 /// How far along one of the viewer's own upgrades is, from 0 to 1: an enhancement, an upgrade in
@@ -4689,10 +4713,15 @@ pub fn world_overlay(ctx: &egui::Context, camera: &Camera, snapshot: &SimSnapsho
         let icon_top = icon_half * icons::frame_reach(icon.frame()).0;
         let icon_bottom = icons::reach_below(icon, icon_half, blueprint.tier);
         if show_icons {
-            // A structure remembered out of sight shows dimmer, as it may be gone.
-            let color = palette.unit(unit.team, unit.owner, unit.ally).ui;
-            let color = if unit.remembered { color.gamma_multiply(0.55) } else { color };
-            draw_icon(&painter, center, &blueprint.key, blueprint.tier, color, is_selected);
+            // A structure remembered out of sight shows hollow, as it may be gone.
+            let look = if is_selected {
+                icons::MapLook::Selected
+            } else if unit.remembered {
+                icons::MapLook::Remembered
+            } else {
+                icons::MapLook::Plain
+            };
+            draw_icon(&painter, center, &blueprint.key, blueprint.tier, palette.unit(unit.team, unit.owner, unit.ally).ui, look);
         }
         // Commanders carry their side's name, underlined in its color, so they can be found.
         if blueprint.is_commander() {
@@ -5224,7 +5253,8 @@ mod tests {
         assert_eq!(hotkey_action(&current, &[], &db, 'E', BuildTiers::default(), None), None, "nothing is selected");
         assert_eq!(hotkey_action(&current, &[SimId(12)], &db, 'E', BuildTiers::default(), None), None, "a bot cannot build");
         assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'N', BuildTiers::default(), None), None, "nothing in that slot at T1");
-        assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'R', BuildTiers::default(), None), None, "a commander has no repeat");
+        assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'R', BuildTiers::default(), None), Some(UiAction::Arm(ArmedOrder::Repair)), "a commander has no repeat, so R repairs");
+        assert_eq!(hotkey_action(&current, &[SimId(12)], &db, 'R', BuildTiers::default(), None), None, "a bot can neither repeat nor repair");
         let factories = mixed_factories(&db);
         let tank_level = BuildTiers { builder: None, factory: Some(2) };
         let bot = UiAction::Queue { factories: vec![SimId(1)], blueprint: db.id("t1_light_walker"), selected_count: 1, count: 1 };

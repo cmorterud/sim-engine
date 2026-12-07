@@ -1233,8 +1233,12 @@ pub fn unit_look(key: &str) -> UnitLook {
         "geothermal_plant" => look(Shape::GeothermalPlant, Some([0.85, 0.60, 0.25]), 0.7),
         "mass_fabricator" => look(Shape::Fabricator, Some([0.40, 0.95, 0.85]), 1.0),
         "mass_fabricator_t3" => look(Shape::FabricatorT3, Some([0.70, 0.45, 1.00]), 0.8),
-        "t2_engineer" => UnitLook { base: Some(Shape::EngineerHull), length: 23.0, ..look(Shape::EngineerT2, Some(ENGINEER_YELLOW), 1.0) },
-        "t3_engineer" => UnitLook { base: Some(Shape::EngineerHull), length: 33.0, ..look(Shape::EngineerT3, Some(ENGINEER_YELLOW), 1.0) },
+        // About their bodies' size, as the T1 Engineer is drawn, which puts the T3 Engineer at
+        // about twice the T1's footprint (Cody, 2026-12-07: it was drawn 33 long, more than three
+        // times the T1's footprint, and looked huge). The T3's 25, a little under its body's 26,
+        // keeps it apart from the Heavy Tank from above.
+        "t2_engineer" => UnitLook { base: Some(Shape::EngineerHull), ..look(Shape::EngineerT2, Some(ENGINEER_YELLOW), 1.0) },
+        "t3_engineer" => UnitLook { base: Some(Shape::EngineerHull), length: 25.0, ..look(Shape::EngineerT3, Some(ENGINEER_YELLOW), 1.0) },
         "land_factory_t3" => look(Shape::FactoryT3, Some([0.10, 0.10, 0.20]), 0.85),
         "t1_engineer" => UnitLook {
             base: Some(Shape::EngineerHull),
@@ -2874,6 +2878,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The T3 Engineer is drawn with about twice the T1 Engineer's footprint, and the T2's in
+    /// between (Cody, 2026-12-07).
+    #[test]
+    fn the_t3_engineer_has_twice_the_t1_engineers_footprint() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let set = super::super::meshes::MeshSet::build();
+        let area = |key: &str| {
+            let (length, ratio) = footprint(&set, &looks[usize::from(db.id(key).0)]);
+            length * length / ratio
+        };
+        let (t1, t2, t3) = (area("t1_engineer"), area("t2_engineer"), area("t3_engineer"));
+        assert!((1.8..=2.3).contains(&(t3 / t1)), "the T3 Engineer covers {:.2} times the T1's ground", t3 / t1);
+        assert!(t1 < t2 && t2 < t3, "the T2 Engineer is between them");
     }
 
     /// The two pairs of aircraft that once looked alike from above stay apart: the air

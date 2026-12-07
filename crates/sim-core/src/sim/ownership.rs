@@ -53,6 +53,7 @@ impl SimWorld {
             | SimCommand::Assist { units, .. }
             | SimCommand::Reclaim { units, .. }
             | SimCommand::Repair { units, .. }
+            | SimCommand::Finish { units, .. }
             | SimCommand::Capture { units, .. }
             | SimCommand::Upgrade { units }
             | SimCommand::CancelTask { units, .. }
