@@ -218,10 +218,15 @@ fn main() {
         unit.built_permille = 400;
     }
     // Each factory shows the first thing it builds in its bay, two thirds done, and gets a close-up.
+    // Every factory builds engineers, so air and naval factories skip them, to show their own kind.
     for unit in &mut snapshot.units {
         let made = blueprints.get(sim_engine::sim::blueprints::BlueprintId(unit.blueprint));
         if made.is_factory() {
-            unit.assembling = made.builds.iter().find(|item| !blueprints.get(**item).is_factory()).map(|item| (item.0, 660, u8::from(made.on_water)));
+            let own_kind = |item: &&sim_engine::sim::blueprints::BlueprintId| {
+                let item = blueprints.get(**item);
+                !item.is_factory() && (made.factory_kind == Some(sim_engine::sim::blueprints::FactoryKind::Land) || item.class != sim_engine::sim::blueprints::UnitClass::Engineer)
+            };
+            unit.assembling = made.builds.iter().find(own_kind).or_else(|| made.builds.iter().find(|item| !blueprints.get(**item).is_factory())).map(|item| (item.0, 660, u8::from(made.on_water)));
             let (x, y, radius) = (f64::from(unit.x) / 4096.0, f64::from(unit.y) / 4096.0, f64::from(unit.radius) / 4096.0);
             if unit.team == Team::Blue && rows.iter().all(|row| row.0 != format!("{}_bay", made.key)) {
                 rows.push((format!("{}_bay", made.key), [x, y], radius * 5.0, 0.0));

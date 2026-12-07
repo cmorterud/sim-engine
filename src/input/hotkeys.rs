@@ -90,14 +90,15 @@ pub fn build_slot(key: &str) -> Option<(Bar, usize)> {
         return Some((Bar::Builder, family));
     }
     Some(match key {
-        // Builders and scouts, then bots, artillery and bombers, anti-air and gunships, tanks,
-        // support, and the rest.
-        "t1_engineer" | "t2_engineer" | "t3_engineer" | "field_rig" | "t1_air_scout" | "t3_spy_plane" => (Factory, 0),
+        // Builders (every factory makes engineers, so they hold the first slot in each bar), then
+        // bots, artillery and bombers, anti-air and gunships, tanks and air scouts, support, and
+        // the rest.
+        "t1_engineer" | "t2_engineer" | "t3_engineer" | "field_rig" => (Factory, 0),
         "tactical_missile" | "strategic_missile" | "strategic_interceptor" => (Factory, 0),
         "t1_light_walker" | "t2_grenadier_walker" | "t3_heavy_walker" | "t1_interceptor" | "t2_torpedo_bomber" | "t3_air_superiority" | "t1_frigate" | "t2_destroyer" | "t3_battleship" => (Factory, 1),
         "t1_light_artillery" | "t2_mobile_missile_launcher" | "t3_mobile_artillery" | "t1_bomber" | "t2_fighter_bomber" | "t3_strategic_bomber" | "t2_cruiser" | "t3_battlecruiser" => (Factory, 2),
         "t1_mobile_aa" | "t2_mobile_flak" | "t2_gunship" | "t3_heavy_gunship" | "t1_attack_sub" | "t2_escort_corvette" | "t3_missile_sub" => (Factory, 3),
-        "t1_medium_tank" | "t2_heavy_tank" | "t3_siege_walker" | "t2_torpedo_boat" => (Factory, 4),
+        "t1_medium_tank" | "t2_heavy_tank" | "t3_siege_walker" | "t2_torpedo_boat" | "t1_air_scout" | "t3_spy_plane" => (Factory, 4),
         "t1_land_scout" | "t2_mobile_shield" | "t1_light_transport" | "t2_transport" | "t3_heavy_transport" => (Factory, 5),
         "t2_assault_hovercraft" => (Factory, 6),
         "t2_combat_engineer" => (Factory, 7),

@@ -1055,3 +1055,51 @@ fn a_bomb_bursts_on_the_waters_surface() {
     assert!(lowest >= water - Fp::ONE, "a bomb sank to {lowest}, below the water at {water}");
     assert!(world.unit_health(frigate).is_none_or(|health| health < full), "the bombs never hurt the frigate");
 }
+
+/// Every factory makes the engineers of its tier, just as a land factory does (Cody,
+/// 2026-12-07): the same cost and build time, finished on the same tick. Engineers hover, so one
+/// made in a dock rolls out of the slip onto the water and drives ashore to its rally point.
+#[test]
+fn naval_and_air_factories_build_engineers_as_land_factories_do() {
+    let mut world = lake_world();
+    let engineer = world.blueprints.id("t1_engineer");
+    let naval = world.spawn_finished_structure(world.blueprints.id("naval_factory"), Team::Blue, 75, 50).expect("on deep water");
+    let land = world.spawn_finished_structure(world.blueprints.id("land_factory_t1"), Team::Blue, 30, 150).expect("on land");
+    let air = world.spawn_finished_structure(world.blueprints.id("air_factory"), Team::Blue, 30, 200).expect("on land");
+    // Ashore, west of the lake.
+    let rally = point(1_000, 1_000);
+    let mass_before = world.economies[0].mass;
+    world.advance_tick(&[
+        SimCommand::SetRally { factory: naval, point: rally },
+        SimCommand::QueueUnit { factory: naval, blueprint: engineer, count: 1 },
+        SimCommand::QueueUnit { factory: land, blueprint: engineer, count: 1 },
+        SimCommand::QueueUnit { factory: air, blueprint: engineer, count: 1 },
+    ]);
+    // A T1 factory cannot make a T2 engineer, whichever kind it is.
+    let t2 = world.blueprints.id("t2_engineer");
+    world.advance_tick(&[SimCommand::QueueUnit { factory: naval, blueprint: t2, count: 1 }, SimCommand::QueueUnit { factory: air, blueprint: t2, count: 1 }]);
+    let engineers = |world: &SimWorld| -> Vec<SimId> {
+        world.units.iter().filter(|unit| world.ecs.get::<&Blueprinted>(unit.1).is_ok_and(|bp| bp.0 == engineer)).map(|unit| unit.0).collect()
+    };
+    let counts: Vec<usize> = (0..400)
+        .map(|_| {
+            world.advance_tick(&[]);
+            engineers(&world).len()
+        })
+        .collect();
+    assert_eq!(counts.last(), Some(&3), "each factory made its engineer");
+    assert!(counts.iter().all(|&count| count == 0 || count == 3), "all three on the same tick: {counts:?}");
+    let made = engineers(&world);
+    let spent = mass_before - world.economies[0].mass;
+    let cost = world.blueprints.get(engineer).mass * 3;
+    assert!((spent - cost).abs() < Res::from_num(0.01), "each at the same price, and no T2 engineer started: {spent} for {cost}");
+    // The one from the dock rolls out over the water and reaches the shore.
+    let center = world.unit_position(naval).unwrap().xy();
+    let from_dock = *made.iter().min_by_key(|&&id| distance(&world, id, center)).unwrap();
+    let ashore = (0..1_200).any(|_| {
+        world.advance_tick(&[]);
+        distance(&world, from_dock, rally) < 60
+    });
+    assert!(ashore, "the engineer from the dock never reached its rally point ashore");
+    assert!(world.terrain.is_passable(world.unit_position(from_dock).unwrap().xy()), "on dry land");
+}

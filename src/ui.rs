@@ -4675,8 +4675,11 @@ mod tests {
         let mut current = snapshot(vec![structure(1, "land_factory_t1"), structure(2, "air_factory"), structure(3, "rig_yard"), structure(4, "tactical_missile_launcher")], vec![]);
         current.factories = (1..=4).map(|id| factory_view(id, vec![], false, 0)).collect();
         let queue = |factory: u32, key: &str, selected_count: usize| UiAction::Queue { factories: vec![SimId(factory)], blueprint: db.id(key), selected_count, count: 1 };
-        let both = hotkey_action(&current, &[SimId(1), SimId(2)], &db, 'Q', BuildTiers::default(), None).expect("the first slot");
-        assert_eq!(both, UiAction::Batch(vec![queue(1, "t1_engineer", 2), queue(2, "t1_air_scout", 2)]), "an engineer in the land factory and a scout in the air factory");
+        // Every factory makes engineers, in the first slot.
+        let engineers = hotkey_action(&current, &[SimId(1), SimId(2)], &db, 'Q', BuildTiers::default(), None).expect("the first slot");
+        assert_eq!(engineers, UiAction::Queue { factories: vec![SimId(1), SimId(2)], blueprint: db.id("t1_engineer"), selected_count: 2, count: 1 }, "an engineer in each");
+        let both = hotkey_action(&current, &[SimId(1), SimId(2)], &db, 'C', BuildTiers::default(), None).expect("the fifth slot");
+        assert_eq!(both, UiAction::Batch(vec![queue(1, "t1_medium_tank", 2), queue(2, "t1_air_scout", 2)]), "a tank in the land factory and a scout in the air factory");
         let UiAction::Batch(shifted) = with_shift(both, true, &db) else { panic!("still a batch") };
         assert!(shifted.iter().all(|action| matches!(action, UiAction::Queue { count: SHIFT_QUEUE_COUNT, .. })));
         // A gateway's and a silo's only items are in their first slot too.
