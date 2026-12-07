@@ -1571,22 +1571,31 @@ impl SimWorld {
             let distance = first + spacing * ring as i32;
             // As many spots as fit round, a builder's width apart; every other ring half a step
             // round, so that the rings nest.
-            let count = (distance / spacing * 6_283 / 1_000).to_num::<u32>().max(1);
+            // An even number, so that each spot has one straight across the structure from it,
+            // and two sides playing a map turned half round get their posts turned with it.
+            let count = ((distance / spacing * 6_283 / 1_000).to_num::<u32>() & !1).max(2);
             let best = (0..count)
                 .filter_map(|index| {
                     let tenths = ((2 * index + ring % 2) * 1_800 / count) % 3_600;
+                    // Scaled before the signs go on, so that a spot and the one across from it
+                    // are exactly opposite.
                     let (cos, sin) = cos_sin_tenths_of_degree(tenths % 900);
+                    let (along, across) = (distance * cos, distance * sin);
                     let (x, y) = match tenths / 900 {
-                        0 => (cos, sin),
-                        1 => (-sin, cos),
-                        2 => (-cos, -sin),
-                        _ => (sin, -cos),
+                        0 => (along, across),
+                        1 => (-across, along),
+                        2 => (-along, -across),
+                        _ => (across, -along),
                     };
-                    let spot = Vec2Fp::new(center.x + distance * x, center.y + distance * y);
+                    let spot = Vec2Fp::new(center.x + x, center.y + y);
                     let free = taken.iter().all(|&(other, other_radius)| !self.within(spot, other, radius + other_radius));
-                    (free && open(self, spot)).then(|| (spot.distance_squared(&here), index, spot))
+                    // Of two spots as near, the one round to the left of the builder as seen
+                    // from the structure, which holds with the map turned half round.
+                    let (from_center, to_spot) = (here - center, spot - center);
+                    let right = (i64::from(from_center.x.to_bits()) * i64::from(to_spot.y.to_bits()) - i64::from(from_center.y.to_bits()) * i64::from(to_spot.x.to_bits())) < 0;
+                    (free && open(self, spot)).then(|| (spot.distance_squared(&here), right, spot))
                 })
-                .min_by_key(|&(distance, index, _)| (distance, index));
+                .min_by_key(|&(distance, right, _)| (distance, right));
             if let Some((_, _, spot)) = best {
                 self.ecs.get::<&mut Builder>(entity).expect("builder list only holds builders").post = Some((target, spot));
                 return Some(spot);
