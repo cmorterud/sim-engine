@@ -5778,14 +5778,14 @@ impl SimWorld {
                             (-1, _) => 2,
                             _ => 3,
                         };
-                        (!made.is_factory() && made.class != UnitClass::Ammo)
+                        (!made.is_factory_upgrade() && made.class != UnitClass::Ammo)
                             .then(|| (item.0, (factory.progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16, heading))
                     }),
                     upgrade: {
                         let share = |progress: Res| (progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16;
                         let from_queue = factory.and_then(|factory| {
                             let item = *factory.queue.first()?;
-                            self.blueprints.get(item).is_factory().then(|| (item.0, share(factory.progress)))
+                            self.blueprints.get(item).is_factory_upgrade().then(|| (item.0, share(factory.progress)))
                         });
                         from_queue.or_else(|| self.ecs.get::<&Upgrading>(entity).ok().map(|upgrading| (upgrading.into.0, share(upgrading.progress))))
                     },

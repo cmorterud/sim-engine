@@ -874,7 +874,7 @@ impl SimWorld {
                             factory.progress = Res::ZERO;
                         }
                         // Without its upgrade, a factory cannot build what was waiting for it.
-                        if self.blueprints.get(*blueprint).is_factory() {
+                        if self.blueprints.get(*blueprint).is_factory_upgrade() {
                             let current = self.ecs.get::<&Blueprinted>(entity).expect("factories have blueprints").0;
                             let builds = &self.blueprints.get(current).builds;
                             factory.queue.retain(|item| builds.contains(item));
@@ -1731,7 +1731,7 @@ impl SimWorld {
                 factory.progress = Res::ZERO;
                 let finished = factory.queue.remove(0);
                 // Repeat loops units, not upgrades, which only happen once.
-                if factory.repeat && !self.blueprints.get(finished).is_factory() {
+                if factory.repeat && !self.blueprints.get(finished).is_factory_upgrade() {
                     factory.queue.push(finished);
                 }
                 let (rally, helped) = (factory.rally, factory.assisting);
@@ -1850,7 +1850,7 @@ impl SimWorld {
             }
             return;
         }
-        if unit.is_factory() {
+        if unit.is_factory_upgrade() {
             // An upgrade: the same structure takes on its new stats, at the same share of health.
             let (power, max_health, vision) = (unit.build_power, unit.health, unit.vision);
             self.ecs.get::<&mut Blueprinted>(entity).expect("factories have blueprints").0 = finished;
@@ -2108,7 +2108,7 @@ impl SimWorld {
             let first = usize::from(started);
             let taken = (first..queue.len()).find(|&at| {
                 let item = queue[at];
-                builds.contains(&item) && !self.blueprints.get(item).is_factory() && self.factory_may_build(entity, item)
+                builds.contains(&item) && !self.blueprints.get(item).is_factory_upgrade() && self.factory_may_build(entity, item)
             });
             let Some(at) = taken else { continue };
             let item = queue[at];

@@ -1055,3 +1055,94 @@ fn a_bomb_bursts_on_the_waters_surface() {
     assert!(lowest >= water - Fp::ONE, "a bomb sank to {lowest}, below the water at {water}");
     assert!(world.unit_health(frigate).is_none_or(|health| health < full), "the bombs never hurt the frigate");
 }
+
+fn assist_targets(world: &SimWorld, id: SimId) -> Vec<SimId> {
+    let builder = world.ecs.get::<&sim_core::sim::components::Builder>(world.unit_entity(id).unwrap()).unwrap();
+    builder.tasks.iter().filter_map(|task| match task {
+        sim_core::sim::components::BuildTask::Assist { target } => Some(*target),
+        _ => None,
+    }).collect()
+}
+
+fn units_of(world: &SimWorld, blueprint: sim_core::sim::blueprints::BlueprintId) -> Vec<SimId> {
+    world.units.iter().filter(|unit| world.ecs.get::<&Blueprinted>(unit.1).is_ok_and(|bp| bp.0 == blueprint)).map(|unit| unit.0).collect()
+}
+
+/// A naval factory that builds a Strategic Missile Submarine launches it like any other ship,
+/// and stays a naval factory. The submarine counts as a factory, as it builds its own missiles,
+/// and finishing one was once taken for an upgrade: the dock turned into the submarine, and
+/// the engineers helping it went on helping the "submarine" (Cody's playtest, 2026-12-07).
+#[test]
+fn a_naval_factory_that_builds_a_missile_sub_stays_a_factory_and_keeps_its_helpers() {
+    let mut world = lake_world();
+    let dock = world.blueprints.id("naval_factory_t3");
+    let factory = world.spawn_finished_structure(dock, Team::Blue, 75, 50).expect("on deep water");
+    // 26,322 build time would take the dock's own build power minutes; here it builds fast.
+    world.ecs.get::<&mut sim_core::sim::components::Factory>(world.unit_entity(factory).unwrap()).unwrap().power = fp_int(1_000);
+    let engineers: Vec<SimId> = (0..4).map(|n| spawn(&mut world, "t1_engineer", Team::Blue, point(1_250, 900 + 40 * n))).collect();
+    let sub_key = world.blueprints.id("t3_missile_sub");
+    let frigate = world.blueprints.id("t1_frigate");
+    world.advance_tick(&[SimCommand::QueueUnit { factory, blueprint: sub_key, count: 1 }]);
+    world.advance_tick(&[SimCommand::Assist { units: engineers.clone(), target: factory }]);
+    let built = (0..3_000).any(|_| {
+        world.advance_tick(&[]);
+        !units_of(&world, sub_key).is_empty()
+    });
+    assert!(built, "the dock should build the submarine");
+    let entity = world.unit_entity(factory).expect("the factory is still there");
+    assert_eq!(world.ecs.get::<&Blueprinted>(entity).unwrap().0, dock, "and still a naval factory");
+    let sub = units_of(&world, sub_key);
+    assert_eq!(sub.len(), 1, "one submarine, a unit of its own");
+    assert_ne!(sub[0], factory);
+    // It slips out of the dock under the water.
+    let sub_entity = world.unit_entity(sub[0]).unwrap();
+    assert!(world.ecs.get::<&LeavingFactory>(sub_entity).is_ok(), "it leaves the dock");
+    for _ in 0..200 {
+        let (z, radius) = (world.unit_position(sub[0]).unwrap().z, world.blueprints.get(sub_key).radius);
+        assert!(z + radius <= world.terrain.water_level() + radius / 2 && world.surfaced.binary_search(&sub[0]).is_err(), "submerged as it leaves");
+        if world.ecs.get::<&LeavingFactory>(sub_entity).is_err() {
+            break;
+        }
+        world.advance_tick(&[]);
+    }
+    assert_eq!(units_of(&world, dock), vec![factory], "the dock is not lost or replaced");
+    let max = world.ecs.get::<&sim_core::sim::components::Health>(entity).unwrap().max;
+    assert_eq!(max, world.blueprints.get(dock).health, "with the dock's health, not the submarine's");
+    for &engineer in &engineers {
+        assert_eq!(assist_targets(&world, engineer), vec![factory], "engineers keep helping the factory");
+    }
+    // It goes on building, and its helpers go on helping: a frigate comes out sooner with them.
+    world.advance_tick(&[SimCommand::QueueUnit { factory, blueprint: frigate, count: 1 }]);
+    let frigate_built = (0..400).any(|_| {
+        world.advance_tick(&[]);
+        !units_of(&world, frigate).is_empty()
+    });
+    assert!(frigate_built, "the dock builds again after the submarine");
+    for &engineer in &engineers {
+        assert_eq!(assist_targets(&world, engineer), vec![factory]);
+    }
+    // When the factory is destroyed, its helpers drop the order.
+    world.advance_tick(&[SimCommand::SelfDestruct { units: vec![factory] }]);
+    run_ticks(&mut world, sim_core::sim::enhancements::SELF_DESTRUCT_TICKS + 10);
+    assert!(world.unit_entity(factory).is_none(), "the factory is gone");
+    for &engineer in &engineers {
+        assert!(assist_targets(&world, engineer).is_empty(), "an engineer still helps a destroyed factory");
+    }
+}
+
+/// No factory structure builds a unit it would take for an upgrade of itself: everything a
+/// factory makes that counts as a factory but is not a structure (the missile submarine) is
+/// launched, and every factory structure it makes is its own upgrade.
+#[test]
+fn only_a_factorys_own_upgrade_is_an_upgrade() {
+    let db = sim_core::sim::blueprints::BlueprintDb::standard();
+    for maker in db.iter().filter(|def| def.is_factory() && def.is_structure()) {
+        for &item in &maker.builds {
+            let made = db.get(item);
+            if made.is_factory_upgrade() {
+                assert_eq!(maker.upgrades_to, Some(item), "{} builds {}, which would replace it", maker.key, made.key);
+            }
+        }
+    }
+    assert!(!db.get(db.id("t3_missile_sub")).is_factory_upgrade());
+}

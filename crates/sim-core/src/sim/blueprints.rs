@@ -608,6 +608,15 @@ impl Blueprint {
         self.class == UnitClass::Factory
     }
 
+    /// Whether, in a factory's queue, this is an upgrade of the factory itself rather than a unit
+    /// it builds and sends out: a factory structure. The Strategic Missile Submarine counts as a
+    /// factory, as it builds its own missiles, but it is a unit like any other ship to the
+    /// naval factory that builds it. Taking it for an upgrade once turned the naval factory into
+    /// the submarine.
+    pub fn is_factory_upgrade(&self) -> bool {
+        self.is_factory() && self.is_structure()
+    }
+
     /// Whether this unit is meant to fight, as opposed to build or produce.
     pub fn is_combat_unit(&self) -> bool {
         matches!(self.class, UnitClass::Bot | UnitClass::Artillery | UnitClass::Tank)

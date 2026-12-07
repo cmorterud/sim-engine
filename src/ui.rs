@@ -1001,7 +1001,7 @@ fn support_allowed(snapshot: &SimSnapshot, team: Team, blueprint: BlueprintId, d
 /// Holding Shift queues several units at once. An upgrade only ever happens once.
 pub fn with_shift(action: UiAction, shift: bool, db: &BlueprintDb) -> UiAction {
     match action {
-        UiAction::Queue { factories, blueprint, selected_count, .. } if shift && !db.get(blueprint).is_factory() => {
+        UiAction::Queue { factories, blueprint, selected_count, .. } if shift && !db.get(blueprint).is_factory_upgrade() => {
             UiAction::Queue { factories, blueprint, selected_count, count: SHIFT_QUEUE_COUNT }
         }
         UiAction::Batch(actions) => UiAction::Batch(actions.into_iter().map(|action| with_shift(action, shift, db)).collect()),
@@ -1474,7 +1474,7 @@ pub fn queue_chips(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb)
             let most = holding.iter().max_by_key(|&&(_, held, _)| held).map(|&(id, ..)| id);
             let shortest = holding.iter().min_by_key(|&&(_, _, length)| length).map(|&(id, ..)| id);
             let remove = UiAction::RemoveQueued { factories: most.into_iter().collect(), blueprint: item };
-            let add = shortest.filter(|_| !db.get(item).is_factory()).map(|id| UiAction::Queue { factories: vec![id], blueprint: item, selected_count: 1, count: 1 });
+            let add = shortest.filter(|_| !db.get(item).is_factory_upgrade()).map(|id| UiAction::Queue { factories: vec![id], blueprint: item, selected_count: 1, count: 1 });
             chips.push(QueueChip { label, icon: ChipIcon::Item(item), count, progress, remove, add });
         }
     }
@@ -4433,7 +4433,7 @@ pub fn upgrade_progress(snapshot: &SimSnapshot, id: SimId, db: &BlueprintDb) -> 
 pub fn production_progress(snapshot: &SimSnapshot, id: SimId, db: &BlueprintDb) -> Option<f32> {
     let factory = snapshot.factories.iter().find(|factory| factory.id == id)?;
     let made = db.get(BlueprintId(*factory.queue.first()?));
-    if made.is_factory() || find_unit(snapshot, id)?.built_permille < 1000 {
+    if made.is_factory_upgrade() || find_unit(snapshot, id)?.built_permille < 1000 {
         return None;
     }
     if made.class == UnitClass::Ammo {
