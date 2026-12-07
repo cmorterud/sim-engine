@@ -106,6 +106,7 @@ fn a_player_can_build_an_economy_and_army_through_commands() {
         contacts: &snapshot.contacts,
         surfaced: &snapshot.surfaced,
         water: None,
+        reach: None,
     });
     assert_eq!(orders.len(), 1);
     assert!(matches!(orders[0], SimCommand::Move { .. }));
