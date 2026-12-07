@@ -260,7 +260,7 @@ adjacency_size = 12
 [[unit]]
 id = "tactical_missile_launcher"
 name = "Tactical Missile Launcher"
-class = "factory"
+class = "silo"
 tier = 2
 # A factory for its missiles, which carry the damage and pay for it: its build power at the
 # build-power price and its hull at the Wall Section's (price_list::factory_price, 2026-11-28),
@@ -307,7 +307,7 @@ missile_defense = { kind = "tactical", range = 620, reload_ticks = 18 }
 [[unit]]
 id = "strategic_missile_launcher"
 name = "Strategic Missile Launcher"
-class = "factory"
+class = "silo"
 tier = 3
 mass = 16500
 energy = 412500
@@ -343,7 +343,7 @@ vision = 0
 [[unit]]
 id = "strategic_missile_defense"
 name = "Strategic Missile Defense"
-class = "factory"
+class = "silo"
 tier = 3
 mass = 7500
 energy = 105000
@@ -1861,7 +1861,7 @@ shield = { radius = 400, height = 150, health = 8738, regen = 80, recharge_secon
 [[unit]]
 id = "t3_missile_sub"
 name = "Strategic Missile Submarine"
-class = "factory"
+class = "silo"
 tier = 3
 # Cost by the ability price list (2026-11-27, the design owner's pick): its share of the
 # Strategic Missile Launcher, half by build power (1,080 of 1,500) and half by stock (3 of 5),

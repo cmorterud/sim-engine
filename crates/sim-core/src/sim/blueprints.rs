@@ -124,6 +124,11 @@ pub enum UnitClass {
     Artillery,
     Tank,
     Factory,
+    /// Builds missiles and keeps them until they are fired, on its own missile queue, apart from
+    /// any factory's (2026-12-07, the design owner's): the tactical and strategic missile
+    /// launchers, the strategic missile defense, and the Strategic Missile Submarine. Not a
+    /// factory: it sends nothing out and has no rally point.
+    Silo,
     Economy,
     Defense,
     /// A missile that a silo builds and keeps until it is fired. Never a unit on the map.
@@ -606,6 +611,16 @@ impl Blueprint {
 
     pub fn is_factory(&self) -> bool {
         self.class == UnitClass::Factory
+    }
+
+    /// Whether it builds missiles on a missile queue of its own (`UnitClass::Silo`).
+    pub fn is_silo(&self) -> bool {
+        self.class == UnitClass::Silo
+    }
+
+    /// The missile a silo builds: the one thing it builds.
+    pub fn missile(&self) -> Option<BlueprintId> {
+        if self.is_silo() { self.builds.first().copied() } else { None }
     }
 
     /// Whether, in a factory's queue, this is an upgrade of the factory itself rather than a unit
@@ -1263,6 +1278,7 @@ impl BlueprintDb {
                     "artillery" => UnitClass::Artillery,
                     "tank" => UnitClass::Tank,
                     "factory" => UnitClass::Factory,
+                    "silo" => UnitClass::Silo,
                     "economy" => UnitClass::Economy,
                     "defense" => UnitClass::Defense,
                     "ammo" => UnitClass::Ammo,

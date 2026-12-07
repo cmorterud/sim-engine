@@ -8,7 +8,7 @@ use crate::ai_strategy::Strategy;
 use crate::math::rng::SimRng;
 use crate::sim::blueprints::{BlueprintId, FactoryKind, Res, Targets, UnitClass};
 use crate::sim::commands::SimCommand;
-use crate::sim::components::{PlayerId, Blueprinted, BuildTask, Builder, Combat, Construction, Factory, Launcher, MoveClass, Order, OrderKind, Position, SimId, Team, UnitStats, Upgrading};
+use crate::sim::components::{PlayerId, Blueprinted, BuildTask, Builder, Combat, Construction, Factory, Launcher, MissileQueue, MoveClass, Order, OrderKind, Position, SimId, Team, UnitStats, Upgrading};
 use crate::sim::config::TERRAIN_CELL_UNITS;
 use crate::sim::scenario::MapSource;
 use crate::sim::world::{MatchResult, SimWorld};
@@ -214,13 +214,10 @@ struct Roster {
     radars: [BlueprintId; 2],
     shield: BlueprintId,
     tactical_launcher: BlueprintId,
-    tactical_missile: BlueprintId,
     tactical_defense: BlueprintId,
     light_transport: BlueprintId,
     strategic_launcher: BlueprintId,
-    strategic_missile: BlueprintId,
     strategic_defense: BlueprintId,
-    strategic_interceptor: BlueprintId,
     /// The commander's enhancements, in the order it takes them.
     t2_suite: crate::sim::blueprints::EnhancementId,
     heavy_cannon: crate::sim::blueprints::EnhancementId,
@@ -271,13 +268,10 @@ impl Roster {
             radars: [id("radar"), id("radar_t2")],
             shield: id("shield_generator"),
             tactical_launcher: id("tactical_missile_launcher"),
-            tactical_missile: id("tactical_missile"),
             tactical_defense: id("tactical_missile_defense"),
             light_transport: id("t1_light_transport"),
             strategic_launcher: id("strategic_missile_launcher"),
-            strategic_missile: id("strategic_missile"),
             strategic_defense: id("strategic_missile_defense"),
-            strategic_interceptor: id("strategic_interceptor"),
             t2_suite: world.blueprints.enhancement_id("t2_fabrication"),
             heavy_cannon: world.blueprints.enhancement_id("heavy_cannon"),
             t3_suite: world.blueprints.enhancement_id("t3_fabrication"),
@@ -977,7 +971,7 @@ impl AiBrain {
                     let (cargo, unloading) = world.ecs.get::<&crate::sim::components::Transport>(entity).map_or((0, false), |transport| (transport.cargo.len(), transport.unload.is_some()));
                     forces.transports.push(TransportInfo { id, position, cargo, unloading, idle: order.kind == OrderKind::Idle && finished });
                 }
-                // Only land factories: the AI builds no missile silos, and must never queue in one.
+                // Factories of every kind; silos, with their missile queues, are below.
                 UnitClass::Factory if unit.factory_kind.is_some() => {
                     let factory = world.ecs.get::<&Factory>(entity).expect("factories have factory parts");
                     let half = i32::from(unit.footprint) / 2;
@@ -1011,24 +1005,24 @@ impl AiBrain {
                     }
                 }
                 // Of the silos, only the tactical missile launcher. No field rigs yet.
-                UnitClass::Factory if blueprint == roster.tactical_launcher => {
-                    let factory = world.ecs.get::<&Factory>(entity).expect("launchers have factory parts");
+                UnitClass::Silo if blueprint == roster.tactical_launcher => {
+                    let queue = world.ecs.get::<&MissileQueue>(entity).expect("silos have missile queues");
                     forces.tactical_launchers.push(LauncherInfo {
                         id,
                         position,
                         finished,
-                        queue_is_empty: factory.queue.is_empty(),
+                        queue_is_empty: !queue.wants(),
                         stock: world.ecs.get::<&Launcher>(entity).map_or(0, |launcher| launcher.stock),
                         busy: world.ecs.get::<&Combat>(entity).is_ok_and(|combat| combat.forced_target.is_some() || combat.ground_target.is_some()),
                     });
                 }
-                UnitClass::Factory if blueprint == roster.strategic_launcher || blueprint == roster.strategic_defense => {
-                    let factory = world.ecs.get::<&Factory>(entity).expect("launchers have factory parts");
+                UnitClass::Silo if blueprint == roster.strategic_launcher || blueprint == roster.strategic_defense => {
+                    let queue = world.ecs.get::<&MissileQueue>(entity).expect("silos have missile queues");
                     let info = LauncherInfo {
                         id,
                         position,
                         finished,
-                        queue_is_empty: factory.queue.is_empty(),
+                        queue_is_empty: !queue.wants(),
                         stock: world.ecs.get::<&Launcher>(entity).map_or(0, |launcher| launcher.stock),
                         busy: world.ecs.get::<&Combat>(entity).is_ok_and(|combat| combat.forced_target.is_some() || combat.ground_target.is_some()),
                     };
@@ -1038,7 +1032,7 @@ impl AiBrain {
                         forces.strategic_defenses.push(info);
                     }
                 }
-                UnitClass::Factory | UnitClass::Ammo | UnitClass::FieldRig => {}
+                UnitClass::Factory | UnitClass::Silo | UnitClass::Ammo | UnitClass::FieldRig => {}
                 UnitClass::Economy | UnitClass::Defense => {
                     if unit.requires_deposit {
                         forces.extractors.push(cell);
@@ -2607,11 +2601,9 @@ impl AiBrain {
     /// structures in sight and in range: extractors first, which a missile or two destroys,
     /// then the nearest.
     fn command_missiles(&self, world: &SimWorld, forces: &Forces, sightings: &[Sighting], commands: &mut Vec<SimCommand>) {
-        let roster = self.roster();
         // Defenses keep interceptors coming, and fire them on their own.
         for defense in forces.strategic_defenses.iter().filter(|defense| defense.finished && defense.queue_is_empty) {
-            commands.push(SimCommand::QueueUnit { factory: defense.id, blueprint: roster.strategic_interceptor, count: 1 });
-            commands.push(SimCommand::SetRepeat { factory: defense.id, repeat: true });
+            commands.push(SimCommand::SetMissileRepeat { silos: vec![defense.id], repeat: true });
         }
         // A launcher keeps building missiles, and fires each at the costliest enemy structure in
         // sight, or with none in sight, at the enemy's start, which every player knows.
@@ -2620,8 +2612,7 @@ impl AiBrain {
         };
         for launcher in forces.strategic_launchers.iter().filter(|launcher| launcher.finished) {
             if launcher.queue_is_empty {
-                commands.push(SimCommand::QueueUnit { factory: launcher.id, blueprint: roster.strategic_missile, count: 1 });
-                commands.push(SimCommand::SetRepeat { factory: launcher.id, repeat: true });
+                commands.push(SimCommand::SetMissileRepeat { silos: vec![launcher.id], repeat: true });
             }
             if launcher.busy || launcher.stock == 0 {
                 continue;
@@ -2634,8 +2625,7 @@ impl AiBrain {
         }
         for launcher in forces.tactical_launchers.iter().filter(|launcher| launcher.finished) {
             if launcher.queue_is_empty {
-                commands.push(SimCommand::QueueUnit { factory: launcher.id, blueprint: roster.tactical_missile, count: 1 });
-                commands.push(SimCommand::SetRepeat { factory: launcher.id, repeat: true });
+                commands.push(SimCommand::SetMissileRepeat { silos: vec![launcher.id], repeat: true });
             }
             if launcher.busy || launcher.stock == 0 {
                 continue;

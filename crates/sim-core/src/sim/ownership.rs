@@ -63,7 +63,10 @@ impl SimWorld {
             | SimCommand::Teleport { units, .. }
             | SimCommand::SelfDestruct { units }
             | SimCommand::SetPaused { units, .. }
-            | SimCommand::Refit { units, .. } => *units = mine(units)?,
+            | SimCommand::Refit { units, .. }
+            | SimCommand::BuildMissiles { silos: units, .. }
+            | SimCommand::RemoveMissiles { silos: units, .. }
+            | SimCommand::SetMissileRepeat { silos: units, .. } => *units = mine(units)?,
         }
         Some(command)
     }

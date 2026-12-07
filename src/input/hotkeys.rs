@@ -22,6 +22,9 @@ pub const DISCHARGE: char = 'L';
 pub const LAUNCH: char = 'L';
 pub const UPGRADE: char = 'U';
 pub const REPEAT: char = 'R';
+/// With silos selected (the missile launchers, the strategic missile defense, the missile
+/// submarine), and no factory or builder bar to take it: build one more missile.
+pub const BUILD_MISSILE: char = 'B';
 /// Away from the others, because it throws away a queue.
 pub const CLEAR_QUEUE: char = 'K';
 

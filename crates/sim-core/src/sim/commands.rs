@@ -93,6 +93,15 @@ pub enum SimCommand {
     /// Send aircraft to land on one of their team's airfields, to refuel and be
     /// repaired (GAME_SPECIFICATION.md §10).
     Refit { units: Vec<SimId>, staging: SimId },
+    /// Tell silos (the missile launchers, the strategic missile defense and the Strategic
+    /// Missile Submarine) to build this many more missiles, on their missile queues: apart from
+    /// any factory's queue (2026-12-07, the design owner's). A full silo waits until it fires.
+    BuildMissiles { silos: Vec<SimId>, count: u32 },
+    /// Take back this many of the missiles silos were told to build. With none left, the one
+    /// under way is given up.
+    RemoveMissiles { silos: Vec<SimId>, count: u32 },
+    /// Keep silos building missiles whenever they have room, without being told each time.
+    SetMissileRepeat { silos: Vec<SimId>, repeat: bool },
 }
 
 /// A command and the player who gave it: what a replay records and what goes between players

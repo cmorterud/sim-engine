@@ -289,6 +289,20 @@ pub struct FactoryView {
     pub rally: Option<[i32; 3]>,
 }
 
+/// A silo's missile queue, for its order buttons: apart from any factory's queue. Only for the
+/// viewer's team.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MissileQueueView {
+    pub id: SimId,
+    /// The missile it builds.
+    pub missile: u16,
+    /// Missiles it has still been told to build.
+    pub ordered: u32,
+    /// Whether it keeps building whenever it has room.
+    pub repeat: bool,
+    pub progress_permille: u16,
+}
+
 /// What a step in a unit's plan is.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlanStepKind {
@@ -720,6 +734,9 @@ pub struct SimSnapshot {
     /// The viewer's units counting down to blowing up, and the ticks left.
     pub self_destructs: Vec<(SimId, u32)>,
     pub factories: Vec<FactoryView>,
+    /// The viewer's silos' missile queues, sorted by `SimId`.
+    #[serde(default)]
+    pub missile_queues: Vec<MissileQueueView>,
     /// Sorted by `SimId`.
     pub plans: Vec<UnitPlanView>,
     /// Sorted by builder `SimId`.
@@ -1025,6 +1042,8 @@ pub struct SimWorld {
     pub settling_wrecks: Vec<(SimId, hecs::Entity)>,
     pub builders: Vec<(SimId, hecs::Entity)>,
     pub factories: Vec<(SimId, hecs::Entity)>,
+    /// Silos, with their missile queues (`MissileQueue`), sorted by `SimId`.
+    pub silos: Vec<(SimId, hecs::Entity)>,
     pub structures: Vec<(SimId, hecs::Entity)>,
     pub patrols: Vec<(SimId, hecs::Entity)>,
     /// Units that are not builders with movement orders waiting, sorted by `SimId`.
@@ -1228,6 +1247,7 @@ impl SimWorld {
             settling_wrecks: Vec::new(),
             builders: Vec::new(),
             factories: Vec::new(),
+            silos: Vec::new(),
             structures: Vec::new(),
             patrols: Vec::new(),
             order_queues: Vec::new(),
@@ -5134,6 +5154,7 @@ impl SimWorld {
             self.units.retain(alive);
             self.builders.retain(alive);
             self.factories.retain(alive);
+            self.silos.retain(alive);
             self.structures.retain(alive);
             self.patrols.retain(alive);
             self.order_queues.retain(alive);
@@ -5758,7 +5779,7 @@ impl SimWorld {
             .map(|link| link.builder)
             .collect();
         builders.sort_unstable();
-        let mut unit_query = self.ecs.query::<(&Position, &UnitStats, &Health, Option<&Blueprinted>, Option<&Construction>, Option<&Turning>, Option<&Turret>, Option<&Factory>, Option<&Paused>, Option<&super::components::ExtraWeapons>)>();
+        let mut unit_query = self.ecs.query::<(&Position, &UnitStats, &Health, Option<&Blueprinted>, Option<&Construction>, Option<&Turning>, Option<&Turret>, Option<&Factory>, Option<&Paused>, Option<&super::components::ExtraWeapons>, Option<&super::components::MissileQueue>)>();
         let unit_view = unit_query.view();
         // Each player's units in the snapshot, and what the mobile ones cost.
         let mut tallies = vec![(0_u32, 0_i64); self.players.len()];
@@ -5766,9 +5787,9 @@ impl SimWorld {
             .units
             .iter()
             .filter_map(|&(id, entity)| {
-                let (position, stats, health, blueprint, construction, turning, turret, factory, paused, extras) = unit_view.get(entity).expect("unit list only holds live units");
+                let (position, stats, health, blueprint, construction, turning, turret, factory, paused, extras, missiles) = unit_view.get(entity).expect("unit list only holds live units");
                 let powered = self.economies[stats.owner.index()].satisfaction > Res::ZERO;
-                let producing = factory.is_some_and(|factory| !factory.queue.is_empty()) && paused.is_none() && powered;
+                let producing = (factory.is_some_and(|factory| !factory.queue.is_empty()) || missiles.is_some_and(super::components::MissileQueue::wants)) && paused.is_none() && powered;
                 let (x, y, z) = (position.0.x.to_bits(), position.0.y.to_bits(), position.0.z.to_bits());
                 let cloaked_away = viewer.is_some_and(|viewer| self.concealed[viewer.index()].binary_search(&id).is_ok());
                 let shown = seen(stats.team, x, y) && !cloaked_away;
@@ -5982,7 +6003,7 @@ impl SimWorld {
             })
             .collect();
         let stocks = viewer.map_or_else(Vec::new, |viewer| {
-            self.factories
+            self.silos
                 .iter()
                 .filter(|&&(_, entity)| self.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.team == viewer))
                 .filter_map(|&(id, entity)| {
@@ -6092,6 +6113,22 @@ impl SimWorld {
                 })
                 .collect()
         });
+        let missile_queues = viewer.map_or_else(Vec::new, |viewer| {
+            self.silos
+                .iter()
+                .filter(|&&(_, entity)| self.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.team == viewer))
+                .map(|&(id, entity)| {
+                    let queue = self.ecs.get::<&super::components::MissileQueue>(entity).expect("silo list only holds silos");
+                    MissileQueueView {
+                        id,
+                        missile: queue.missile.0,
+                        ordered: queue.ordered,
+                        repeat: queue.repeat,
+                        progress_permille: (queue.progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16,
+                    }
+                })
+                .collect()
+        });
         let plans = viewer.map_or_else(Vec::new, |viewer| self.plans_for(viewer));
         let work_links = self.work_link_views(seen);
         let build_queues = viewer.map_or_else(Vec::new, |viewer| self.build_queues_for(viewer));
@@ -6179,6 +6216,7 @@ impl SimWorld {
             teleports,
             self_destructs,
             factories,
+            missile_queues,
             plans,
             work_links,
             build_queues,

@@ -65,6 +65,7 @@ fn ai_commands_only_its_own_units() {
                     | SimCommand::Load { units, .. }
                     | SimCommand::Enhance { units, .. } => units.clone(),
                     SimCommand::Unload { transports, .. } => transports.clone(),
+                    SimCommand::SetMissileRepeat { silos, .. } => silos.clone(),
                     SimCommand::Discharge { unit, .. } => vec![*unit],
                     SimCommand::QueueUnit { factory, .. } | SimCommand::SetRally { factory, .. } | SimCommand::SetRepeat { factory, .. } => vec![*factory],
                     other => panic!("unexpected command {other:?}"),
@@ -115,6 +116,7 @@ fn mirrored_order(world: &SimWorld, team: Team, command: &SimCommand) -> String 
         SimCommand::Patrol { units, points, .. } => format!("patrol x{} {:?}", units.len(), points.iter().map(|at| point(*at)).collect::<Vec<_>>()),
         SimCommand::QueueMove { units, goal, attack } => format!("queue-move x{} to {:?} {attack}", units.len(), point(*goal)),
         SimCommand::SetRepeat { repeat, .. } => format!("repeat {repeat}"),
+        SimCommand::SetMissileRepeat { silos, repeat } => format!("missile repeat {repeat} x{}", silos.len()),
         SimCommand::Attack { units, .. } => format!("attack x{}", units.len()),
         SimCommand::Discharge { .. } => "discharge".to_string(),
         SimCommand::Enhance { units, enhancement } => format!("enhance x{} {}", units.len(), enhancement.0),

@@ -13,7 +13,7 @@ use crate::input::hotkeys::{self, blueprint_hotkey};
 use crate::input::orders::PendingBuild;
 use crate::math::fp::{Fp, FP_FRAC_BITS};
 use crate::render::camera::Camera;
-use crate::sim::blueprints::{BlueprintDb, BlueprintId, Enhancement, EnhancementId, FactoryKind, Res, Slot, Targets, UnitClass, WeaponKind, TICKS_PER_SECOND};
+use crate::sim::blueprints::{BlueprintDb, BlueprintId, Enhancement, EnhancementId, FactoryKind, Res, Slot, Targets, WeaponKind, TICKS_PER_SECOND};
 use crate::sim::components::{BuildTask, OrderKind, PlayerId, SimId, Team};
 use crate::sim::world::{EconomyView, MatchResult, PlanStep, PlanStepKind, PlayerView, SimSnapshot, UnitRatesView, UnitView};
 
@@ -212,6 +212,12 @@ pub enum UiAction {
     Seek(u32),
     /// Watch through this player's team's eyes, with their economy; `None` for everything.
     WatchPlayer(Option<usize>),
+    /// Tell these silos to build `count` more missiles, on their missile queues.
+    BuildMissiles { silos: Vec<SimId>, count: u32 },
+    /// Take back `count` of the missiles these silos were told to build.
+    RemoveMissiles { silos: Vec<SimId>, count: u32 },
+    /// Keep these silos building missiles whenever they have room, or stop.
+    SetMissileRepeat { silos: Vec<SimId>, repeat: bool },
 }
 
 fn find_unit(snapshot: &SimSnapshot, id: SimId) -> Option<&UnitView> {
@@ -582,7 +588,7 @@ pub fn has_mobile_units(snapshot: &SimSnapshot, selected: &[SimId]) -> bool {
 /// Whether anything selected is a builder that can walk, and so can capture.
 pub fn has_mobile_builders(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb) -> bool {
     selected.iter().filter_map(|id| find_unit(snapshot, *id)).any(|unit| {
-        unit.blueprint != u16::MAX && !unit.is_structure && db.get(BlueprintId(unit.blueprint)).build_power > crate::math::fp::Fp::ZERO
+        unit.blueprint != u16::MAX && !unit.is_structure && db.get(BlueprintId(unit.blueprint)).build_power > crate::math::fp::Fp::ZERO && !db.get(BlueprintId(unit.blueprint)).is_silo()
     })
 }
 
@@ -773,6 +779,100 @@ fn launch_button(ui: &mut egui::Ui, armed: Option<ArmedOrder>, (stowed, room): (
     });
     if response.on_hover_text(bold_keys(&hint)).clicked() {
         actions.push(UiAction::Arm(order));
+    }
+}
+
+/// What the selected silos (the missile launchers, the strategic missile defense, and the
+/// missile submarine) are doing with their missile queues, together: apart from any factory's
+/// queue (2026-12-07, the design owner's). Their buttons sit with the orders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissileMenu {
+    pub silos: Vec<SimId>,
+    /// The missile the first of them builds, for its name.
+    pub missile: BlueprintId,
+    /// Missiles they have still been told to build, together.
+    pub ordered: u32,
+    pub repeat: RepeatState,
+    /// Average progress, in thousandths, of those building one now.
+    pub progress_permille: Option<u16>,
+    /// Missiles stowed, and how many they hold, together.
+    pub stowed: u32,
+    pub room: u32,
+}
+
+/// The selected silos' missile queues, if any of the viewer's silos are selected.
+pub fn missile_menu(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb) -> Option<MissileMenu> {
+    let queues: Vec<_> = snapshot.missile_queues.iter().filter(|queue| selected.contains(&queue.id)).collect();
+    let first = queues.first()?;
+    let (mut ordered, mut repeating, mut stowed, mut room, mut progress, mut building) = (0_u32, 0_usize, 0_u32, 0_u32, 0_u32, 0_u32);
+    for queue in &queues {
+        let limit = find_unit(snapshot, queue.id).filter(|unit| unit.blueprint != u16::MAX).map_or(0, |unit| db.get(BlueprintId(unit.blueprint)).max_stock);
+        let stock = snapshot.stocks.iter().find(|(silo, _)| *silo == queue.id).map_or(0, |&(_, stock)| stock);
+        let finished = find_unit(snapshot, queue.id).is_some_and(|unit| unit.built_permille >= 1000);
+        ordered = ordered.saturating_add(queue.ordered);
+        repeating += usize::from(queue.repeat);
+        stowed += stock;
+        room += limit;
+        if finished && (queue.ordered > 0 || queue.repeat) && (limit == 0 || stock < limit) {
+            progress += u32::from(queue.progress_permille);
+            building += 1;
+        }
+    }
+    Some(MissileMenu {
+        silos: queues.iter().map(|queue| queue.id).collect(),
+        missile: BlueprintId(first.missile),
+        ordered,
+        repeat: match repeating {
+            0 => RepeatState::Off,
+            count if count == queues.len() => RepeatState::On,
+            _ => RepeatState::Mixed,
+        },
+        progress_permille: (building > 0).then(|| (progress / building) as u16),
+        stowed,
+        room,
+    })
+}
+
+/// Turns keeping the selected silos stocked on, or off when all of them already are.
+pub fn missile_repeat_action(menu: &MissileMenu) -> UiAction {
+    UiAction::SetMissileRepeat { silos: menu.silos.clone(), repeat: menu.repeat != RepeatState::On }
+}
+
+/// The silos' missile queue, with the orders: Build missile, which shows how many are ordered and
+/// how far along the one under way is, and Keep stocked.
+fn missile_buttons(ui: &mut egui::Ui, menu: &MissileMenu, db: &BlueprintDb, actions: &mut Vec<UiAction>) {
+    let name = &db.get(menu.missile).name;
+    let key = hotkeys::key_name(hotkeys::BUILD_MISSILE);
+    let under_way = menu.progress_permille.map_or(String::new(), |permille| format!(" One under way, {}% built.", permille / 10));
+    let keeping = if menu.repeat == RepeatState::On { " Kept stocked." } else { "" };
+    let hint = format!(
+        "[{key}] Build missile: {name}\n{} ordered, {} of {} stowed.{under_way}{keeping}\nOn its own missile queue, not a factory's. Hold Shift to order {SHIFT_QUEUE_COUNT}; right-click to order one fewer.",
+        menu.ordered, menu.stowed, menu.room
+    );
+    let bold = |size: f32| FontId::new(size, egui::FontFamily::Name(BOLD.into()));
+    let response = hud::square_button(ui, Vec2::splat(ORDER_BUTTON), menu.ordered > 0 || menu.repeat == RepeatState::On, true, |painter, rect| {
+        hud::draw_glyph(painter, rect.shrink(2.0), Glyph::BuildMissile);
+        let count = if menu.repeat == RepeatState::On { "\u{221e}".to_string() } else { menu.ordered.to_string() };
+        if menu.ordered > 0 || menu.repeat == RepeatState::On {
+            hud::outlined_text(painter, rect.left_top() + Vec2::new(0.0, -1.0), Align2::LEFT_TOP, &count, bold(9.0), Color32::WHITE);
+        }
+        hud::outlined_text(painter, rect.right_bottom() + Vec2::new(-1.0, 1.0), Align2::RIGHT_BOTTOM, &key, bold(12.0), Color32::WHITE);
+        if let Some(permille) = menu.progress_permille {
+            let bar = Rect::from_min_size(Pos2::new(rect.left() + 1.0, rect.bottom() - 3.0), Vec2::new((rect.width() - 2.0) * f32::from(permille) / 1000.0, 2.0));
+            painter.rect_filled(bar, Rounding::ZERO, hud::MISSILE_PROGRESS);
+        }
+    });
+    let shift = ui.input(|input| input.modifiers.shift);
+    let response = response.on_hover_text(bold_keys(&hint));
+    if response.clicked() {
+        actions.push(UiAction::BuildMissiles { silos: menu.silos.clone(), count: if shift { SHIFT_QUEUE_COUNT } else { 1 } });
+    } else if response.secondary_clicked() {
+        actions.push(UiAction::RemoveMissiles { silos: menu.silos.clone(), count: 1 });
+    }
+    let mixed = if menu.repeat == RepeatState::Mixed { "\nSome of the selected silos are kept stocked and some are not." } else { "" };
+    let hint = format!("[{}] Keep stocked\nBuild a missile whenever there is room for one, without being told each time.{mixed}", hotkeys::key_name(hotkeys::REPEAT));
+    if glyph_button(ui, Glyph::Repeat, &hotkeys::key_name(hotkeys::REPEAT), menu.repeat == RepeatState::On, &hint).clicked() {
+        actions.push(missile_repeat_action(menu));
     }
 }
 
@@ -971,7 +1071,7 @@ fn builder_options(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb)
         .filter(|unit| {
             unit.blueprint != u16::MAX && {
                 let blueprint = db.get(BlueprintId(unit.blueprint));
-                !blueprint.is_factory() && !blueprint.builds.is_empty()
+                !blueprint.is_factory() && !blueprint.is_silo() && !blueprint.builds.is_empty()
             }
         })
         .collect();
@@ -1017,6 +1117,7 @@ pub fn with_shift(action: UiAction, shift: bool, db: &BlueprintDb) -> UiAction {
         UiAction::Queue { factories, blueprint, selected_count, .. } if shift && !db.get(blueprint).is_factory_upgrade() => {
             UiAction::Queue { factories, blueprint, selected_count, count: SHIFT_QUEUE_COUNT }
         }
+        UiAction::BuildMissiles { silos, .. } if shift => UiAction::BuildMissiles { silos, count: SHIFT_QUEUE_COUNT },
         UiAction::Batch(actions) => UiAction::Batch(actions.into_iter().map(|action| with_shift(action, shift, db)).collect()),
         other => other,
     }
@@ -1069,6 +1170,17 @@ pub fn hotkey_action(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintD
             hotkeys::DISCHARGE if has_discharge(snapshot, selected, db) => return Some(UiAction::Arm(ArmedOrder::Discharge)),
             hotkeys::STOP => return Some(UiAction::Stop),
             _ => {}
+        }
+    }
+    // Silos' missile queues, when no factory's or builder's bar takes the key.
+    if let Some(missiles) = missile_menu(snapshot, selected, db) {
+        if factory_menu(snapshot, selected, db).is_none() && builder_options(snapshot, selected, db).is_empty() {
+            match letter {
+                hotkeys::BUILD_MISSILE => return Some(UiAction::BuildMissiles { silos: missiles.silos, count: 1 }),
+                hotkeys::REPEAT => return Some(missile_repeat_action(&missiles)),
+                hotkeys::CLEAR_QUEUE => return Some(UiAction::RemoveMissiles { silos: missiles.silos, count: u32::MAX }),
+                _ => {}
+            }
         }
     }
     let is_key = |blueprint: BlueprintId| blueprint_hotkey(&db.get(blueprint).key) == Some(letter);
@@ -2589,11 +2701,25 @@ fn selection_info(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             ui.label(egui::RichText::new(note).size(11.0).color(hud::DIM_TEXT));
         }
         if menu.queue.is_empty() {
-            // A missile submarine has a queue for its missiles, but no rally point: it moves.
-            let moves = menu.factories.iter().any(|id| find_unit(snapshot, *id).is_some_and(|unit| unit.blueprint != u16::MAX && !db.get(BlueprintId(unit.blueprint)).is_structure()));
-            let hint = if moves { "Queue is empty." } else { "Queue is empty. Right-click the ground to set a rally point." };
-            ui.label(egui::RichText::new(hint).size(11.0).color(hud::DIM_TEXT));
+            ui.label(egui::RichText::new("Queue is empty. Right-click the ground to set a rally point.").size(11.0).color(hud::DIM_TEXT));
         }
+    }
+    if let Some(missiles) = missile_menu(snapshot, selected, db) {
+        ui.label(egui::RichText::new(missile_queue_note(&missiles, db)).size(11.0).color(hud::DIM_TEXT));
+    }
+}
+
+/// What the selected silos' missile queue is doing, in words.
+pub fn missile_queue_note(menu: &MissileMenu, db: &BlueprintDb) -> String {
+    let name = &db.get(menu.missile).name;
+    let full = menu.room > 0 && menu.stowed >= menu.room;
+    match (menu.ordered, menu.repeat == RepeatState::On, menu.progress_permille) {
+        _ if full && (menu.ordered > 0 || menu.repeat != RepeatState::Off) => format!("Full: the next {name} waits for room."),
+        (0, false, _) => format!("No missiles ordered. {} to build a {name}.", hotkeys::key_name(hotkeys::BUILD_MISSILE)),
+        (_, true, Some(permille)) => format!("Kept stocked: {name} {}% built.", permille / 10),
+        (_, true, None) => "Kept stocked.".to_string(),
+        (ordered, false, Some(permille)) => format!("{name} {}% built, {ordered} ordered.", permille / 10),
+        (ordered, false, None) => format!("{ordered} ordered."),
     }
 }
 
@@ -2724,6 +2850,9 @@ pub fn command_panel(ctx: &egui::Context, snapshot: &SimSnapshot, selected: &[Si
                 }
                 if !launching.is_empty() {
                     launch_button(ui, armed, missiles_stowed(snapshot, &launching, db), actions);
+                }
+                if let Some(missiles) = missile_menu(snapshot, selected, db) {
+                    missile_buttons(ui, &missiles, db, actions);
                 }
                 toggle_buttons(ui, snapshot, selected, db, menu.as_ref(), actions);
             });
@@ -2895,6 +3024,14 @@ pub fn factory_count(count: usize) -> String {
     }
 }
 
+/// A count of silos for confirmation text.
+pub fn silo_count(count: usize) -> String {
+    match count {
+        1 => "1 silo".to_string(),
+        count => format!("{count} silos"),
+    }
+}
+
 /// Text confirming a queue order, saying how many factories took it.
 pub fn queue_label(name: &str, given: usize, selected: usize) -> String {
     match (given, selected) {
@@ -2904,40 +3041,15 @@ pub fn queue_label(name: &str, given: usize, selected: usize) -> String {
     }
 }
 
-/// Whether the selected launchers are building this missile one after another.
-pub fn auto_building(menu: &FactoryMenu, missile: BlueprintId) -> bool {
-    menu.repeat == RepeatState::On && menu.queue.iter().any(|(item, _)| *item == missile)
-}
-
-/// Right-clicking a missile: build them one after another, until right-clicked again.
-pub fn auto_build_action(menu: &FactoryMenu, able: &[SimId], missile: BlueprintId) -> UiAction {
-    if auto_building(menu, missile) {
-        return UiAction::SetRepeat { factories: able.to_vec(), repeat: false };
-    }
-    let mut actions = Vec::new();
-    if !menu.queue.iter().any(|(item, _)| *item == missile) {
-        actions.push(queue_action(menu, able, missile));
-    }
-    actions.push(UiAction::SetRepeat { factories: able.to_vec(), repeat: true });
-    UiAction::Batch(actions)
-}
-
 fn factory_controls(ui: &mut egui::Ui, menu: &FactoryMenu, db: &BlueprintDb, actions: &mut Vec<UiAction>) {
     let total = menu.factories.len();
     let partial = |able: usize| if able < total { format!("{able} of {total} factories can build this.\n") } else { String::new() };
     let shift = ui.input(|input| input.modifiers.shift);
     let options: Vec<BlueprintId> = menu.options.iter().map(|(option, _)| *option).collect();
     let able = |option: BlueprintId| menu.options.iter().find(|(existing, _)| *existing == option).map_or(&[][..], |(_, able)| able.as_slice());
-    let missile = |option: BlueprintId| db.get(option).class == UnitClass::Ammo;
-    let hint = |option: BlueprintId| {
-        let auto = if missile(option) { " Right-click to build them one after another, and again to stop." } else { "" };
-        format!("{}Hold Shift to queue {SHIFT_QUEUE_COUNT}.{auto}", partial(able(option).len()))
-    };
-    let suffix = |option: BlueprintId| if missile(option) && auto_building(menu, option) { " (auto)".to_string() } else { String::new() };
-    match build_bar(ui, FACTORY_TIER_MEMORY, &options, db, hint, suffix) {
-        Some(BarClick::Left(option)) => actions.push(with_shift(queue_action(menu, able(option), option), shift, db)),
-        Some(BarClick::Right(option)) if missile(option) => actions.push(auto_build_action(menu, able(option), option)),
-        _ => {}
+    let hint = |option: BlueprintId| format!("{}Hold Shift to queue {SHIFT_QUEUE_COUNT}.", partial(able(option).len()));
+    if let Some(BarClick::Left(option)) = build_bar(ui, FACTORY_TIER_MEMORY, &options, db, hint, |_| String::new()) {
+        actions.push(with_shift(queue_action(menu, able(option), option), shift, db));
     }
 }
 
@@ -4446,17 +4558,19 @@ pub fn upgrade_progress(snapshot: &SimSnapshot, id: SimId, db: &BlueprintDb) -> 
 /// is unfinished, upgrades (which has a bar of its own), or holds all the missiles it can, and
 /// for every enemy, whose progress the viewer is never told.
 pub fn production_progress(snapshot: &SimSnapshot, id: SimId, db: &BlueprintDb) -> Option<f32> {
-    let factory = snapshot.factories.iter().find(|factory| factory.id == id)?;
-    let made = db.get(BlueprintId(*factory.queue.first()?));
-    if made.is_factory_upgrade() || find_unit(snapshot, id)?.built_permille < 1000 {
+    if find_unit(snapshot, id)?.built_permille < 1000 {
         return None;
     }
-    if made.class == UnitClass::Ammo {
+    // A silo, on its missile queue.
+    if let Some(queue) = snapshot.missile_queues.iter().find(|queue| queue.id == id) {
         let limit = db.get(BlueprintId(find_unit(snapshot, id)?.blueprint)).max_stock;
         let stock = snapshot.stocks.iter().find(|(silo, _)| *silo == id).map_or(0, |&(_, stock)| stock);
-        if limit > 0 && stock >= limit {
-            return None;
-        }
+        let full = limit > 0 && stock >= limit;
+        return ((queue.ordered > 0 || queue.repeat) && !full).then(|| f32::from(queue.progress_permille) / 1000.0);
+    }
+    let factory = snapshot.factories.iter().find(|factory| factory.id == id)?;
+    if db.get(BlueprintId(*factory.queue.first()?)).is_factory_upgrade() {
+        return None;
     }
     Some(f32::from(factory.progress_permille) / 1000.0)
 }
@@ -4621,7 +4735,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::sim::world::{BuildQueueView, FactoryView, OrderStopView, UnitPlanView, UnitSpendingView};
+    use crate::sim::world::{BuildQueueView, FactoryView, MissileQueueView, OrderStopView, UnitPlanView, UnitSpendingView};
 
     fn raw(value: f64) -> i32 {
         (value * 4096.0) as i32
@@ -4687,8 +4801,8 @@ mod tests {
             view.is_structure = true;
             view
         };
-        let mut current = snapshot(vec![structure(1, "land_factory_t1"), structure(2, "air_factory"), structure(3, "rig_yard"), structure(4, "tactical_missile_launcher")], vec![]);
-        current.factories = (1..=4).map(|id| factory_view(id, vec![], false, 0)).collect();
+        let mut current = snapshot(vec![structure(1, "land_factory_t1"), structure(2, "air_factory"), structure(3, "rig_yard")], vec![]);
+        current.factories = (1..=3).map(|id| factory_view(id, vec![], false, 0)).collect();
         let queue = |factory: u32, key: &str, selected_count: usize| UiAction::Queue { factories: vec![SimId(factory)], blueprint: db.id(key), selected_count, count: 1 };
         // Every factory makes engineers, in the first slot.
         let engineers = hotkey_action(&current, &[SimId(1), SimId(2)], &db, 'Q', BuildTiers::default(), None).expect("the first slot");
@@ -4697,9 +4811,8 @@ mod tests {
         assert_eq!(both, UiAction::Batch(vec![queue(1, "t1_medium_tank", 2), queue(2, "t1_air_scout", 2)]), "a tank in the land factory and a scout in the air factory");
         let UiAction::Batch(shifted) = with_shift(both, true, &db) else { panic!("still a batch") };
         assert!(shifted.iter().all(|action| matches!(action, UiAction::Queue { count: SHIFT_QUEUE_COUNT, .. })));
-        // A gateway's and a silo's only items are in their first slot too.
+        // A gateway's only item is in its first slot too.
         assert_eq!(hotkey_action(&current, &[SimId(3)], &db, 'Q', BuildTiers::default(), None), Some(queue(3, "field_rig", 1)));
-        assert_eq!(hotkey_action(&current, &[SimId(4)], &db, 'Q', BuildTiers::default(), None), Some(queue(4, "tactical_missile", 1)));
     }
 
     #[test]
@@ -4934,7 +5047,7 @@ mod tests {
     fn whatever_makes_units_or_missiles_shows_how_far_along_the_current_one_is() {
         let db = BlueprintDb::standard();
         let makers: Vec<_> = db.iter().filter(|def| def.is_factory() && !def.builds.is_empty()).collect();
-        assert!(makers.iter().any(|def| def.key == "t3_missile_sub"), "the missile submarine makes missiles");
+        assert!(!makers.iter().any(|def| def.key == "t3_missile_sub"), "the missile submarine is not a factory");
         for def in makers {
             let mut maker = unit(20, 0.0);
             maker.blueprint = def.id.0;
@@ -4952,11 +5065,6 @@ mod tests {
                 current.factories[0].queue = vec![upgrade.0, made.0];
                 assert_eq!(production_progress(&current, SimId(20), &db), None, "{} upgrading has a bar of its own", def.key);
                 current.factories[0].queue = vec![made.0];
-            }
-            if db.get(made).class == UnitClass::Ammo && def.max_stock > 0 {
-                current.stocks = vec![(SimId(20), def.max_stock)];
-                assert_eq!(production_progress(&current, SimId(20), &db), None, "{} with a full silo builds no more", def.key);
-                current.stocks.clear();
             }
             current.factories.clear();
             assert_eq!(production_progress(&current, SimId(20), &db), None, "{} is an enemy's", def.key);
@@ -6036,27 +6144,42 @@ mod tests {
         assert_eq!(click(1, egui::Modifiers::SHIFT), [UiAction::QuickSelect { units: vec![SimId(12)], add: true }]);
     }
 
+    /// A silo builds its missiles on a missile queue of its own, with the orders: not a
+    /// factory's queue (2026-12-07, the design owner's). B builds one, Shift five, R keeps it
+    /// stocked, K cancels what is ordered; and it offers no factory menu.
     #[test]
-    fn right_clicking_a_missile_builds_them_one_after_another_until_right_clicked_again() {
+    fn silos_build_missiles_from_the_order_buttons_not_a_factory_queue() {
         let db = BlueprintDb::standard();
         let mut silo = unit(5, 0.0);
         silo.blueprint = db.id("strategic_missile_launcher").0;
         silo.is_structure = true;
-        let mut current = snapshot(vec![silo], vec![]);
-        current.factories = vec![factory_view(5, vec![], false, 0)];
+        let mut sub = unit(6, 0.0);
+        sub.blueprint = db.id("t3_missile_sub").0;
+        let mut current = snapshot(vec![silo, sub], vec![]);
         let nuke = db.id("strategic_missile");
-        let menu = factory_menu(&current, &[SimId(5)], &db).unwrap();
-        assert!(!auto_building(&menu, nuke));
-        let on = UiAction::Batch(vec![
-            UiAction::Queue { factories: vec![SimId(5)], blueprint: nuke, selected_count: 1, count: 1 },
-            UiAction::SetRepeat { factories: vec![SimId(5)], repeat: true },
-        ]);
-        assert_eq!(auto_build_action(&menu, &[SimId(5)], nuke), on);
-        // Once it is building them one after another, right-clicking stops that.
-        current.factories = vec![factory_view(5, vec![nuke.0], true, 0)];
-        let menu = factory_menu(&current, &[SimId(5)], &db).unwrap();
-        assert!(auto_building(&menu, nuke));
-        assert_eq!(auto_build_action(&menu, &[SimId(5)], nuke), UiAction::SetRepeat { factories: vec![SimId(5)], repeat: false });
+        let queue = |id: u32, ordered: u32, repeat: bool, progress_permille: u16| MissileQueueView { id: SimId(id), missile: nuke.0, ordered, repeat, progress_permille };
+        current.missile_queues = vec![queue(5, 0, false, 0), queue(6, 0, false, 0)];
+        current.stocks = vec![(SimId(5), 1), (SimId(6), 0)];
+        let both = [SimId(5), SimId(6)];
+        assert!(factory_menu(&current, &both, &db).is_none(), "a silo is not a factory");
+        let menu = missile_menu(&current, &both, &db).expect("silos are selected");
+        assert_eq!((menu.missile, menu.ordered, menu.repeat, menu.progress_permille, menu.stowed, menu.room), (nuke, 0, RepeatState::Off, None, 1, 8));
+        let key = |letter: char| hotkey_action(&current, &both, &db, letter, BuildTiers::default(), None);
+        assert_eq!(key(hotkeys::BUILD_MISSILE), Some(UiAction::BuildMissiles { silos: both.to_vec(), count: 1 }));
+        assert_eq!(with_shift(key(hotkeys::BUILD_MISSILE).unwrap(), true, &db), UiAction::BuildMissiles { silos: both.to_vec(), count: SHIFT_QUEUE_COUNT });
+        assert_eq!(key(hotkeys::REPEAT), Some(UiAction::SetMissileRepeat { silos: both.to_vec(), repeat: true }));
+        assert_eq!(key(hotkeys::CLEAR_QUEUE), Some(UiAction::RemoveMissiles { silos: both.to_vec(), count: u32::MAX }));
+        // One building, one kept stocked.
+        current.missile_queues = vec![queue(5, 2, false, 400), queue(6, 0, true, 200)];
+        let menu = missile_menu(&current, &both, &db).unwrap();
+        assert_eq!((menu.ordered, menu.repeat, menu.progress_permille), (2, RepeatState::Mixed, Some(300)));
+        assert_eq!(missile_repeat_action(&menu), UiAction::SetMissileRepeat { silos: both.to_vec(), repeat: true });
+        assert_eq!(production_progress(&current, SimId(5), &db), Some(0.4));
+        // A full silo builds no more.
+        current.stocks = vec![(SimId(5), 5), (SimId(6), 0)];
+        assert_eq!(production_progress(&current, SimId(5), &db), None);
+        assert_eq!(missile_menu(&current, &[SimId(5)], &db).unwrap().progress_permille, None);
+        assert!(missile_queue_note(&missile_menu(&current, &[SimId(5)], &db).unwrap(), &db).starts_with("Full"));
     }
 
     #[test]
