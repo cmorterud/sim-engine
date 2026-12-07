@@ -205,6 +205,8 @@ pub enum Extra {
 pub enum BarGroup {
     Factories,
     Resources,
+    /// Materiel and energy storage, apart from what makes them.
+    Storage,
     Defenses,
     Intel,
     Strategic,
@@ -413,7 +415,8 @@ impl Icon {
     pub const fn group(self) -> BarGroup {
         match self {
             Self::LandFactory | Self::LandSupportFactory | Self::AirFactory | Self::AirSupportFactory | Self::NavalFactory | Self::NavalSupportFactory | Self::RigYard | Self::Airfield => BarGroup::Factories,
-            Self::Extractor | Self::Generator | Self::Geothermal | Self::MassStorage | Self::EnergyStorage | Self::Fabricator => BarGroup::Resources,
+            Self::Extractor | Self::Generator | Self::Geothermal | Self::Fabricator => BarGroup::Resources,
+            Self::MassStorage | Self::EnergyStorage => BarGroup::Storage,
             Self::PointDefense | Self::AntiAirTurret | Self::TorpedoLauncher | Self::ShieldGenerator | Self::TacticalDefense | Self::StrategicDefense | Self::Wall => BarGroup::Defenses,
             Self::Radar | Self::Sonar | Self::Stealth => BarGroup::Intel,
             Self::ArtilleryInstallation | Self::TacticalLauncher | Self::StrategicLauncher => BarGroup::Strategic,
@@ -434,6 +437,9 @@ pub enum Role {
     Build,
     Mass,
     Energy,
+    /// Materiel and energy storage, one color for both, apart from extractors' green and
+    /// generators' yellow.
+    Storage,
     /// Guns and bombs: ground fire's yellow.
     DirectFire,
     /// The red of artillery's too-close ring.
@@ -452,8 +458,8 @@ pub enum Role {
 }
 
 impl Role {
-    pub const ALL: [Self; 13] = [
-        Self::Build, Self::Mass, Self::Energy, Self::DirectFire, Self::Artillery, Self::AntiAir, Self::Torpedo, Self::Missile, Self::Strategic, Self::Shield, Self::Intel, Self::Sonar, Self::Stealth,
+    pub const ALL: [Self; 14] = [
+        Self::Build, Self::Mass, Self::Energy, Self::Storage, Self::DirectFire, Self::Artillery, Self::AntiAir, Self::Torpedo, Self::Missile, Self::Strategic, Self::Shield, Self::Intel, Self::Sonar, Self::Stealth,
     ];
 
     /// The range rings' colors (`ui::RangeKind::color`), light enough to read on the bar's grey.
@@ -462,6 +468,8 @@ impl Role {
             Self::Build => Color32::from_rgb(232, 238, 245),
             Self::Mass => Color32::from_rgb(132, 214, 92),
             Self::Energy => Color32::from_rgb(250, 230, 90),
+            // A crate's tan.
+            Self::Storage => Color32::from_rgb(206, 170, 124),
             Self::DirectFire => Color32::from_rgb(255, 212, 72),
             Self::Artillery => Color32::from_rgb(255, 96, 84),
             Self::AntiAir => Color32::from_rgb(255, 120, 220),
@@ -489,8 +497,9 @@ impl Mark {
             Self::Radar => Role::Intel,
             Self::Sonar => Role::Sonar,
             Self::Stealth => Role::Stealth,
-            Self::Materiel | Self::MaterielStore | Self::Fabricator => Role::Mass,
-            Self::Energy | Self::Geothermal | Self::EnergyStore => Role::Energy,
+            Self::Materiel | Self::Fabricator => Role::Mass,
+            Self::Energy | Self::Geothermal => Role::Energy,
+            Self::MaterielStore | Self::EnergyStore => Role::Storage,
             Self::Build | Self::Transport | Self::Star | Self::HollowStar | Self::MakesLand { .. } | Self::MakesAir { .. } | Self::MakesNaval { .. } | Self::Airfield | Self::Wall | Self::Unknown => Role::Build,
         }
     }

@@ -4707,7 +4707,9 @@ mod tests {
         assert_eq!(press('W', Some(3)), place("rig_yard"), "a support factory needs a headquarters, and there is none");
         assert_eq!(press('V', Some(2)), place("airfield"));
         assert_eq!(press('V', Some(1)), place("wall"));
-        assert_eq!(press('Q', Some(1)), None, "Q is a factory's key");
+        assert_eq!(press('Q', Some(1)), place("mass_storage"), "storage has its own key");
+        assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'Q', BuildTiers { builder: Some(1), factory: None }, Some(db.id("mass_storage"))), place("energy_storage"), "and Q again steps to energy storage");
+        assert_eq!(press('H', Some(1)), None, "H builds nothing");
         // A bot can build nothing, so N mutes instead.
         assert_eq!(hotkey_action(&current, &[SimId(12)], &db, 'N', BuildTiers::default(), None), None);
     }
