@@ -992,7 +992,7 @@ impl AiBrain {
                         cell: ((cell.0 as i32 - half) as u32, (cell.1 as i32 - half) as u32),
                         finished,
                         queue_is_empty: factory.queue.is_empty(),
-                        upgrading: factory.queue.first().is_some_and(|item| world.blueprints.get(*item).is_factory()),
+                        upgrading: factory.queue.first().is_some_and(|item| world.blueprints.get(*item).is_factory_upgrade()),
                         tier: unit.tier,
                         support: unit.support,
                     });
