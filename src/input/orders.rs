@@ -404,6 +404,7 @@ pub fn queued_commands(commands: Vec<SimCommand>) -> Vec<SimCommand> {
             SimCommand::Attack { units, target } => SimCommand::QueueAttack { units, target },
             SimCommand::Assist { units, target } => SimCommand::QueueTask { units, task: BuildTask::Assist { target } },
             SimCommand::Repair { units, target } => SimCommand::QueueTask { units, task: BuildTask::Repair { target } },
+            SimCommand::Finish { units, target } => SimCommand::QueueTask { units, task: BuildTask::Finish { target, job: crate::sim::components::FinishJob::Unseen } },
             SimCommand::Capture { units, target } => SimCommand::QueueTask { units, task: BuildTask::Capture { target } },
             SimCommand::Reclaim { units, target } => SimCommand::QueueTask { units, task: BuildTask::Reclaim { target } },
             other => other,
@@ -658,6 +659,24 @@ pub fn assist_orders(click: &RightClick<'_>) -> Vec<SimCommand> {
         commands.push(SimCommand::Follow { units: followers, target });
     }
     commands
+}
+
+/// Repair the friendly unit under the cursor (`SimCommand::Finish`): the selected builders help
+/// finish the one thing it is making or mending, then stop. Its construction or upgrade, the
+/// item its factory is building now, the structure it is building now, or its damage. Unlike
+/// Assist, they do not stay for what it starts next. Nothing if it has nothing to finish.
+pub fn repair_orders(click: &RightClick<'_>) -> Vec<SimCommand> {
+    let Some(target) = nearest_unit(click.units, click.camera, click.team, click.cursor) else {
+        return Vec::new();
+    };
+    let index = click.units.binary_search_by_key(&target, |unit| unit.id).expect("found in this list");
+    let unit = &click.units[index];
+    let unfinished = unit.built_permille < 1000 || unit.health_permille < 1000 || unit.upgrade.is_some() || unit.assembling.is_some() || unit.working;
+    let builders: Vec<SimId> = sort_selection(click.selected, click.units, click.blueprints).builders.into_iter().filter(|id| *id != target).collect();
+    if !unfinished || builders.is_empty() {
+        return Vec::new();
+    }
+    vec![SimCommand::Finish { units: builders, target }]
 }
 
 /// Launch: the selected missile launchers fire at the enemy under the cursor, in sight or on
@@ -1205,6 +1224,35 @@ mod tests {
         let camera = camera();
         assert!(assist_orders(&click_for(&[SimId(1)], &units, &db, &camera, [2_000.0, 2_050.0])).is_empty(), "the enemy is not a friend");
         assert!(assist_orders(&click_for(&[SimId(1)], &units, &db, &camera, [2_000.0, 1_950.0])).is_empty(), "it is the only one selected");
+    }
+
+    /// Repair gives builders a finish-one-thing order on a friend with something to finish, and
+    /// nothing on one without, or with no builders selected.
+    #[test]
+    fn repair_orders_go_to_builders_on_a_friend_with_something_to_finish() {
+        let db = db();
+        let mut site = view(3, Team::Blue, db.id("power_generator"), &db, 2_000.0, 2_050.0);
+        site.built_permille = 400;
+        let mut busy = view(4, Team::Blue, db.id("land_factory_t1"), &db, 2_300.0, 2_050.0);
+        busy.working = true;
+        let units = [
+            view(1, Team::Blue, db.id("t1_light_walker"), &db, 2_000.0, 1_900.0),
+            view(2, Team::Blue, db.id("t1_engineer"), &db, 2_040.0, 1_900.0),
+            site,
+            busy,
+            view(5, Team::Blue, db.id("land_factory_t1"), &db, 1_700.0, 2_050.0),
+        ];
+        let camera = camera();
+        let both = [SimId(1), SimId(2)];
+        assert_eq!(repair_orders(&click_for(&both, &units, &db, &camera, [2_000.0, 2_050.0])), [SimCommand::Finish { units: vec![SimId(2)], target: SimId(3) }]);
+        assert_eq!(repair_orders(&click_for(&both, &units, &db, &camera, [2_300.0, 2_050.0])), [SimCommand::Finish { units: vec![SimId(2)], target: SimId(4) }]);
+        assert!(repair_orders(&click_for(&both, &units, &db, &camera, [1_700.0, 2_050.0])).is_empty(), "an idle, whole factory has nothing to finish");
+        assert!(repair_orders(&click_for(&[SimId(1)], &units, &db, &camera, [2_000.0, 2_050.0])).is_empty(), "no builders selected");
+        // Queued, it waits for what is ahead of it.
+        assert_eq!(
+            queued_commands(vec![SimCommand::Finish { units: vec![SimId(2)], target: SimId(3) }]),
+            [SimCommand::QueueTask { units: vec![SimId(2)], task: BuildTask::Finish { target: SimId(3), job: crate::sim::components::FinishJob::Unseen } }]
+        );
     }
 
     #[test]

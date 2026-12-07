@@ -78,6 +78,8 @@ pub enum ArmedOrder {
     Teleport,
     /// Not on a letter: Ctrl+C, for builders.
     Capture,
+    /// Not on a letter: Ctrl+R, for builders.
+    Repair,
     /// Not on a letter: Ctrl+U, for transports with something on board.
     Unload,
     /// L, shared with Discharge, for missile launchers, structures as well as the submarine.
@@ -100,6 +102,7 @@ impl ArmedOrder {
             Self::Discharge => hotkeys::DISCHARGE,
             Self::Teleport => 'T',
             Self::Capture => 'C',
+            Self::Repair => 'R',
             Self::Unload => 'U',
             Self::Launch => hotkeys::LAUNCH,
             Self::Spread => 'F',
@@ -117,6 +120,7 @@ impl ArmedOrder {
             Self::Discharge => "Discharge",
             Self::Teleport => "Teleport",
             Self::Capture => "Capture",
+            Self::Repair => "Repair",
             Self::Unload => "Unload",
             Self::Launch => "Launch",
             Self::Spread => "Spread attack",
@@ -133,6 +137,7 @@ impl ArmedOrder {
             Self::Assist => "Stay with a friendly unit and protect it. Builders also help it build.",
             Self::Discharge => "Needs 7,500 energy in store. Spends what destroys the toughest enemy where it lands, 6 energy a point of damage, up to 90% of the store and 15,000 damage. Does 400 to commanders and 800 to structures.",
             Self::Teleport => "Charge up, standing still, and jump to a spot you can see or have on radar. Costs a great deal of energy, more the farther it goes, and aborts if the energy runs out. Lands on enemy units destroy them.",
+            Self::Repair => "Help finish the one thing a friendly unit or structure is building, upgrading or mending, then stop: a site, the unit its factory is making now, the structure a builder is on now, or its damage. Assist, unlike it, stays and helps with whatever comes next.",
             Self::Capture => "Take over an enemy unit or structure, in half its build time at your builders' build power, for its energy cost. Stopping starts it over. Commanders cannot be captured.",
             Self::Unload => "Fly there and set down everything on board around the spot. To load, select land units and right-click the transport.",
             Self::Launch => "Fire stowed missiles at an enemy or a spot on the ground, from the selected launchers that reach it. A strategic missile goes once for each order; a tactical launcher keeps firing at its target until it is gone or given another order. Right-clicking an enemy launches too.",
@@ -151,6 +156,7 @@ impl ArmedOrder {
             Self::Assist => "Assist: left-click a friendly unit. Right-click or Esc to cancel.",
             Self::Discharge => "Discharge: left-click an enemy. Right-click or Esc to cancel.",
             Self::Teleport => "Teleport: left-click open ground you can see or have on radar. Right-click or Esc to cancel.",
+            Self::Repair => "Repair: left-click a friendly unit or structure that is being built, damaged, or building something. Right-click or Esc to cancel.",
             Self::Capture => "Capture: left-click an enemy unit or structure. Right-click or Esc to cancel.",
             Self::Unload => "Unload: left-click where to set the cargo down. Right-click or Esc to cancel.",
             Self::Launch => "Launch: left-click an enemy or a spot on the ground. Right-click or Esc to cancel.",
@@ -704,6 +710,7 @@ const fn order_glyph(order: ArmedOrder) -> Glyph {
         ArmedOrder::Discharge => Glyph::Discharge,
         ArmedOrder::Teleport => Glyph::Teleport,
         ArmedOrder::Capture => Glyph::Capture,
+        ArmedOrder::Repair => Glyph::Repair,
         ArmedOrder::Unload => Glyph::Unload,
         ArmedOrder::Launch => Glyph::Launch,
         ArmedOrder::Spread => Glyph::Spread,
@@ -731,6 +738,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     }
     arm(ui, ArmedOrder::Spread, "^F");
     if capture {
+        arm(ui, ArmedOrder::Repair, "^R");
         arm(ui, ArmedOrder::Capture, "^C");
     }
     if teleport {
@@ -1406,7 +1414,7 @@ fn task_icon(task: &BuildTask) -> ChipIcon {
         BuildTask::Build { blueprint, .. } => ChipIcon::Item(blueprint),
         BuildTask::Assist { .. } => ChipIcon::Order(Glyph::Assist),
         BuildTask::Reclaim { .. } => ChipIcon::Order(Glyph::Reclaim),
-        BuildTask::Repair { .. } => ChipIcon::Order(Glyph::Repair),
+        BuildTask::Repair { .. } | BuildTask::Finish { .. } => ChipIcon::Order(Glyph::Repair),
         BuildTask::Capture { .. } => ChipIcon::Order(Glyph::Capture),
         BuildTask::Walk { order, .. } => ChipIcon::Order(if order.kind == OrderKind::AttackMove { Glyph::AttackMove } else { Glyph::Move }),
     }
@@ -1418,7 +1426,7 @@ pub fn task_name(task: &BuildTask, db: &BlueprintDb) -> String {
         BuildTask::Build { blueprint, .. } => db.get(blueprint).name.clone(),
         BuildTask::Assist { .. } => "Assist".to_string(),
         BuildTask::Reclaim { .. } => "Reclaim".to_string(),
-        BuildTask::Repair { .. } => "Repair".to_string(),
+        BuildTask::Repair { .. } | BuildTask::Finish { .. } => "Repair".to_string(),
         BuildTask::Capture { .. } => "Capture".to_string(),
         BuildTask::Walk { order, .. } => if order.kind == OrderKind::AttackMove { "Attack-move" } else { "Move" }.to_string(),
     }
@@ -3197,6 +3205,18 @@ pub fn draw_target_pointer(ctx: &egui::Context) {
     for shape in target_pointer_shapes(at) {
         painter.add(shape);
     }
+}
+
+/// The armed order's glyph, small, below and to the right of the crosshair, so that the pointer
+/// says what a click does: for Repair, which would otherwise look like Assist.
+pub fn draw_armed_pointer(ctx: &egui::Context, order: ArmedOrder) {
+    let Some(at) = ctx.pointer_hover_pos() else {
+        return;
+    };
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("armed pointer")));
+    let rect = egui::Rect::from_min_size(at + Vec2::new(10.0, 10.0), Vec2::splat(18.0));
+    painter.rect_filled(rect.expand(2.0), 3.0, Color32::from_black_alpha(170));
+    hud::draw_glyph(&painter, rect, order_glyph(order));
 }
 
 /// Half the side of the red target's square of corner brackets, in points.

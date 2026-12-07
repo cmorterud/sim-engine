@@ -93,6 +93,10 @@ pub enum SimCommand {
     /// Send aircraft to land on one of their team's airfields, to refuel and be
     /// repaired (GAME_SPECIFICATION.md §10).
     Refit { units: Vec<SimId>, staging: SimId },
+    /// The player's Repair order: builders help finish the one thing a unit, structure or
+    /// factory is making or mending, then stop (`BuildTask::Finish`). `Repair` only mends.
+    /// Last, so that replays saved before it still read.
+    Finish { units: Vec<SimId>, target: SimId },
 }
 
 /// A command and the player who gave it: what a replay records and what goes between players

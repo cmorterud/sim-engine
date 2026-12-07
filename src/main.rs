@@ -18,7 +18,7 @@ use sim_engine::settings::{self, Settings};
 use sim_engine::input::feedback::{MarkerKind, OrderFeedback};
 use sim_engine::input::hotkeys;
 use sim_engine::input::orders::{
-    assist_orders, attack_ground_orders, capture_orders, launch_orders, deposit_position, formation_commands, free_deposits, site_position, line_cells, mobile_units, move_orders, discharge_orders, pending_builds, queued_commands, spread_aircraft, PendingBuild, placement_cell, placement_is_valid, placement_target, right_click_orders, PlacementMap, RightClick,
+    assist_orders, attack_ground_orders, capture_orders, repair_orders, launch_orders, deposit_position, formation_commands, free_deposits, site_position, line_cells, mobile_units, move_orders, discharge_orders, pending_builds, queued_commands, spread_aircraft, PendingBuild, placement_cell, placement_is_valid, placement_target, right_click_orders, PlacementMap, RightClick,
 };
 use sim_engine::input::selection::{group_center, ControlGroups, Selection};
 use sim_engine::math::fp::{Fp, Vec2Fp};
@@ -295,6 +295,8 @@ Controls:
                        Right-clicking an enemy launches too
   O                    Pause or resume the selected factories and construction sites,
                        or switch a cloak on and off
+  Ctrl + R, then click Repair: the selected builders help finish what a friendly unit or
+                       structure is building, upgrading or mending now, then stop
   Ctrl + C, then click Capture an enemy unit or structure with the selected builders.
                        Right-clicking an enemy with engineers alone does it too
   Ctrl + T, then click Teleport a commander with a teleporter. Command works too
@@ -3285,6 +3287,11 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                             armed = None;
                                         }
                                     }
+                                    ArmedOrder::Repair => {
+                                        if issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, false, shift_held, false, "Click a friendly unit that is being built, damaged, or building something", repair_orders) && !shift_held {
+                                            armed = None;
+                                        }
+                                    }
                                     ArmedOrder::Unload => {
                                         let transports = ui::loaded_transports(&session.current, selection.selected());
                                         let ground = camera.screen_to_ground(selection.cursor(), &map.heights);
@@ -3563,6 +3570,17 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             PhysicalKey::Code(KeyCode::KeyC) if pressed && !event.repeat && command_held && is_match => {
                                 if ui::has_mobile_builders(&session.current, selection.selected(), &map.blueprints) {
                                     armed = Some(ArmedOrder::Capture);
+                                    placing = None;
+                                    line_start = None;
+                                    patrol_points.clear();
+                                } else {
+                                    feedback.show_rejected(None, "No builders selected");
+                                }
+                            }
+                            // Ctrl+R arms a repair: help finish one thing, then stop.
+                            PhysicalKey::Code(KeyCode::KeyR) if pressed && !event.repeat && command_held && is_match => {
+                                if ui::has_mobile_builders(&session.current, selection.selected(), &map.blueprints) {
+                                    armed = Some(ArmedOrder::Repair);
                                     placing = None;
                                     line_start = None;
                                     patrol_points.clear();
@@ -4121,6 +4139,9 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             }
                             if (armed.is_some() || placing.is_some()) && order_drag.is_none() {
                                 ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                            }
+                            if armed == Some(ArmedOrder::Repair) && order_drag.is_none() && !ctx.is_pointer_over_area() {
+                                ui::draw_armed_pointer(ctx, ArmedOrder::Repair);
                             }
                             // A red target for the pointer, wherever a click fires: armed to launch or
                             // attack the ground, or a right-click that attacks or launches, below.

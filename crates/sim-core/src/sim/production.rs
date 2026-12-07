@@ -7,7 +7,7 @@ use std::hash::Hasher;
 use super::blueprints::{BlueprintId, Res, Targets, UnitClass, WeaponKind, ADJACENCY_SCALE, TICKS_PER_SECOND};
 use super::commands::SimCommand;
 use super::components::{PlayerId, 
-    Adjacency, AntiAir, BeingCaptured, BombBay, Flight, Blueprinted, BuildTask, Builder, Intel, Launcher, Upgrading, MissileDefense, DischargeOrder, DischargeWeapon, Paused, Shield, Turning, Turret, Veterancy, Combat, Construction, Factory, Footprint, Health, Order, OrderKind, OrderQueue, Patrol,
+    Adjacency, AntiAir, BeingCaptured, BombBay, Flight, Blueprinted, BuildTask, Builder, FinishJob, Intel, Launcher, Upgrading, MissileDefense, DischargeOrder, DischargeWeapon, Paused, Shield, Turning, Turret, Veterancy, Combat, Construction, Factory, Footprint, Health, Order, OrderKind, OrderQueue, Patrol,
     Position, SimId, Team, UnitStats, Wreck, WreckKind,
 };
 use super::config::{
@@ -15,7 +15,7 @@ use super::config::{
 };
 use super::spatial::{GridEntry, Layer};
 use super::world::{BuildQueueView, EconomyView, OrderStopView, PlanStep, UnitRatesView, PlanStepKind, SimWorld, UnitPlanView, UnitSpawn, UnitSpendingView, WorkLinkView};
-use crate::math::fp::{fp_int, wide_mul, Fp, FpWide, Vec2Fp};
+use crate::math::fp::{cos_sin_tenths_of_degree, fp_int, wide_mul, Fp, FpWide, Vec2Fp};
 
 /// A new site starts with this share of its health, so that it exists to be shot at.
 const SITE_STARTING_HEALTH_PERMILLE: i32 = 10;
@@ -197,6 +197,19 @@ fn exits_after(heading: (i32, i32), center: Vec2Fp, toward: Vec2Fp) -> Vec<(i32,
     let mut exits = vec![heading];
     exits.extend(exit_order(center, toward).into_iter().filter(|&way| way != heading));
     exits
+}
+
+/// The most rings of builders round a structure; any more wait their turn.
+const POST_RINGS: u32 = 12;
+
+/// The structure a builder's task has it stand by and work on, which it takes a post round
+/// (`SimWorld::claim_post`).
+fn post_target(task: BuildTask) -> Option<SimId> {
+    match task {
+        BuildTask::Assist { target } | BuildTask::Repair { target } | BuildTask::Finish { target, .. } => Some(target),
+        // A capture closes in on the enemy by the shortest way.
+        BuildTask::Capture { .. } | BuildTask::Build { .. } | BuildTask::Reclaim { .. } | BuildTask::Walk { .. } => None,
+    }
 }
 
 pub(super) fn cell_center(cell_x: u32, cell_y: u32, size: u32) -> Vec2Fp {
@@ -644,7 +657,7 @@ impl SimWorld {
             // A structure's build power only drives its own upgrades, but for an engineering
             // station's, which helps whatever is in reach.
             let arm_ticks = if unit.class == UnitClass::Engineer { ENGINEER_ARM_TICKS } else { 0 };
-            self.ecs.insert_one(entity, Builder { power, range, tasks: Vec::new(), arm_ticks, arms: 0, arms_held: false }).expect("entity was just spawned");
+            self.ecs.insert_one(entity, Builder { power, range, tasks: Vec::new(), arm_ticks, arms: 0, arms_held: false, post: None }).expect("entity was just spawned");
             self.builders.push((id, entity));
         }
     }
@@ -792,6 +805,7 @@ impl SimWorld {
             SimCommand::Reclaim { units, target } => self.replace_tasks(units, BuildTask::Reclaim { target: *target }),
             SimCommand::Repair { units, target } => self.replace_tasks(units, BuildTask::Repair { target: *target }),
             SimCommand::Capture { units, target } => self.replace_tasks(units, BuildTask::Capture { target: *target }),
+            SimCommand::Finish { units, target } => self.replace_tasks(units, BuildTask::Finish { target: *target, job: FinishJob::Unseen }),
             SimCommand::QueueUnit { factory, blueprint, count } => {
                 let Some(entity) = self.factory_entity(*factory) else {
                     return;
@@ -1423,7 +1437,10 @@ impl SimWorld {
 
         match self.look_at_task(task, entity, here, team, range) {
             TaskStep::Done => {
-                self.ecs.get::<&mut Builder>(entity).expect("builder list only holds builders").tasks.remove(0);
+                let mut builder = self.ecs.get::<&mut Builder>(entity).expect("builder list only holds builders");
+                builder.tasks.remove(0);
+                builder.post = None;
+                drop(builder);
                 self.set_order(id, Order::IDLE);
             }
             TaskStep::Work { target, kind } => {
@@ -1467,13 +1484,115 @@ impl SimWorld {
                     self.ecs.get::<&mut Builder>(entity).expect("builder list only holds builders").tasks.remove(0);
                     return;
                 }
+                // Round a structure, to a post of its own in the ring of those helping it.
+                let current = self.ecs.get::<&Builder>(entity).expect("builder list only holds builders").tasks.first().copied();
+                let post = current.and_then(post_target).and_then(|target| self.claim_post(id, entity, target, here));
                 let idle = self.ecs.get::<&Order>(entity).expect("units have orders").kind == OrderKind::Idle;
                 if idle {
-                    self.assign_route(&[id], OrderKind::Move, goal, None);
+                    match post {
+                        Some(post) => self.send_to_post(id, entity, post),
+                        None => self.assign_route(&[id], OrderKind::Move, goal, None),
+                    }
                 }
             }
             TaskStep::Wait => self.halt(id, entity),
         }
+    }
+
+    /// Whether a builder is where it works on `target` from: at its post round it, if it has one
+    /// there (`Builder::post`), even beyond its build range; or else within `reach` of it.
+    fn reaches(&self, entity: hecs::Entity, target: SimId, here: Vec2Fp, target_position: Vec2Fp, reach: Fp) -> bool {
+        match self.ecs.get::<&Builder>(entity).ok().and_then(|builder| builder.post) {
+            Some((held, post)) if held == target => {
+                // Near enough its spot, as a unit rolling out of a factory may nudge it off.
+                let radius = self.ecs.get::<&UnitStats>(entity).expect("units have stats").radius;
+                self.within(here, post, radius * 2)
+            }
+            _ => self.within(here, target_position, reach),
+        }
+    }
+
+    /// A builder's post round the structure `target`, which it claims now if it has none there:
+    /// on the innermost ring round the structure with a spot free, the free spot nearest to it.
+    /// A spot is free if no other builder on the structure has a post, or stands, where the two
+    /// would touch, and it is open ground for the builder, clear of structures. The rings start
+    /// clear of the structure's corners and are three builder's radii apart, with its spots as
+    /// far apart round each, as in a rally grid, so that a crowd packs round in a formation and each
+    /// stops dead at its own spot. `None` for a target that is not a structure, which may move.
+    fn claim_post(&mut self, id: SimId, entity: hecs::Entity, target: SimId, here: Vec2Fp) -> Option<Vec2Fp> {
+        if let Some((held, post)) = self.ecs.get::<&Builder>(entity).ok().and_then(|builder| builder.post) {
+            if held == target {
+                return Some(post);
+            }
+        }
+        let (_, target_entity) = self.find_unit(target)?;
+        let target_stats = *self.ecs.get::<&UnitStats>(target_entity).ok()?;
+        if !target_stats.is_structure {
+            return None;
+        }
+        let center = self.ecs.get::<&Position>(target_entity).ok()?.0.xy();
+        let stats = *self.ecs.get::<&UnitStats>(entity).expect("units have stats");
+        let radius = stats.radius;
+        // Where the others on this structure are, or are going.
+        let mut taken: Vec<(Vec2Fp, Fp)> = Vec::new();
+        for &(other_id, other_entity) in &self.builders {
+            if other_id == id {
+                continue;
+            }
+            let Ok(other) = self.ecs.get::<&Builder>(other_entity) else { continue };
+            if other.tasks.first().copied().and_then(post_target) != Some(target) {
+                continue;
+            }
+            let other_radius = self.ecs.get::<&UnitStats>(other_entity).map_or(Fp::ZERO, |stats| stats.radius);
+            let spot = match other.post {
+                Some((held, post)) if held == target => post,
+                _ => self.ecs.get::<&Position>(other_entity).expect("units have positions").0.xy(),
+            };
+            taken.push((spot, other_radius));
+        }
+        let spacing = radius * 3;
+        // Clear of the square footprint's corners, at the structure's radius times the square
+        // root of two.
+        let first = target_stats.radius * Fp::from_bits(5_796) + radius * 3 / 2;
+        let cells = self.terrain.cells_per_side() as i32;
+        let open = |world: &Self, spot: Vec2Fp| -> bool {
+            [(-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)].iter().all(|&(dx, dy)| {
+                let corner = Vec2Fp::new(spot.x + radius * dx, spot.y + radius * dy);
+                let (cx, cy) = ((corner.x / fp_int(TERRAIN_CELL_UNITS)).to_num::<i32>(), (corner.y / fp_int(TERRAIN_CELL_UNITS)).to_num::<i32>());
+                corner.x >= Fp::ZERO
+                    && corner.y >= Fp::ZERO
+                    && cx < cells
+                    && cy < cells
+                    && !world.occupancy.contains_key(&world.cell_index(cx as u32, cy as u32))
+                    && world.terrain.passable_for(stats.move_class, corner)
+            })
+        };
+        for ring in 0..POST_RINGS {
+            let distance = first + spacing * ring as i32;
+            // As many spots as fit round, a builder's width apart; every other ring half a step
+            // round, so that the rings nest.
+            let count = (distance / spacing * 6_283 / 1_000).to_num::<u32>().max(1);
+            let best = (0..count)
+                .filter_map(|index| {
+                    let tenths = ((2 * index + ring % 2) * 1_800 / count) % 3_600;
+                    let (cos, sin) = cos_sin_tenths_of_degree(tenths % 900);
+                    let (x, y) = match tenths / 900 {
+                        0 => (cos, sin),
+                        1 => (-sin, cos),
+                        2 => (-cos, -sin),
+                        _ => (sin, -cos),
+                    };
+                    let spot = Vec2Fp::new(center.x + distance * x, center.y + distance * y);
+                    let free = taken.iter().all(|&(other, other_radius)| !self.within(spot, other, radius + other_radius));
+                    (free && open(self, spot)).then(|| (spot.distance_squared(&here), index, spot))
+                })
+                .min_by_key(|&(distance, index, _)| (distance, index));
+            if let Some((_, _, spot)) = best {
+                self.ecs.get::<&mut Builder>(entity).expect("builder list only holds builders").post = Some((target, spot));
+                return Some(spot);
+            }
+        }
+        None
     }
 
     fn halt(&mut self, id: SimId, entity: hecs::Entity) {
@@ -1526,7 +1645,7 @@ impl SimWorld {
                 };
                 let target_position = self.ecs.get::<&Position>(target_entity).expect("units have positions").0.xy();
                 let target_radius = self.ecs.get::<&UnitStats>(target_entity).expect("units have stats").radius;
-                if !self.within(here, target_position, range + target_radius) {
+                if !self.reaches(entity, target, here, target_position, range + target_radius) {
                     return TaskStep::MoveTo(target_position);
                 }
                 if self.ecs.get::<&Construction>(target_entity).is_ok() {
@@ -1560,7 +1679,7 @@ impl SimWorld {
                 };
                 let target_position = self.ecs.get::<&Position>(target_entity).expect("units have positions").0.xy();
                 let target_radius = self.ecs.get::<&UnitStats>(target_entity).expect("units have stats").radius;
-                if !self.within(here, target_position, range + target_radius) {
+                if !self.reaches(entity, target, here, target_position, range + target_radius) {
                     return TaskStep::MoveTo(target_position);
                 }
                 let health = *self.ecs.get::<&Health>(target_entity).expect("units have health");
@@ -1571,6 +1690,69 @@ impl SimWorld {
                 }
                 TaskStep::Work { target, kind: WorkKind::Repair }
             }
+            BuildTask::Finish { target, job } => {
+                let Some((_, target_entity)) = self.find_unit(target) else {
+                    return TaskStep::Done;
+                };
+                // A unit captured away from its team is not helped by its old one.
+                if self.ecs.get::<&UnitStats>(target_entity).expect("units have stats").team != team {
+                    return TaskStep::Done;
+                }
+                let target_position = self.ecs.get::<&Position>(target_entity).expect("units have positions").0.xy();
+                let target_radius = self.ecs.get::<&UnitStats>(target_entity).expect("units have stats").radius;
+                if !self.reaches(entity, target, here, target_position, range + target_radius) {
+                    return TaskStep::MoveTo(target_position);
+                }
+                let set_job = |world: &mut Self, task: BuildTask| {
+                    world.ecs.get::<&mut Builder>(entity).expect("builder list only holds builders").tasks[0] = task;
+                };
+                let kind = if self.ecs.get::<&Construction>(target_entity).is_ok() {
+                    Some(WorkKind::Construct)
+                } else if self.ecs.get::<&Upgrading>(target_entity).is_ok() {
+                    Some(WorkKind::Upgrade)
+                } else if self.ecs.get::<&super::components::Enhancing>(target_entity).is_ok() {
+                    Some(WorkKind::Enhance)
+                } else {
+                    None
+                };
+                if let Some(kind) = kind {
+                    set_job(self, BuildTask::Finish { target, job: FinishJob::Work });
+                    return TaskStep::Work { target, kind };
+                }
+                // What it was making is made.
+                if job == FinishJob::Work {
+                    return TaskStep::Done;
+                }
+                // Damaged, it is mended to full health, and that is all.
+                let health = *self.ecs.get::<&Health>(target_entity).expect("units have health");
+                if health.current < health.max {
+                    set_job(self, BuildTask::Repair { target });
+                    return TaskStep::Work { target, kind: WorkKind::Repair };
+                }
+                // A factory's item in production, until it is finished and the next one starts.
+                let factory = self.ecs.get::<&Factory>(target_entity).ok().map(|factory| (factory.queue.is_empty(), factory.progress.to_bits()));
+                if let Some((empty, progress)) = factory {
+                    let finished = match job {
+                        FinishJob::Item { progress: seen } => progress < seen,
+                        FinishJob::Unseen | FinishJob::Work => false,
+                    };
+                    if empty || finished {
+                        return TaskStep::Done;
+                    }
+                    set_job(self, BuildTask::Finish { target, job: FinishJob::Item { progress } });
+                    return TaskStep::Work { target, kind: WorkKind::FactoryItem };
+                }
+                // A builder's site, the one it is on now, and not the ones it goes on to.
+                let site = self.ecs.get::<&Builder>(target_entity).ok().and_then(|other| match other.tasks.first() {
+                    Some(BuildTask::Build { site: Some(site), .. }) => Some(*site),
+                    _ => None,
+                });
+                if let Some(site) = site {
+                    set_job(self, BuildTask::Finish { target: site, job: FinishJob::Unseen });
+                    return TaskStep::Wait;
+                }
+                TaskStep::Done
+            }
             BuildTask::Capture { target } => {
                 let Some((_, target_entity)) = self.find_unit(target) else {
                     return TaskStep::Done;
@@ -1580,7 +1762,7 @@ impl SimWorld {
                 }
                 let target_position = self.ecs.get::<&Position>(target_entity).expect("units have positions").0.xy();
                 let target_radius = self.ecs.get::<&UnitStats>(target_entity).expect("units have stats").radius;
-                if !self.within(here, target_position, range + target_radius) {
+                if !self.reaches(entity, target, here, target_position, range + target_radius) {
                     return TaskStep::MoveTo(target_position);
                 }
                 TaskStep::Work { target, kind: WorkKind::Capture }
@@ -2586,7 +2768,7 @@ impl SimWorld {
                 let width = if site.is_none() { fp_int(size as i32 * TERRAIN_CELL_UNITS).to_bits() } else { 0 };
                 Some(self.plan_step(PlanStepKind::Build, cell_center(cell_x, cell_y, size), width))
             }
-            BuildTask::Assist { target } | BuildTask::Repair { target } | BuildTask::Capture { target } => {
+            BuildTask::Assist { target } | BuildTask::Repair { target } | BuildTask::Capture { target } | BuildTask::Finish { target, .. } => {
                 Some(self.plan_step(PlanStepKind::Support, unit_point(target)?, 0))
             }
             BuildTask::Walk { order, .. } => self.order_step(&order),
@@ -2634,6 +2816,11 @@ impl SimWorld {
             if builder.arm_ticks > 0 {
                 hasher.write(&[builder.arms]);
             }
+            if let Some((target, post)) = builder.post {
+                hasher.write(&target.0.to_le_bytes());
+                hasher.write(&post.x.to_bits().to_le_bytes());
+                hasher.write(&post.y.to_bits().to_le_bytes());
+            }
             for task in &builder.tasks {
                 let (kind, first, second, third, fourth) = match *task {
                     BuildTask::Build { blueprint, cell_x, cell_y, site } => {
@@ -2643,6 +2830,14 @@ impl SimWorld {
                     BuildTask::Reclaim { target } => (2, target.0, 0, 0, 0),
                     BuildTask::Repair { target } => (3, target.0, 0, 0, 0),
                     BuildTask::Capture { target } => (5, target.0, 0, 0, 0),
+                    BuildTask::Finish { target, job } => {
+                        let (stage, progress) = match job {
+                            FinishJob::Unseen => (0, 0),
+                            FinishJob::Work => (1, 0),
+                            FinishJob::Item { progress } => (2, progress),
+                        };
+                        (6, target.0, stage, progress as u32, (progress >> 32) as u32)
+                    }
                     BuildTask::Walk { order, started } => {
                         hash_slot(hasher, order.slot);
                         (4, order.route, u32::from(started), order.slot_ticks, order.kind as u32)
