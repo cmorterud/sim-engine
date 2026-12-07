@@ -4402,11 +4402,11 @@ pub fn draw_deposit_markers(ctx: &egui::Context, camera: &Camera, heights: &crat
     }
 }
 
-/// Draws a unit's icon on the map: its kind's symbol in its frame, in the team's color, or pale
-/// green when selected, with a dot beneath for each tech level.
-fn draw_icon(painter: &egui::Painter, center: Pos2, key: &str, tier: u8, color: Color32, selected: bool) {
+/// Draws a unit's icon on the map: its kind's frame and mark, solid in its player's color, with
+/// its tech tab beneath (`icons::map_shapes`).
+fn draw_icon(painter: &egui::Painter, center: Pos2, key: &str, tier: u8, color: Color32, look: icons::MapLook) {
     let icon = Icon::for_key(key);
-    icons::draw(painter, center, icons::map_half(icon), icon, tier, if selected { Color32::from_rgb(170, 255, 170) } else { color });
+    icons::draw_map(painter, center, icons::map_half(icon), icon, tier, color, look);
 }
 
 /// How far along one of the viewer's own upgrades is, from 0 to 1: an enhancement, an upgrade in
@@ -4484,10 +4484,15 @@ pub fn world_overlay(ctx: &egui::Context, camera: &Camera, snapshot: &SimSnapsho
         let icon_top = icon_half * icons::frame_reach(icon.frame()).0;
         let icon_bottom = icons::reach_below(icon, icon_half, blueprint.tier);
         if show_icons {
-            // A structure remembered out of sight shows dimmer, as it may be gone.
-            let color = palette.unit(unit.team, unit.owner, unit.ally).ui;
-            let color = if unit.remembered { color.gamma_multiply(0.55) } else { color };
-            draw_icon(&painter, center, &blueprint.key, blueprint.tier, color, is_selected);
+            // A structure remembered out of sight shows hollow, as it may be gone.
+            let look = if is_selected {
+                icons::MapLook::Selected
+            } else if unit.remembered {
+                icons::MapLook::Remembered
+            } else {
+                icons::MapLook::Plain
+            };
+            draw_icon(&painter, center, &blueprint.key, blueprint.tier, palette.unit(unit.team, unit.owner, unit.ally).ui, look);
         }
         // Commanders carry their side's name, underlined in its color, so they can be found.
         if blueprint.is_commander() {

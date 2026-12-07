@@ -17,7 +17,7 @@ pub enum AllyColors {
     #[default]
     Unique,
     /// The person's own units in their team's color, and every ally's in one lighter shade of it,
-    /// cyan beside blue or orange beside red. The other team likewise: its first player in its
+    /// sky beside blue or orange beside red. The other team likewise: its first player in its
     /// color, and the rest in its lighter shade.
     Shared,
 }
@@ -54,30 +54,38 @@ const fn color(trim: [f32; 3], ui: [u8; 3]) -> PlayerColor {
 /// Most players a team has: a 4v4.
 pub const MOST_A_TEAM: usize = 4;
 
-/// Blue's players' colors, in the order they take them: blue, violet, sea green, and cyan, four
-/// cool hues at least 25 degrees apart. Cyan, the allies' shared shade (`BLUE_ALLIES`), comes
-/// last, so that in a 2v2 or 3v3 switching to shared colors still shows.
+/// Blue's players' colors, in the order they take them: blue, lavender, aqua, and sky. Sky, the
+/// allies' shared shade (`BLUE_ALLIES`), comes last, so that in a 2v2 or 3v3 switching to shared
+/// colors still shows.
+///
+/// The eight colors are chosen so that the sides stay apart for colorblind players: Blue's are
+/// all blues, which every kind of colorblindness still sees as blue, and Red's are reds,
+/// oranges, and yellows, which red-green colorblindness sees as yellows. Every color is bright
+/// enough to stand out by 3:1 from fogged land, where its icon's dark keyline does not (tests
+/// check both). Until 2026-12-07 Blue's were blue, violet, sea green, and cyan and Red's red,
+/// yellow, pink, and orange, of which Red's pink looked like Blue's cyan to the most common
+/// red-green colorblindness, and Blue's blue and violet the same as each other.
 pub const BLUE_SIDE: [PlayerColor; MOST_A_TEAM] = [
-    color([0.20, 0.50, 1.00], [90, 160, 255]),
-    color([0.62, 0.40, 1.00], [175, 135, 255]),
-    color([0.15, 0.80, 0.50], [60, 210, 140]),
+    color([0.20, 0.50, 1.00], [90, 170, 255]),
+    color([0.69, 0.54, 1.00], [195, 165, 255]),
+    color([0.07, 0.89, 0.81], [40, 235, 220]),
     BLUE_ALLIES,
 ];
 
-/// Red's players' colors, in the order they take them: red, yellow, pink, and orange, four warm
-/// hues, with its allies' shared shade (`RED_ALLIES`) last, as on Blue's side.
+/// Red's players' colors, in the order they take them: red, yellow, ochre, and orange, with its
+/// allies' shared shade (`RED_ALLIES`) last, as on Blue's side.
 pub const RED_SIDE: [PlayerColor; MOST_A_TEAM] = [
-    color([1.00, 0.27, 0.22], [255, 95, 80]),
-    color([0.98, 0.88, 0.22], [245, 220, 70]),
-    color([0.95, 0.35, 0.75], [245, 110, 200]),
+    color([1.00, 0.27, 0.22], [255, 120, 100]),
+    color([1.00, 0.79, 0.07], [255, 215, 40]),
+    color([0.79, 0.54, 0.20], [215, 165, 80]),
     RED_ALLIES,
 ];
 
 /// With ally colors shared, every player of Blue's but its first in this lighter shade of its
-/// blue: the one a team match used for allies before every player had their own.
-pub const BLUE_ALLIES: PlayerColor = color([0.25, 0.85, 0.95], [70, 220, 240]);
+/// blue (cyan until 2026-12-07).
+pub const BLUE_ALLIES: PlayerColor = color([0.48, 0.79, 1.00], [150, 215, 255]);
 /// And Red's in this orange.
-pub const RED_ALLIES: PlayerColor = color([1.00, 0.62, 0.18], [255, 165, 50]);
+pub const RED_ALLIES: PlayerColor = color([1.00, 0.45, 0.05], [255, 145, 30]);
 
 const fn shared_shade(team: Team) -> PlayerColor {
     match team {
@@ -237,5 +245,96 @@ mod tests {
         assert_eq!(palette.unit(Team::Red, Some(PlayerId(3)), true), RED_SIDE[1]);
         // With no colors given, the first player's and the shared shade, as before.
         assert_eq!(Palette::default().unit(Team::Blue, Some(PlayerId(2)), true), BLUE_ALLIES);
+    }
+
+    /// A color's share of white's light, as the accessibility guidelines (WCAG 2) weigh it.
+    fn luminance(color: Color32) -> f64 {
+        let linear = |channel: u8| {
+            let value = f64::from(channel) / 255.0;
+            if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+    }
+
+    /// How far two colors stand apart, by the guidelines' measure: 1 for none, 21 for black on
+    /// white. Shapes that carry meaning need 3.
+    fn contrast(one: Color32, other: Color32) -> f64 {
+        let (one, other) = (luminance(one), luminance(other));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+
+    /// Grounds a map icon sits on, as the screen shows them zoomed out on Scattered Isles: lit
+    /// land, lit water, fogged land, fogged water, and the floor off the map.
+    const GROUNDS: [(&str, Color32); 5] = [
+        ("lit land", Color32::from_rgb(162, 173, 115)),
+        ("lit water", Color32::from_rgb(131, 145, 132)),
+        ("fogged land", Color32::from_rgb(73, 85, 51)),
+        ("fogged water", Color32::from_rgb(28, 72, 92)),
+        ("the floor off the map", Color32::from_rgb(29, 33, 30)),
+    ];
+
+    /// Every player's map icon stands out from every ground by at least 3:1, by its near-black
+    /// keyline or its bright fill, and its near-black mark from its fill.
+    #[test]
+    fn every_players_icon_stands_out_from_every_ground() {
+        let ink = crate::icons::INK;
+        for color in BLUE_SIDE.iter().chain(&RED_SIDE).map(|color| color.ui) {
+            assert!(contrast(color, ink) >= 4.5, "{color:?}'s mark reads on it");
+            for (ground, shade) in GROUNDS {
+                let best = contrast(color, shade).max(contrast(ink, shade));
+                assert!(best >= 3.0, "{color:?} on {ground}: {best:.2}");
+            }
+        }
+    }
+
+    /// The colors as each kind of colorblindness sees them, at full strength (Machado, Oliveira,
+    /// and Fernandes 2009), in CIE L*a*b*, where a distance of about 2 is the least an eye tells.
+    fn seen(color: Color32, kind: usize) -> [f64; 3] {
+        const KINDS: [[[f64; 3]; 3]; 4] = [
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            // Protanopia, deuteranopia, and tritanopia.
+            [[0.152_286, 1.052_583, -0.204_868], [0.114_503, 0.786_281, 0.099_216], [-0.003_882, -0.048_116, 1.051_998]],
+            [[0.367_322, 0.860_646, -0.227_968], [0.280_085, 0.672_501, 0.047_413], [-0.011_820, 0.042_940, 0.968_881]],
+            [[1.255_528, -0.076_749, -0.178_779], [-0.078_411, 0.930_809, 0.147_602], [0.004_733, 0.691_367, 0.303_900]],
+        ];
+        let linear = |channel: u8| {
+            let value = f64::from(channel) / 255.0;
+            if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+        };
+        let rgb = [linear(color.r()), linear(color.g()), linear(color.b())];
+        let [r, g, b] = KINDS[kind].map(|row| (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]).clamp(0.0, 1.0));
+        let f = |t: f64| if t > 0.008_856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 };
+        let (x, y, z) = ((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.950_47, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.088_83);
+        [116.0 * f(y) - 16.0, 500.0 * (f(x) - f(y)), 200.0 * (f(y) - f(z))]
+    }
+
+    fn apart(one: Color32, other: Color32, kind: usize) -> f64 {
+        let (one, other) = (seen(one, kind), seen(other, kind));
+        ((one[0] - other[0]).powi(2) + (one[1] - other[1]).powi(2) + (one[2] - other[2]).powi(2)).sqrt()
+    }
+
+    /// Every one of Blue's colors stays well apart from every one of Red's, to normal sight and
+    /// to each kind of colorblindness, and each side's own colors apart from each other to normal
+    /// sight and, less, to colorblind sight (where the shared ally colors also help).
+    #[test]
+    fn the_sides_stay_apart_for_colorblind_players() {
+        let names = ["normal sight", "protanopia", "deuteranopia", "tritanopia"];
+        for (kind, name) in names.iter().enumerate() {
+            for blue in BLUE_SIDE.map(|color| color.ui) {
+                for red in RED_SIDE.map(|color| color.ui) {
+                    let distance = apart(blue, red, kind);
+                    assert!(distance >= 25.0, "{blue:?} and {red:?} with {name}: {distance:.1}");
+                }
+            }
+            for side in [BLUE_SIDE, RED_SIDE] {
+                for (index, one) in side.iter().enumerate() {
+                    for other in &side[index + 1..] {
+                        let distance = apart(one.ui, other.ui, kind);
+                        let least = if kind == 0 { 25.0 } else { 3.0 };
+                        assert!(distance >= least, "{:?} and {:?} with {name}: {distance:.1}", one.ui, other.ui);
+                    }
+                }
+            }
+        }
     }
 }

@@ -66,7 +66,7 @@ fn main() {
                 let font = FontId::new(13.0, egui::FontFamily::Name("bold".into()));
                 painter.text(rect.left_top() + Vec2::new(3.0, 1.0), Align2::LEFT_TOP, "Q", font, visuals.text_color());
                 let map_center = corner + Vec2::new(BUTTON * 0.5, rows as f32 * CELL + 30.0 + BUTTON * 0.25);
-                icons::draw(painter, map_center, icons::map_half(*icon), *icon, (index % 3) as u8 + 1, Color32::from_rgb(80, 150, 255));
+                icons::draw_map(painter, map_center, icons::map_half(*icon), *icon, (index % 3) as u8 + 1, sim_engine::player_colors::BLUE_SIDE[0].ui, icons::MapLook::Plain);
             }
             painter.line_segment([Pos2::new(0.0, rows as f32 * CELL + 6.0), Pos2::new(size.x, rows as f32 * CELL + 6.0)], Stroke::new(1.0_f32, Color32::from_gray(60)));
             for step in 0..4 {
