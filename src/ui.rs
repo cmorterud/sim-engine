@@ -114,7 +114,7 @@ impl ArmedOrder {
             Self::Move => "Move",
             Self::AttackMove => "Attack-move",
             Self::Formation => "Formation move",
-            Self::AttackGround => "Attack ground",
+            Self::AttackGround => "Attack",
             Self::Patrol => "Patrol",
             Self::Assist => "Assist",
             Self::Discharge => "Discharge",
@@ -132,7 +132,7 @@ impl ArmedOrder {
             Self::Move => "Walk there, ignoring what is under the cursor. Units still fire at what comes into range.",
             Self::AttackMove => "Walk there, stopping to fire when enemies are in range. Aircraft fan out on the way in and strike across a front, as on a spread attack.",
             Self::Formation => "Travel together at the pace of the slowest unit, keeping the formation all the way. Hold Alt to attack-move, which stops the whole group to fight. Also Ctrl+right-click.",
-            Self::AttackGround => "Keep firing at a spot, even out of sight, until given another order. Shells that land on debris destroy it, so the enemy cannot reclaim it.",
+            Self::AttackGround => "Click an enemy, in sight or on radar, to fire at it and nothing else: how to pick artillery's target. Click the ground to keep firing at that spot, even out of sight, until given another order. Shells that land on debris destroy it, so the enemy cannot reclaim it.",
             Self::Patrol => "Repeat a route. Combat units fight along it, and engineers also reclaim and repair.",
             Self::Assist => "Stay with a friendly unit and protect it. Builders also help it build.",
             Self::Discharge => "Needs 7,500 energy in store. Spends what destroys the toughest enemy where it lands, 6 energy a point of damage, up to 90% of the store and 15,000 damage. Does 400 to commanders and 800 to structures.",
@@ -151,7 +151,7 @@ impl ArmedOrder {
             Self::Move => "Move: left-click a destination. Right-click or Esc to cancel.",
             Self::AttackMove => "Attack-move: left-click a destination. Right-click or Esc to cancel.",
             Self::Formation => "Formation move: left-click a destination, holding Alt to attack-move. Right-click or Esc to cancel.",
-            Self::AttackGround => "Attack ground: left-click a spot or some debris. Right-click or Esc to cancel.",
+            Self::AttackGround => "Attack: left-click an enemy, or a spot or some debris to fire at. Right-click or Esc to cancel.",
             Self::Patrol => "Patrol: left-click to patrol there. Shift-click to queue it, and again to add points to the loop. Right-click or Esc to cancel.",
             Self::Assist => "Assist: left-click a friendly unit. Right-click or Esc to cancel.",
             Self::Discharge => "Discharge: left-click an enemy. Right-click or Esc to cancel.",
@@ -746,6 +746,19 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     }
     if unload {
         arm(ui, ArmedOrder::Unload, "^U");
+    }
+    if glyph_button(ui, Glyph::Stop, &hotkeys::key_name(hotkeys::STOP), false, &format!("[{}] Stop\nDrop all orders.", hotkeys::key_name(hotkeys::STOP))).clicked() {
+        actions.push(UiAction::Stop);
+    }
+}
+
+/// The orders for gun emplacements, which cannot move: fire at a spot, and stop. They pick
+/// their own targets otherwise; a right-click on an enemy in reach focuses them on it.
+fn structure_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, actions: &mut Vec<UiAction>) {
+    let order = ArmedOrder::AttackGround;
+    let key = hotkeys::key_name(order.letter());
+    if glyph_button(ui, order_glyph(order), &key, armed == Some(order), &format!("[{key}] {}\n{}", order.name(), order.description())).clicked() {
+        actions.push(UiAction::Arm(order));
     }
     if glyph_button(ui, Glyph::Stop, &hotkeys::key_name(hotkeys::STOP), false, &format!("[{}] Stop\nDrop all orders.", hotkeys::key_name(hotkeys::STOP))).clicked() {
         actions.push(UiAction::Stop);
@@ -2714,6 +2727,8 @@ pub fn command_panel(ctx: &egui::Context, snapshot: &SimSnapshot, selected: &[Si
                         launch: !launching.is_empty(),
                     };
                     unit_order_buttons(ui, armed, &offers, actions);
+                } else if has_weapons(snapshot, selected, db) {
+                    structure_order_buttons(ui, armed, actions);
                 }
                 if !launching.is_empty() {
                     launch_button(ui, armed, missiles_stowed(snapshot, &launching, db), actions);
@@ -4727,7 +4742,9 @@ mod tests {
         assert_eq!(press('W', Some(3)), place("rig_yard"), "a support factory needs a headquarters, and there is none");
         assert_eq!(press('V', Some(2)), place("airfield"));
         assert_eq!(press('V', Some(1)), place("wall"));
-        assert_eq!(press('Q', Some(1)), None, "Q is a factory's key");
+        assert_eq!(press('Q', Some(1)), place("mass_storage"), "storage has its own key");
+        assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'Q', BuildTiers { builder: Some(1), factory: None }, Some(db.id("mass_storage"))), place("energy_storage"), "and Q again steps to energy storage");
+        assert_eq!(press('H', Some(1)), None, "H builds nothing");
         // A bot can build nothing, so N mutes instead.
         assert_eq!(hotkey_action(&current, &[SimId(12)], &db, 'N', BuildTiers::default(), None), None);
     }

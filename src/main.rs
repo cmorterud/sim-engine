@@ -1639,6 +1639,8 @@ struct MapInfo {
     water_level: f32,
     /// Whether any of the map is under water, which changes how amphibians route (`formation::arrival_spots`).
     has_water: bool,
+    /// Where each kind of mover can go, to refuse attacks it could never carry out.
+    reach: sim_engine::input::reach::ReachMap,
 }
 
 /// The colors a map is drawn in (render/climate.rs), by its name.
@@ -1696,6 +1698,7 @@ fn read_map(scenario: &Scenario) -> MapInfo {
     blocked_cells.dedup();
     let water_cells: Vec<(u32, u32)> = (0..cells).flat_map(|y| (0..cells).map(move |x| (y, x))).filter(|&(y, x)| world.terrain.cell_is_navigable(x, y)).collect();
     MapInfo {
+        reach: sim_engine::input::reach::ReachMap::new(&world.terrain),
         water_level: world.terrain.water_level().to_num::<f32>(),
         has_water: world.terrain.has_water(),
         map_units: f64::from(world.terrain.map_units()),
@@ -2088,11 +2091,36 @@ fn plan_click_orders(
         contacts: &session.current.contacts,
         surfaced: &session.current.surfaced,
         water: map.water(),
+        reach: Some(&map.reach),
     });
     let orders = if queued { queued_commands(orders) } else { orders };
     let orders = if formation { formation_commands(orders) } else { orders };
     let orders = if attack_move && !formation { spread_aircraft(orders, &session.current.units, &map.blueprints) } else { orders };
     (orders, ground)
+}
+
+/// Why a right-click would give no orders: over an enemy that nothing selected can ever fire
+/// at, from anywhere it can go, it is out of reach.
+fn right_click_refusal(session: &Session, selection: &Selection, camera: &Camera, map: &MapInfo) -> &'static str {
+    let click = RightClick {
+        selected: selection.selected(),
+        units: &session.current.units,
+        wrecks: &session.current.wrecks,
+        blueprints: &map.blueprints,
+        team: player_team(),
+        camera,
+        cursor: selection.cursor(),
+        ground: None,
+        attack_move: false,
+        contacts: &session.current.contacts,
+        surfaced: &session.current.surfaced,
+        water: map.water(),
+        reach: Some(&map.reach),
+    };
+    match sim_engine::input::orders::right_click_target(&click) {
+        Some(sim_engine::input::orders::PointerTarget::OutOfReach) => "Out of reach: the selected units cannot hit that from anywhere they can go",
+        _ => "The selected units cannot do that",
+    }
 }
 
 /// Sends orders planned from a click, and shows what happened. Returns whether anything was ordered.
@@ -2186,6 +2214,7 @@ fn issue_minimap_order(session: &Session, selection: &Selection, camera: &Camera
         contacts: &[],
         surfaced: &session.current.surfaced,
         water: map.water(),
+        reach: Some(&map.reach),
     };
     let orders = if attack_move { right_click_orders(&click) } else { move_orders(&click) };
     let orders = if queued { queued_commands(orders) } else { orders };
@@ -3253,7 +3282,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Left, now, (alt_held, shift_held, true), "The selected units cannot move", plan).0;
                                     }
                                     ArmedOrder::AttackGround => {
-                                        if issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, false, false, false, "The selected units have no guns", attack_ground_orders) && !shift_held {
+                                        if issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, false, false, false, "Nothing selected can fire at that", attack_ground_orders) && !shift_held {
                                             armed = None;
                                         }
                                     }
@@ -3406,7 +3435,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 // the button comes up, so that holding it shows where the units
                                 // end up and a drag turns them; anything else goes now.
                                 let now = clock.elapsed().as_secs_f64();
-                                held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Right, now, (alt_held, shift_held, command_held), "The selected units cannot do that", right_click_orders).0;
+                                let reason = if alt_held { "The selected units cannot do that" } else { right_click_refusal(&session, &selection, &camera, &map) };
+                                held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Right, now, (alt_held, shift_held, command_held), reason, right_click_orders).0;
                             }
                         }
                         _ => {}
@@ -4163,6 +4193,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     contacts: &snapshot.contacts,
                                     surfaced: &snapshot.surfaced,
                                     water: map.water(),
+                                    reach: Some(&map.reach),
                                 };
                                 match sim_engine::input::orders::right_click_target(&click) {
                                     Some(sim_engine::input::orders::PointerTarget::Attack | sim_engine::input::orders::PointerTarget::Launch) => target_pointer = true,

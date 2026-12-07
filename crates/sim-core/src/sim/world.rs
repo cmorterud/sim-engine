@@ -3044,6 +3044,8 @@ impl SimWorld {
         let mut query = self.ecs.query::<(&Position, &UnitStats, &Health, Option<&Blueprinted>, Option<&Construction>, Option<&Turning>, Option<&Turret>)>();
         let view = query.view();
         let permille = |done: i64, of: i64| (done * 1000 / of.max(1)).clamp(0, 1000) as u16;
+        // The remembered structures each team has just seen are gone, and where they stood.
+        let mut forgotten: Vec<(Team, Vec2Fp)> = Vec::new();
         for viewer in [Team::Blue, Team::Red] {
             let enemy = viewer.enemy();
             let (concealed, detected) = (&self.concealed[viewer.index()], &self.detected[viewer.index()]);
@@ -3085,7 +3087,42 @@ impl SimWorld {
                 record.gone = standing.binary_search(&record.id).is_err();
             }
             let visibility = &self.visibility;
+            for record in known.iter().filter(|record| record.gone && visibility.is_visible(viewer, record.x, record.y)) {
+                forgotten.push((viewer, Vec2Fp::new(Fp::from_bits(record.x), Fp::from_bits(record.y))));
+            }
             known.retain(|record| !(record.gone && visibility.is_visible(viewer, record.x, record.y)));
+        }
+        drop(query);
+        if !forgotten.is_empty() {
+            self.drop_attacks_on_forgotten(&forgotten);
+        }
+    }
+
+    /// An attack on a remembered structure is a fire order at where it stood (`command_attack`).
+    /// Once its team sees the structure is gone, there is nothing there to fire at, and those
+    /// units drop the order and go on to the next in their queue, rather than shelling an empty
+    /// spot, or waiting on a shore near it, for good.
+    fn drop_attacks_on_forgotten(&mut self, forgotten: &[(Team, Vec2Fp)]) {
+        let mut dropped = Vec::new();
+        for &(id, entity) in &self.units {
+            let Ok(stats) = self.ecs.get::<&UnitStats>(entity) else {
+                continue;
+            };
+            let team = stats.team;
+            drop(stats);
+            let Ok(mut combat) = self.ecs.get::<&mut Combat>(entity) else {
+                continue;
+            };
+            if combat.ground_target.is_some_and(|point| forgotten.contains(&(team, point))) {
+                combat.ground_target = None;
+                dropped.push(id);
+            }
+        }
+        for id in dropped {
+            let attacking = self.find_unit(id).is_some_and(|(_, entity)| self.ecs.get::<&Order>(entity).is_ok_and(|order| order.kind == OrderKind::Attack));
+            if attacking {
+                self.set_order(id, Order::IDLE);
+            }
         }
     }
 
