@@ -1145,6 +1145,29 @@ pub struct Factory {
     pub assisting: Option<SimId>,
 }
 
+/// A silo's missile queue (`UnitClass::Silo`), apart from any factory's queue (2026-12-07, the
+/// design owner's): how many more missiles it has been told to build, or to keep building
+/// while it has room for them. A full silo waits, at no cost, until it fires one.
+#[derive(Clone, Debug)]
+pub struct MissileQueue {
+    pub power: Fp,
+    /// What it builds: its blueprint's one missile.
+    pub missile: BlueprintId,
+    /// Missiles still to build.
+    pub ordered: u32,
+    /// Keep building whenever there is room, without being told each time.
+    pub repeat: bool,
+    /// Progress on the missile under way, from 0 to 1.
+    pub progress: Res,
+}
+
+impl MissileQueue {
+    /// Whether it has a missile to build, room or not.
+    pub fn wants(&self) -> bool {
+        self.ordered > 0 || self.repeat
+    }
+}
+
 /// A repeating route through waypoints.
 #[derive(Clone, Debug)]
 pub struct Patrol {

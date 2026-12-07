@@ -89,7 +89,8 @@ fn a_tactical_launcher_fires_only_on_order_and_only_missiles_it_has_built() {
     world.advance_tick(&[SimCommand::Attack { units: vec![launcher], target: next }]);
     assert!(run_until(&mut world, 200, |world| missiles_from(world, launcher) > 0).is_none(), "it has no missile");
     let missile = world.blueprints.id("tactical_missile");
-    world.advance_tick(&[SimCommand::QueueUnit { factory: launcher, blueprint: missile, count: 1 }]);
+    assert_eq!(world.blueprints.get(world.blueprints.id("tactical_missile_launcher")).missile(), Some(missile));
+    world.advance_tick(&[SimCommand::BuildMissiles { silos: vec![launcher], count: 1 }]);
     // 300 build time at its own 10 build power is 30 seconds, then the flight.
     let took = run_until(&mut world, 600, |world| !alive(world, next)).expect("the built missile should destroy it");
     assert!(took > 300, "it fired after only {took} ticks");
@@ -243,17 +244,19 @@ fn a_silo_builds_missiles_and_keeps_them() {
     let silo = structure(&mut world, "strategic_missile_launcher", Team::Blue, 20, 20);
     let entity = world.unit_entity(silo).unwrap();
     // Far more build power than it has, so that the test does not wait 300 seconds a missile.
-    world.ecs.get::<&mut Factory>(entity).unwrap().power = fp_int(300_000);
+    world.ecs.get::<&mut sim_core::sim::components::MissileQueue>(entity).unwrap().power = fp_int(300_000);
+    assert!(world.ecs.get::<&Factory>(entity).is_err(), "a silo is not a factory");
     let missile = world.blueprints.id("strategic_missile");
     let units_before = world.units.len();
-    world.advance_tick(&[SimCommand::QueueUnit { factory: silo, blueprint: missile, count: 2 }]);
+    assert_eq!(world.blueprints.get(world.blueprints.id("strategic_missile_launcher")).missile(), Some(missile));
+    world.advance_tick(&[SimCommand::BuildMissiles { silos: vec![silo], count: 2 }]);
     run_until(&mut world, 40, |_| false);
     assert_eq!(world.ecs.get::<&Launcher>(entity).unwrap().stock, 2);
     assert_eq!(world.units.len(), units_before, "a missile is not a unit");
     assert_eq!(world.snapshot_for(Some(Team::Blue)).stocks, [(silo, 2)]);
 
     // It keeps five at most, and spends nothing on a sixth until it fires one.
-    world.advance_tick(&[SimCommand::QueueUnit { factory: silo, blueprint: missile, count: 4 }]);
+    world.advance_tick(&[SimCommand::BuildMissiles { silos: vec![silo], count: 4 }]);
     run_until(&mut world, 100, |_| false);
     assert_eq!(world.ecs.get::<&Launcher>(entity).unwrap().stock, 5);
     let mass = world.economies[0].mass;

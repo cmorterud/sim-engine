@@ -1344,7 +1344,8 @@ pub fn unit_look(key: &str) -> UnitLook {
             ..look(Shape::EscortCorvette, Some([0.55, 0.85, 1.00]), 0.5)
         },
         "t3_missile_sub" => UnitLook {
-            length: 48.0,
+            // A little longer than the Attack Submarine's 24 (the design owner's, 2026-12-07).
+            length: 32.0,
             ..look(Shape::MissileSubmarine, Some([0.05, 0.10, 0.20]), 0.35)
         },
         "t2_mobile_missile_launcher" => UnitLook {

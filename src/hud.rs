@@ -19,6 +19,8 @@ pub const GLOW: Color32 = Color32::from_rgb(209, 165, 78);
 pub const TEXT: Color32 = Color32::from_rgb(220, 223, 214);
 /// Text that matters less: labels, capacities.
 pub const DIM_TEXT: Color32 = Color32::from_rgb(157, 162, 150);
+/// The bar along the bottom of the Build missile button: how far the missile under way is.
+pub const MISSILE_PROGRESS: Color32 = Color32::from_rgb(255, 170, 70);
 /// The clock and other figures that read as system status.
 pub const CLOCK: Color32 = Color32::from_rgb(220, 223, 214);
 pub const MASS: Color32 = Color32::from_rgb(132, 214, 92);
@@ -193,6 +195,8 @@ pub enum Glyph {
     Launch,
     /// A spread attack: lines fanning in on a target.
     Spread,
+    /// Build a missile in a silo: a missile standing upright, with a plus beside it.
+    BuildMissile,
     /// The game menu: three bars.
     Menu,
 }
@@ -361,6 +365,19 @@ pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph) {
                 let arc: Vec<Pos2> = (0..=8).map(|index| at(0.15, 0.0) + Vec2::angled(-0.8 + index as f32 / 8.0 * 1.6) * r * reach).collect();
                 painter.add(Shape::line(arc, Stroke::new(1.4_f32, gray)));
             }
+        }
+        Glyph::BuildMissile => {
+            // An upright missile on the left, white with a red nose and fins, and a green plus.
+            let white = Color32::from_rgb(220, 226, 234);
+            let (x, half) = (-0.35, 0.2);
+            painter.add(Shape::convex_polygon(vec![at(x - half, -0.45), at(x + half, -0.45), at(x + half, 0.75), at(x - half, 0.75)], white, Stroke::NONE));
+            painter.add(Shape::convex_polygon(vec![at(x - half, -0.45), at(x, -0.95), at(x + half, -0.45)], red, Stroke::NONE));
+            for flank in [-1.0, 1.0] {
+                painter.add(Shape::convex_polygon(vec![at(x + half * flank, 0.35), at(x + (half + 0.3) * flank, 0.85), at(x + half * flank, 0.75)], red, Stroke::NONE));
+            }
+            let plus = Stroke::new((r * 0.22).max(1.8), green);
+            painter.line_segment([at(0.55, -0.35), at(0.55, 0.45)], plus);
+            painter.line_segment([at(0.15, 0.05), at(0.95, 0.05)], plus);
         }
         Glyph::Menu => {
             let gray = Color32::from_rgb(200, 210, 222);

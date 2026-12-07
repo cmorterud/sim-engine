@@ -7,7 +7,7 @@ use std::hash::Hasher;
 use super::blueprints::{BlueprintId, Res, Targets, UnitClass, WeaponKind, ADJACENCY_SCALE, TICKS_PER_SECOND};
 use super::commands::SimCommand;
 use super::components::{PlayerId, 
-    Adjacency, AntiAir, BeingCaptured, BombBay, Flight, Blueprinted, BuildTask, Builder, FinishJob, Intel, Launcher, Upgrading, MissileDefense, DischargeOrder, DischargeWeapon, Paused, Shield, Turning, Turret, Veterancy, Combat, Construction, Factory, Footprint, Health, Order, OrderKind, OrderQueue, Patrol,
+    Adjacency, AntiAir, BeingCaptured, BombBay, Flight, Blueprinted, BuildTask, Builder, FinishJob, Intel, Launcher, Upgrading, MissileDefense, MissileQueue, DischargeOrder, DischargeWeapon, Paused, Shield, Turning, Turret, Veterancy, Combat, Construction, Factory, Footprint, Health, Order, OrderKind, OrderQueue, Patrol,
     Position, SimId, Team, UnitStats, Wreck, WreckKind,
 };
 use super::config::{
@@ -122,6 +122,8 @@ pub(super) enum WorkKind {
     Upgrade,
     Enhance,
     Capture,
+    /// A missile on a silo's missile queue.
+    Missile,
 }
 
 /// The result of looking at a builder's first task.
@@ -653,6 +655,11 @@ impl SimWorld {
             let factory = Factory { power, queue: Vec::new(), repeat: false, progress: Res::ZERO, rally: None, assisting: None };
             self.ecs.insert_one(entity, factory).expect("entity was just spawned");
             self.factories.push((id, entity));
+        } else if let Some(missile) = unit.missile() {
+            // A silo builds its missiles on a queue of its own, and helps nothing else.
+            let queue = MissileQueue { power, missile, ordered: 0, repeat: false, progress: Res::ZERO };
+            self.ecs.insert_one(entity, queue).expect("entity was just spawned");
+            self.silos.push((id, entity));
         } else if power > Fp::ZERO && (!unit.is_structure() || unit.assists) {
             // A structure's build power only drives its own upgrades, but for an engineering
             // station's, which helps whatever is in reach.
@@ -843,7 +850,7 @@ impl SimWorld {
                         continue;
                     };
                     let has_upkeep = self.ecs.get::<&Blueprinted>(entity).is_ok_and(|unit| self.blueprints.get(unit.0).upkeep > Res::ZERO);
-                    let pausable = self.ecs.get::<&Factory>(entity).is_ok() || self.ecs.get::<&Construction>(entity).is_ok() || self.ecs.get::<&Shield>(entity).is_ok() || has_upkeep;
+                    let pausable = self.ecs.get::<&Factory>(entity).is_ok() || self.ecs.get::<&MissileQueue>(entity).is_ok() || self.ecs.get::<&Construction>(entity).is_ok() || self.ecs.get::<&Shield>(entity).is_ok() || has_upkeep;
                     if !pausable {
                         continue;
                     }
@@ -933,9 +940,48 @@ impl SimWorld {
                     self.start_upgrade(id);
                 }
             }
+            SimCommand::CancelUpgrade { units } => {
+                for &id in units {
+                    let Some((_, entity)) = self.find_unit(id) else {
+                        continue;
+                    };
+                    let structure = self.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.is_structure);
+                    if structure && self.ecs.remove_one::<Upgrading>(entity).is_ok() {
+                        self.upgrading.retain(|unit| unit.0 != id);
+                    }
+                }
+            }
             SimCommand::SetRepeat { factory, repeat } => {
                 if let Some(entity) = self.factory_entity(*factory) {
                     self.ecs.get::<&mut Factory>(entity).expect("factory list only holds factories").repeat = *repeat;
+                }
+            }
+            SimCommand::BuildMissiles { silos, count } => {
+                for &id in silos {
+                    if let Some(mut queue) = self.silo_entity(id).and_then(|entity| self.ecs.get::<&mut MissileQueue>(entity).ok()) {
+                        queue.ordered = queue.ordered.saturating_add((*count).min(100)).min(100);
+                    }
+                }
+            }
+            SimCommand::RemoveMissiles { silos, count } => {
+                for &id in silos {
+                    if let Some(mut queue) = self.silo_entity(id).and_then(|entity| self.ecs.get::<&mut MissileQueue>(entity).ok()) {
+                        queue.ordered = queue.ordered.saturating_sub(*count);
+                        // With nothing left to build, the one under way is given up.
+                        if !queue.wants() {
+                            queue.progress = Res::ZERO;
+                        }
+                    }
+                }
+            }
+            SimCommand::SetMissileRepeat { silos, repeat } => {
+                for &id in silos {
+                    if let Some(mut queue) = self.silo_entity(id).and_then(|entity| self.ecs.get::<&mut MissileQueue>(entity).ok()) {
+                        queue.repeat = *repeat;
+                        if !queue.wants() {
+                            queue.progress = Res::ZERO;
+                        }
+                    }
                 }
             }
             SimCommand::SetRally { factory, point } => {
@@ -1058,6 +1104,10 @@ impl SimWorld {
         }
     }
 
+    fn silo_entity(&self, id: SimId) -> Option<hecs::Entity> {
+        self.silos.binary_search_by_key(&id, |silo| silo.0).ok().map(|index| self.silos[index].1)
+    }
+
     fn factory_entity(&self, id: SimId) -> Option<hecs::Entity> {
         self.factories.binary_search_by_key(&id, |factory| factory.0).ok().map(|index| self.factories[index].1)
     }
@@ -1157,7 +1207,7 @@ impl SimWorld {
         // With nothing that builds, makes, pays upkeep, or patrols, there is nothing to do. A side
         // down to an army with mobile shields used to stop here, so its domes never healed or came
         // back.
-        let idle = self.builders.is_empty() && self.factories.is_empty() && self.structures.is_empty() && self.patrols.is_empty();
+        let idle = self.builders.is_empty() && self.factories.is_empty() && self.silos.is_empty() && self.structures.is_empty() && self.patrols.is_empty();
         if idle && self.shields.is_empty() && self.intel.is_empty() && self.teleporting.is_empty() {
             return;
         }
@@ -1199,6 +1249,16 @@ impl SimWorld {
                 let power = self.ecs.get::<&Factory>(entity).expect("factory list only holds factories").power;
                 *power_by_target.entry((id, WorkKind::FactoryItem)).or_insert(Fp::ZERO) += power;
                 self.work_sources.push((id, WorkKind::FactoryItem, id, power));
+            }
+        }
+        for index in 0..self.silos.len() {
+            let (id, entity) = self.silos[index];
+            let queue = self.ecs.get::<&MissileQueue>(entity).expect("silo list only holds silos");
+            let (wants, power) = (queue.wants(), queue.power);
+            drop(queue);
+            if wants && self.ecs.get::<&Construction>(entity).is_err() {
+                *power_by_target.entry((id, WorkKind::Missile)).or_insert(Fp::ZERO) += power;
+                self.work_sources.push((id, WorkKind::Missile, id, power));
             }
         }
 
@@ -1673,6 +1733,10 @@ impl SimWorld {
                         TaskStep::Work { target, kind: WorkKind::FactoryItem }
                     };
                 }
+                // Helping a silo builds its missiles faster, while it has any to build.
+                if let Ok(queue) = self.ecs.get::<&MissileQueue>(target_entity) {
+                    return if queue.wants() { TaskStep::Work { target, kind: WorkKind::Missile } } else { TaskStep::Wait };
+                }
                 // Assisting a builder means working on whatever it is working on.
                 if let Ok(other) = self.ecs.get::<&Builder>(target_entity) {
                     if let Some(BuildTask::Build { site: Some(site), .. }) = other.tasks.first() {
@@ -1819,12 +1883,19 @@ impl SimWorld {
                 let factory = self.ecs.get::<&Factory>(entity).ok()?;
                 *factory.queue.first()?
             }
+            WorkKind::Missile => {
+                let queue = self.ecs.get::<&MissileQueue>(entity).ok()?;
+                if !queue.wants() {
+                    return None;
+                }
+                queue.missile
+            }
             WorkKind::Construct | WorkKind::Repair => self.ecs.get::<&Blueprinted>(entity).ok()?.0,
             WorkKind::Upgrade => self.ecs.get::<&Upgrading>(entity).ok()?.into,
         };
         let unit = self.blueprints.get(blueprint);
         // A full silo builds no more, and takes nothing, until it fires.
-        if kind == WorkKind::FactoryItem && unit.class == UnitClass::Ammo && self.silo_is_full(entity) {
+        if kind == WorkKind::Missile && self.silo_is_full(entity) {
             return None;
         }
         // A support factory waits, at no cost, for a headquarters of the item's tier.
@@ -1833,7 +1904,7 @@ impl SimWorld {
         }
         let step = fp_to_res(power) / (unit.build_time * TICKS_PER_SECOND);
         // What a structure builds, or upgrades to, costs less beside the right neighbors.
-        let (mass_discount, energy_discount) = if matches!(kind, WorkKind::FactoryItem | WorkKind::Upgrade) {
+        let (mass_discount, energy_discount) = if matches!(kind, WorkKind::FactoryItem | WorkKind::Upgrade | WorkKind::Missile) {
             (adjacency.mass_cost_discount, adjacency.energy_cost_discount)
         } else {
             (0, 0)
@@ -1848,6 +1919,7 @@ impl SimWorld {
     fn work_left(&self, kind: WorkKind, entity: hecs::Entity) -> Option<Res> {
         let done = match kind {
             WorkKind::FactoryItem => self.ecs.get::<&Factory>(entity).map(|factory| factory.progress).ok(),
+            WorkKind::Missile => self.ecs.get::<&MissileQueue>(entity).map(|queue| queue.progress).ok(),
             WorkKind::Construct => self.ecs.get::<&Construction>(entity).map(|construction| construction.progress).ok(),
             WorkKind::Upgrade => self.ecs.get::<&Upgrading>(entity).map(|upgrading| upgrading.progress).ok(),
             WorkKind::Enhance => self.ecs.get::<&super::components::Enhancing>(entity).map(|enhancing| enhancing.progress).ok(),
@@ -1911,6 +1983,22 @@ impl SimWorld {
                 drop(upgrading);
                 if finished {
                     self.finish_upgrade(item.target, item.entity, into);
+                }
+            }
+            WorkKind::Missile => {
+                let mut queue = self.ecs.get::<&mut MissileQueue>(item.entity).expect("work item checked the silo");
+                queue.progress += amount;
+                if queue.progress < Res::ONE {
+                    return;
+                }
+                queue.progress = Res::ZERO;
+                queue.ordered = queue.ordered.saturating_sub(1);
+                drop(queue);
+                // A silo keeps the missiles it builds, until it fires them.
+                if let Ok(mut launcher) = self.ecs.get::<&mut Launcher>(item.entity) {
+                    launcher.stock += 1;
+                } else if let Ok(mut defense) = self.ecs.get::<&mut MissileDefense>(item.entity) {
+                    defense.stock += 1;
                 }
             }
             WorkKind::FactoryItem => {
@@ -1981,6 +2069,9 @@ impl SimWorld {
             factory.progress = Res::ZERO;
             factory.rally = None;
         }
+        if let Ok(mut queue) = self.ecs.get::<&mut MissileQueue>(entity) {
+            (queue.ordered, queue.repeat, queue.progress) = (0, false, Res::ZERO);
+        }
         {
             let mut stats = self.ecs.get::<&mut UnitStats>(entity).expect("units have stats");
             (stats.team, stats.owner) = (team, owner);
@@ -2032,15 +2123,6 @@ impl SimWorld {
 
     fn finish_factory_item(&mut self, entity: hecs::Entity, finished: BlueprintId, rally: Option<Vec2Fp>) {
         let unit = self.blueprints.get(finished);
-        // A silo keeps the missiles it builds, until it fires them.
-        if unit.class == UnitClass::Ammo {
-            if let Ok(mut launcher) = self.ecs.get::<&mut Launcher>(entity) {
-                launcher.stock += 1;
-            } else if let Ok(mut defense) = self.ecs.get::<&mut MissileDefense>(entity) {
-                defense.stock += 1;
-            }
-            return;
-        }
         if unit.is_factory_upgrade() {
             // An upgrade: the same structure takes on its new stats, at the same share of health.
             let (power, max_health, vision) = (unit.build_power, unit.health, unit.vision);
@@ -2873,6 +2955,13 @@ impl SimWorld {
                 hasher.write(&[7]);
                 hasher.write(&helped.0.to_le_bytes());
             }
+        }
+        if let Ok(queue) = self.ecs.get::<&MissileQueue>(entity) {
+            hasher.write(&[41, u8::from(queue.repeat)]);
+            hasher.write(&queue.power.to_bits().to_le_bytes());
+            hasher.write(&queue.missile.0.to_le_bytes());
+            hasher.write(&queue.ordered.to_le_bytes());
+            hasher.write(&queue.progress.to_bits().to_le_bytes());
         }
         if self.ecs.get::<&Paused>(entity).is_ok() {
             hasher.write(&[11]);

@@ -39,8 +39,8 @@ fn sort_selection(selected: &[SimId], units: &[UnitView], blueprints: &Blueprint
         if blueprint.weapon.is_some_and(|weapon| !matches!(weapon.kind, WeaponKind::Shell | WeaponKind::Flak)) {
             parts.armed.push(*id);
         }
-        // A factory that moves, the missile submarine, which builds its own missiles, is a
-        // ship to orders: a right-click moves it, as a rally point would mean nothing.
+        // A factory takes a right-click as its rally point. A silo is not a factory: it has
+        // nothing to send out, and the missile submarine is a ship to orders.
         if blueprint.is_factory() && blueprint.is_structure() {
             parts.factories.push(*id);
             continue;
@@ -52,8 +52,8 @@ fn sort_selection(selected: &[SimId], units: &[UnitView], blueprints: &Blueprint
         if blueprint.weapon.is_some() {
             parts.armed.push(*id);
         }
-        // Its build power builds its missiles; it does not help with work elsewhere.
-        if blueprint.build_power > Fp::ZERO && !blueprint.is_factory() {
+        // A silo's build power builds its missiles; it does not help with work elsewhere.
+        if blueprint.build_power > Fp::ZERO && !blueprint.is_factory() && !blueprint.is_silo() {
             parts.builders.push(*id);
         }
     }
@@ -722,7 +722,7 @@ pub fn assist_orders(click: &RightClick<'_>) -> Vec<SimCommand> {
     let has_build_work = unit.built_permille < 1000
         || (unit.blueprint != u16::MAX && {
             let blueprint = click.blueprints.get(BlueprintId(unit.blueprint));
-            blueprint.is_factory() || (!blueprint.is_structure() && blueprint.build_power > Fp::ZERO)
+            blueprint.is_factory() || blueprint.is_silo() || (!blueprint.is_structure() && blueprint.build_power > Fp::ZERO)
         });
     let parts = sort_selection(click.selected, click.units, click.blueprints);
     let helpers: Vec<SimId> = if has_build_work { parts.builders.iter().copied().filter(|id| *id != target).collect() } else { Vec::new() };
@@ -1491,7 +1491,7 @@ mod tests {
     }
 
     /// Every unit that moves is moved by a right-click on the ground and by a move order, the
-    /// missile submarine, which counts as a factory as it builds its missiles, included. It was
+    /// missile submarine, which builds its own missiles, included. Counted as a factory, it was
     /// given a rally point instead, and could not be moved at all.
     #[test]
     fn every_mobile_unit_moves_on_a_right_click() {

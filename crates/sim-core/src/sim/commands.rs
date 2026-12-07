@@ -97,6 +97,18 @@ pub enum SimCommand {
     /// factory is making or mending, then stop (`BuildTask::Finish`). `Repair` only mends.
     /// Last, so that replays saved before it still read.
     Finish { units: Vec<SimId>, target: SimId },
+    /// Tell silos (the missile launchers, the strategic missile defense and the Strategic
+    /// Missile Submarine) to build this many more missiles, on their missile queues: apart from
+    /// any factory's queue (2026-12-07, the design owner's). A full silo waits until it fires.
+    BuildMissiles { silos: Vec<SimId>, count: u32 },
+    /// Take back this many of the missiles silos were told to build. With none left, the one
+    /// under way is given up.
+    RemoveMissiles { silos: Vec<SimId>, count: u32 },
+    /// Keep silos building missiles whenever they have room, without being told each time.
+    SetMissileRepeat { silos: Vec<SimId>, repeat: bool },
+    /// Stop structures' upgrades in place (an extractor's, a radar's, a sonar's), from their
+    /// upgrade queue. What was spent on one is lost, as a commander's is.
+    CancelUpgrade { units: Vec<SimId> },
 }
 
 /// A command and the player who gave it: what a replay records and what goes between players

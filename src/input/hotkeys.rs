@@ -25,6 +25,9 @@ pub const REPEAT: char = 'R';
 /// Shared with Repeat, as builders have no queue to repeat: with builders selected and no
 /// factory, R arms a repair.
 pub const REPAIR: char = 'R';
+/// With silos selected (the missile launchers, the strategic missile defense, the missile
+/// submarine), and no factory or builder bar to take it: build one more missile.
+pub const BUILD_MISSILE: char = 'B';
 /// Away from the others, because it throws away a queue.
 pub const CLEAR_QUEUE: char = 'K';
 

@@ -4346,6 +4346,21 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         session.send(SimCommand::SetRepeat { factory, repeat });
                                     }
                                 }
+                                UiAction::BuildMissiles { silos, count } => {
+                                    let word = if count == 1 { "missile".to_string() } else { format!("{count} missiles") };
+                                    feedback.set_label(MarkerKind::Build, format!("Build {word}: {}", ui::silo_count(silos.len())));
+                                    session.send(SimCommand::BuildMissiles { silos, count });
+                                }
+                                UiAction::RemoveMissiles { silos, count } => {
+                                    let word = if count == u32::MAX { "Missiles cancelled".to_string() } else { "One missile fewer".to_string() };
+                                    feedback.set_label(MarkerKind::Build, format!("{word}: {}", ui::silo_count(silos.len())));
+                                    session.send(SimCommand::RemoveMissiles { silos, count });
+                                }
+                                UiAction::SetMissileRepeat { silos, repeat } => {
+                                    let state = if repeat { "on" } else { "off" };
+                                    feedback.set_label(MarkerKind::Build, format!("Keep stocked {state}: {}", ui::silo_count(silos.len())));
+                                    session.send(SimCommand::SetMissileRepeat { silos, repeat });
+                                }
                                 UiAction::ClearQueue { factories } => {
                                     feedback.set_label(MarkerKind::Build, format!("Queue cleared: {}", ui::factory_count(factories.len())));
                                     for factory in factories {
@@ -4377,6 +4392,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 UiAction::Upgrade { units } => {
                                     feedback.set_label(MarkerKind::Build, format!("Upgrading: {}", units.len()));
                                     session.send(SimCommand::Upgrade { units });
+                                }
+                                UiAction::CancelUpgrade { units } => {
+                                    feedback.set_label(MarkerKind::Build, format!("Upgrade cancelled: {}", units.len()));
+                                    session.send(SimCommand::CancelUpgrade { units });
                                 }
                                 UiAction::TogglePause => toggle_pause(&session),
                                 UiAction::OpenMenu => {

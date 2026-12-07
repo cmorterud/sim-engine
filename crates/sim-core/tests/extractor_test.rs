@@ -167,3 +167,26 @@ fn a_generator_beside_an_extractor_cuts_its_upkeep() {
     assert!(beside > alone, "it pays less with a generator beside it: {beside} against {alone}");
     let _ = mex;
 }
+
+/// An upgrade started from the upgrade queue can be cancelled from it (2026-12-07): the
+/// extractor stays at its level, stops spending, and can be told to upgrade again.
+#[test]
+fn an_extractors_upgrade_can_be_cancelled_from_its_queue() {
+    let mut world = world();
+    let mex = extractor(&mut world, 50, 50);
+    world.advance_tick(&[SimCommand::Upgrade { units: vec![mex] }]);
+    for _ in 0..50 {
+        world.advance_tick(&[]);
+    }
+    let entity = world.unit_entity(mex).unwrap();
+    assert!(world.ecs.get::<&sim_core::sim::components::Upgrading>(entity).is_ok(), "upgrading");
+    world.advance_tick(&[SimCommand::CancelUpgrade { units: vec![mex] }]);
+    assert!(world.ecs.get::<&sim_core::sim::components::Upgrading>(entity).is_err(), "cancelled");
+    assert!(world.snapshot_for(Some(Team::Blue)).upgrades.is_empty(), "no upgrade shows");
+    assert_eq!(key_of(&world, mex), "mass_extractor");
+    world.advance_tick(&[]);
+    assert_eq!(one_tick(&mut world), (Res::from_num(2) / 10, -Res::from_num(2) / 10), "back to making 2 for 2, spending nothing more");
+    world.advance_tick(&[SimCommand::Upgrade { units: vec![mex] }]);
+    world.advance_tick(&[]);
+    assert!(world.ecs.get::<&sim_core::sim::components::Upgrading>(entity).is_ok(), "and it can start again");
+}

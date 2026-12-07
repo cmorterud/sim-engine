@@ -5,7 +5,7 @@
 use sim_core::math::fp::{fp_int, Fp, Vec2Fp};
 use sim_core::sim::blueprints::{Blueprint, Res};
 use sim_core::sim::commands::SimCommand;
-use sim_core::sim::components::{Builder, Construction, Factory, SimId, Team};
+use sim_core::sim::components::{Builder, Construction, Factory, MissileQueue, SimId, Team};
 use sim_core::sim::config::{SimConfig, TerrainStyle};
 use sim_core::sim::terrain::{Terrain, HEIGHT_FRAC_BITS};
 use sim_core::sim::world::SimWorld;
@@ -55,19 +55,38 @@ fn stock(world: &SimWorld, id: SimId) -> u32 {
     world.unit_entity(id).and_then(|entity| world.ecs.get::<&sim_core::sim::components::Launcher>(entity).ok().map(|launcher| launcher.stock)).unwrap_or(0)
 }
 
+/// A factory's build power, or a silo's (which builds missiles on a queue of its own).
+fn maker_power(world: &SimWorld, entity: hecs::Entity) -> Fp {
+    world.ecs.get::<&Factory>(entity).map(|factory| factory.power).or_else(|_| world.ecs.get::<&MissileQueue>(entity).map(|queue| queue.power)).unwrap()
+}
+
+/// Progress on what a factory or a silo is making.
+fn maker_progress(world: &SimWorld, entity: hecs::Entity) -> Option<Res> {
+    world.ecs.get::<&Factory>(entity).map(|factory| factory.progress).or_else(|_| world.ecs.get::<&MissileQueue>(entity).map(|queue| queue.progress)).ok()
+}
+
+/// Tells a factory to build one of something, or a silo one missile.
+fn make_one(world: &SimWorld, maker: SimId, item: sim_core::sim::blueprints::BlueprintId) -> SimCommand {
+    if world.blueprints.get(item).class == sim_core::sim::blueprints::UnitClass::Ammo {
+        SimCommand::BuildMissiles { silos: vec![maker], count: 1 }
+    } else {
+        SimCommand::QueueUnit { factory: maker, blueprint: item, count: 1 }
+    }
+}
+
 /// Progress a tick at this power, a share of the whole.
 fn rate(def: &Blueprint, power: Fp) -> f64 {
     power.to_num::<f64>() / (def.build_time.to_num::<f64>() * 10.0)
 }
 
-/// Every factory builds every unit it offers at its build power's rate, and those quick enough to
-/// wait for come out when that says.
+/// Every factory builds every unit it offers, and every silo its missile, at its build power's
+/// rate, and those quick enough to wait for come out when that says.
 #[test]
 fn every_factory_builds_each_unit_at_its_rate() {
     let mut failures = Vec::new();
     let mut checked = 0;
     let db = world().blueprints;
-    for factory_def in db.iter().filter(|def| def.is_factory() && def.is_structure()) {
+    for factory_def in db.iter().filter(|def| (def.is_factory() || def.is_silo()) && def.is_structure()) {
         for &item in &factory_def.builds {
             let item_def = db.get(item).clone();
             if item_def.is_structure() {
@@ -82,16 +101,16 @@ fn every_factory_builds_each_unit_at_its_rate() {
                 continue;
             };
             let entity = world.unit_entity(factory).unwrap();
-            let power = world.ecs.get::<&Factory>(entity).unwrap().power;
+            let power = maker_power(&world, entity);
             // A unit comes out, or a missile goes into a silo's stock.
             let made = |world: &SimWorld| (world.units.len(), stock(world, factory));
             let before = made(&world);
-            world.advance_tick(&[SimCommand::QueueUnit { factory, blueprint: item, count: 1 }]);
+            world.advance_tick(&[make_one(&world, factory, item)]);
             let name = format!("{} building {}", factory_def.key, item_def.key);
             // Starts, then goes at its rate.
             let started = (0..20).find(|_| {
                 world.advance_tick(&[]);
-                world.ecs.get::<&Factory>(entity).is_ok_and(|factory| factory.progress > Res::ZERO)
+                maker_progress(&world, entity).is_some_and(|progress| progress > Res::ZERO)
             });
             if started.is_none() {
                 failures.push(format!("{name}: never started"));
@@ -112,11 +131,11 @@ fn every_factory_builds_each_unit_at_its_rate() {
                     _ => {}
                 }
             } else {
-                let start = world.ecs.get::<&Factory>(entity).unwrap().progress;
+                let start = maker_progress(&world, entity).unwrap();
                 for _ in 0..100 {
                     world.advance_tick(&[]);
                 }
-                let gained = (world.ecs.get::<&Factory>(entity).unwrap().progress - start).to_num::<f64>() / 100.0;
+                let gained = (maker_progress(&world, entity).unwrap() - start).to_num::<f64>() / 100.0;
                 let expected = rate(&item_def, power);
                 if (gained - expected).abs() > expected * 0.01 {
                     failures.push(format!("{name}: {gained:.6} a tick, expected {expected:.6}"));
@@ -340,7 +359,7 @@ fn everything_costs_exactly_its_materiel_and_energy() {
     let near = |value: Res, wanted: Res| (value - wanted).abs() <= wanted / 1000 + Res::from_num(1);
     // Units, from the first factory that builds each.
     let mut done_units = std::collections::BTreeSet::new();
-    for factory_def in db.iter().filter(|def| def.is_factory() && def.is_structure()) {
+    for factory_def in db.iter().filter(|def| (def.is_factory() || def.is_silo()) && def.is_structure()) {
         for &item in &factory_def.builds {
             let item_def = db.get(item).clone();
             if item_def.is_structure() || item_def.mass == Res::ZERO || !done_units.insert(item) {
@@ -350,7 +369,7 @@ fn everything_costs_exactly_its_materiel_and_energy() {
             headquarters_for(&mut world, &factory_def.key, factory_def.on_water);
             let cell: (u32, u32) = if factory_def.on_water { (LAKE_X as u32 / 20 + 40, 200) } else { (100, 200) };
             let factory = world.spawn_finished_structure(world.blueprints.id(&factory_def.key), Team::Blue, cell.0, cell.1).unwrap();
-            let power = world.ecs.get::<&Factory>(world.unit_entity(factory).unwrap()).unwrap().power;
+            let power = maker_power(&world, world.unit_entity(factory).unwrap());
             let ticks = 1.0 / rate(&item_def, power);
             if ticks > 600.0 {
                 continue;
@@ -359,7 +378,7 @@ fn everything_costs_exactly_its_materiel_and_energy() {
             let made = |world: &SimWorld| (world.units.len(), stock(world, factory));
             let before = made(&world);
             let start = (world.economies[0].mass, world.economies[0].energy);
-            world.advance_tick(&[SimCommand::QueueUnit { factory, blueprint: item, count: 1 }]);
+            world.advance_tick(&[make_one(&world, factory, item)]);
             let finished = (0..(ticks as u32 + 40)).any(|_| {
                 world.advance_tick(&[]);
                 let now = made(&world);

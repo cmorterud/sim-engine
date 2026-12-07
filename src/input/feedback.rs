@@ -113,7 +113,7 @@ pub fn describe(command: &SimCommand, blueprints: &BlueprintDb) -> Option<(Marke
         SimCommand::Enhance { enhancement, .. } => (MarkerKind::Build, format!("Enhancing: {}", blueprints.enhancement(*enhancement).name), None),
         SimCommand::Teleport { units, .. } => (MarkerKind::Move, format!("Teleport charging: {}", unit_count(units)), None),
         SimCommand::SelfDestruct { units } => (MarkerKind::Attack, format!("Self-destruct: {} (Ctrl+K again to cancel)", unit_count(units)), None),
-        SimCommand::Stop { .. } | SimCommand::QueueUnit { .. } | SimCommand::ClearQueue { .. } | SimCommand::CancelTask { .. } | SimCommand::RemoveQueued { .. } | SimCommand::SetPaused { .. } | SimCommand::SetRepeat { .. } => return None,
+        SimCommand::Stop { .. } | SimCommand::QueueUnit { .. } | SimCommand::ClearQueue { .. } | SimCommand::CancelTask { .. } | SimCommand::RemoveQueued { .. } | SimCommand::SetPaused { .. } | SimCommand::SetRepeat { .. } | SimCommand::BuildMissiles { .. } | SimCommand::RemoveMissiles { .. } | SimCommand::SetMissileRepeat { .. } | SimCommand::CancelUpgrade { .. } => return None,
     })
 }
 
