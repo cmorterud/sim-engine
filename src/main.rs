@@ -3280,7 +3280,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                         held_move = HeldMove::press(&session, &selection, &camera, &map, &mut feedback, MouseButton::Left, now, (alt_held, shift_held, true), "The selected units cannot move", plan).0;
                                     }
                                     ArmedOrder::AttackGround => {
-                                        if issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, false, false, false, "The selected units have no guns", attack_ground_orders) && !shift_held {
+                                        if issue_planned_orders(&session, &selection, &camera, &map, &mut feedback, false, false, false, "Nothing selected can fire at that", attack_ground_orders) && !shift_held {
                                             armed = None;
                                         }
                                     }

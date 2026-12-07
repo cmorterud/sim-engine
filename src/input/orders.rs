@@ -61,6 +61,7 @@ fn sort_selection(selected: &[SimId], units: &[UnitView], blueprints: &Blueprint
 }
 
 /// Everything a right-click needs to know.
+#[derive(Clone, Copy)]
 pub struct RightClick<'a> {
     pub selected: &'a [SimId],
     pub units: &'a [UnitView],
@@ -832,6 +833,13 @@ pub fn right_click_target(click: &RightClick<'_>) -> Option<PointerTarget> {
 /// Fire at the ground under the cursor with everything selected that has a gun, structures
 /// included. On debris, it aims at the middle of it, which is what the shells must land on.
 pub fn attack_ground_orders(click: &RightClick<'_>) -> Vec<SimCommand> {
+    // On an enemy, in sight or on radar, it is an attack on that enemy, as a right-click is,
+    // from those selected that can hit it: so artillery, which picks its own targets, can be
+    // told which one to fire at. Nobody able to, nothing is ordered, rather than shelling the
+    // ground beneath it.
+    if let Some(Hovered::Unit(..) | Hovered::Contact(Some(_), ..)) = hovered_enemy(click) {
+        return right_click_orders(&RightClick { attack_move: false, ..*click }).into_iter().filter(|order| matches!(order, SimCommand::Attack { .. })).collect();
+    }
     let armed: Vec<SimId> = click
         .selected
         .iter()
@@ -1855,5 +1863,13 @@ mod tests {
         assert!(orders.is_empty());
         assert_eq!(pointer, Some(PointerTarget::OutOfReach));
         assert_eq!(at(&[SimId(1)], &[], [2_000.0, 2_200.0]).0, [SimCommand::Attack { units: vec![SimId(1)], target: SimId(3) }], "a unit in sight");
+        // The Attack order (I) picks the target too, and fires at the ground elsewhere.
+        let attack = |contacts: &[crate::sim::world::ContactView], world: [f64; 2]| {
+            let cursor = camera.world_to_screen([world[0], world[1], 9.0]).unwrap();
+            attack_ground_orders(&RightClick { selected: &[SimId(1), SimId(2)], units: &units, wrecks: &[], blueprints: &db, team: Team::Blue, camera: &camera, cursor, ground: Some(world), attack_move: false, contacts, surfaced: &[], water: None, reach: None })
+        };
+        assert_eq!(attack(&[], [2_000.0, 2_200.0]), [SimCommand::Attack { units: vec![SimId(1)], target: SimId(3) }], "the generator, by the one in reach");
+        assert_eq!(attack(&[contact(Some(SimId(9)))], blip), [SimCommand::Attack { units: vec![SimId(1)], target: SimId(9) }], "the contact");
+        assert!(matches!(attack(&[], [1_500.0, 2_600.0])[..], [SimCommand::AttackGround { .. }]), "the ground");
     }
 }

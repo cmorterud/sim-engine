@@ -285,7 +285,7 @@ pub fn uses_of(letter: char) -> Vec<String> {
         (PATROL, "Patrol (hold for points)"),
         (ASSIST, "Assist"),
         (FORMATION, "Formation move"),
-        (ATTACK_GROUND, "Attack ground"),
+        (ATTACK_GROUND, "Attack (an enemy, or the ground)"),
         (STOP, "Stop"),
         (PAUSE, "Pause work"),
         (DISCHARGE, "Discharge, or launch"),
