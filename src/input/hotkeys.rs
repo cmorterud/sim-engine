@@ -22,6 +22,9 @@ pub const DISCHARGE: char = 'L';
 pub const LAUNCH: char = 'L';
 pub const UPGRADE: char = 'U';
 pub const REPEAT: char = 'R';
+/// Shared with Repeat, as builders have no queue to repeat: with builders selected and no
+/// factory, R arms a repair.
+pub const REPAIR: char = 'R';
 /// Away from the others, because it throws away a queue.
 pub const CLEAR_QUEUE: char = 'K';
 
@@ -293,7 +296,7 @@ pub fn uses_of(letter: char) -> Vec<String> {
         (PAUSE, "Pause work"),
         (DISCHARGE, "Discharge, or launch"),
         (UPGRADE, "Upgrade"),
-        (REPEAT, "Repeat queue"),
+        (REPEAT, "Repeat queue, or repair"),
         (CLEAR_QUEUE, "Clear queue"),
     ];
     uses.extend(orders.iter().filter(|(key, _)| *key == letter).map(|(_, name)| (*name).to_string()));

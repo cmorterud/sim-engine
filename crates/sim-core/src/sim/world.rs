@@ -2256,6 +2256,28 @@ impl SimWorld {
         self.set_order(id, Order { kind: OrderKind::Move, route, slot: Some(slot), slot_ticks, settles: true, direct, face: None });
     }
 
+    /// Sends a builder to its post round a structure it helps (`Builder::post`), to stop dead on
+    /// it, as a unit does at its spot in a rally grid.
+    pub(super) fn send_to_post(&mut self, id: SimId, entity: hecs::Entity, post: Vec2Fp) {
+        let (here, radius, speed, class, owner) = {
+            let stats = self.ecs.get::<&UnitStats>(entity).expect("units have stats");
+            let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
+            (here, stats.radius, stats.max_speed, stats.move_class, stats.owner)
+        };
+        let arrive_radius = radius * 6;
+        let route = self.flow_field.create_route_for(class, crate::sim::flowfield::clearance_for_radius(radius), &self.terrain, self.current_tick, post, 1, arrive_radius, None, owner.index());
+        let Some(route) = route else {
+            self.assign_route(&[id], OrderKind::Move, post, None);
+            return;
+        };
+        let trip = sqrt_wide(here.distance_squared(&post)) + arrive_radius;
+        let crossing = i64::from(trip.to_bits()) * 4 / i64::from(speed.to_bits().max(1));
+        let slot_ticks = (crossing + SLOT_EXTRA_TICKS).min(i64::from(u32::MAX)) as u32;
+        let passable = |point: Vec2Fp| self.terrain.passable_for(class, point);
+        let direct = straight_way_is_clear(&passable, here, self.flow_field.goal(route).unwrap_or(post), radius);
+        self.set_order(id, Order { kind: OrderKind::Move, route, slot: Some(post), slot_ticks, settles: true, direct, face: None });
+    }
+
     /// The first spot of a rally grid (see `send_to_rally`) that is open ground, with no unit
     /// on it and none of the owner's units on its way to it.
     fn free_rally_spot(&self, me: SimId, exit: Vec2Fp, rally: Vec2Fp, radius: Fp, class: MoveClass, owner: PlayerId) -> Option<Vec2Fp> {
