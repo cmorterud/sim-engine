@@ -218,6 +218,8 @@ pub enum UiAction {
     RemoveMissiles { silos: Vec<SimId>, count: u32 },
     /// Keep these silos building missiles whenever they have room, or stop.
     SetMissileRepeat { silos: Vec<SimId>, repeat: bool },
+    /// Stop these structures' upgrades, from their upgrade queue.
+    CancelUpgrade { units: Vec<SimId> },
 }
 
 fn find_unit(snapshot: &SimSnapshot, id: SimId) -> Option<&UnitView> {
@@ -362,6 +364,8 @@ const MENU_TIERS: [u8; 3] = [1, 2, 3];
 /// Where the tech level each kind of build bar shows is remembered.
 const BUILDER_TIER_MEMORY: &str = "builder_menu_tier";
 const FACTORY_TIER_MEMORY: &str = "factory_menu_tier";
+/// Which level the upgrade queue's bar shows, when the selection goes up to more than one.
+const UPGRADE_TIER_MEMORY: &str = "upgrade_menu_tier";
 
 /// The tech level last chosen for each kind of build bar, if any.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -873,6 +877,68 @@ fn missile_buttons(ui: &mut egui::Ui, menu: &MissileMenu, db: &BlueprintDb, acti
     let hint = format!("[{}] Keep stocked\nBuild a missile whenever there is room for one, without being told each time.{mixed}", hotkeys::key_name(hotkeys::REPEAT));
     if glyph_button(ui, Glyph::Repeat, &hotkeys::key_name(hotkeys::REPEAT), menu.repeat == RepeatState::On, &hint).clicked() {
         actions.push(missile_repeat_action(menu));
+    }
+}
+
+/// What the selected structures that upgrade in place (mass extractors, radars, sonars) can go
+/// up to, shown as a factory's build bar and queue are (2026-12-07, the design owner's): the next
+/// level, with those able to start it, and the upgrades under way. The last level offers none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpgradeMenu {
+    /// Each next level, with the selected structures that go up to it and are not upgrading.
+    pub options: Vec<(BlueprintId, Vec<SimId>)>,
+    /// Each level being upgraded to, with those upgrading to it and their average progress, in
+    /// thousandths.
+    pub under_way: Vec<(BlueprintId, Vec<SimId>, u16)>,
+}
+
+/// The selected structures' upgrade queue, if any selected finished structure that is not a
+/// factory has a next level, or is upgrading to one.
+pub fn upgrade_menu(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb) -> Option<UpgradeMenu> {
+    let mut menu = UpgradeMenu { options: Vec::new(), under_way: Vec::new() };
+    let mut progress: Vec<u32> = Vec::new();
+    for &id in selected {
+        let Some(unit) = find_unit(snapshot, id).filter(|unit| unit.blueprint != u16::MAX && unit.is_structure && unit.built_permille >= 1000) else {
+            continue;
+        };
+        let blueprint = db.get(BlueprintId(unit.blueprint));
+        let Some(next) = blueprint.upgrades_to.filter(|_| !blueprint.is_factory()) else {
+            continue;
+        };
+        match snapshot.upgrades.iter().find(|(upgrading, _)| *upgrading == id) {
+            Some(&(_, permille)) => match menu.under_way.iter().position(|(level, ..)| *level == next) {
+                Some(index) => {
+                    menu.under_way[index].1.push(id);
+                    progress[index] += u32::from(permille);
+                }
+                None => {
+                    menu.under_way.push((next, vec![id], 0));
+                    progress.push(u32::from(permille));
+                }
+            },
+            None => match menu.options.iter_mut().find(|(level, _)| *level == next) {
+                Some((_, able)) => able.push(id),
+                None => menu.options.push((next, vec![id])),
+            },
+        }
+    }
+    for (index, (_, units, average)) in menu.under_way.iter_mut().enumerate() {
+        *average = (progress[index] / units.len() as u32) as u16;
+    }
+    (!menu.options.is_empty() || !menu.under_way.is_empty()).then_some(menu)
+}
+
+/// The upgrade queue's bar: each next level, which starts those structures upgrading.
+fn upgrade_controls(ui: &mut egui::Ui, menu: &UpgradeMenu, db: &BlueprintDb, actions: &mut Vec<UiAction>) {
+    let options: Vec<BlueprintId> = menu.options.iter().map(|(level, _)| *level).collect();
+    if options.is_empty() {
+        ui.label(egui::RichText::new("Upgrading: right-click it in the queue to cancel.").color(hud::DIM_TEXT).size(12.0));
+        return;
+    }
+    let able = |level: BlueprintId| menu.options.iter().find(|(existing, _)| *existing == level).map_or(&[][..], |(_, able)| able.as_slice());
+    let hint = |level: BlueprintId| format!("Upgrades {}: the next level. Right-click it in the queue to cancel.", able(level).len());
+    if let Some(BarClick::Left(level)) = build_bar(ui, UPGRADE_TIER_MEMORY, &options, db, hint, |_| String::new()) {
+        actions.push(UiAction::Upgrade { units: able(level).to_vec() });
     }
 }
 
@@ -1577,6 +1643,13 @@ pub fn queue_chips(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb)
         })
         .collect();
 
+    // Structures upgrading in place, from their upgrade queue.
+    if let Some(menu) = upgrade_menu(snapshot, selected, db) {
+        for (level, units, permille) in menu.under_way {
+            let label = format!("Upgrade to {} {}%", db.get(level).name, permille / 10);
+            chips.push(QueueChip { label, icon: ChipIcon::Item(level), count: units.len() as u32, progress: Some(permille), remove: UiAction::CancelUpgrade { units }, add: None });
+        }
+    }
     if let Some(menu) = factory_menu(snapshot, selected, db) {
         for (index, &(item, count)) in menu.queue.iter().enumerate() {
             // The selected factories with this item queued, with how many of it, and how long
@@ -2770,7 +2843,8 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             actions.push(queue_action(menu, able, *upgrade));
         }
     } else {
-        let upgradable = upgradable_units(snapshot, selected, db);
+        // Structures upgrade from their queue, on the Build tab.
+        let upgradable: Vec<SimId> = upgradable_units(snapshot, selected, db).into_iter().filter(|id| find_unit(snapshot, *id).is_some_and(|unit| !unit.is_structure)).collect();
         if let Some(first) = upgradable.first().and_then(|id| find_unit(snapshot, *id)) {
             let into = db.get(db.get(BlueprintId(first.blueprint)).upgrades_to.expect("only upgradable units are listed"));
             let hint = format!(
@@ -2864,7 +2938,8 @@ pub fn command_panel(ctx: &egui::Context, snapshot: &SimSnapshot, selected: &[Si
                 return;
             }
             let options = builder_options(snapshot, selected, db);
-            let tabs = command_tabs(menu.is_some() || !options.is_empty(), !enhancement_offers(snapshot, selected, db).is_empty());
+            let upgrades = if menu.is_none() && options.is_empty() { upgrade_menu(snapshot, selected, db) } else { None };
+            let tabs = command_tabs(menu.is_some() || !options.is_empty() || upgrades.is_some(), !enhancement_offers(snapshot, selected, db).is_empty());
             let memory = egui::Id::new(COMMAND_TAB_MEMORY);
             let tab = shown_tab(ui.ctx().data(|data| data.get_temp::<CommandTab>(memory)), &tabs);
             ui.horizontal_top(|ui| {
@@ -2888,9 +2963,10 @@ pub fn command_panel(ctx: &egui::Context, snapshot: &SimSnapshot, selected: &[Si
                     ui.spacing_mut().item_spacing.y = 4.0;
                     match tab {
                         // One bar: a factory's, if one is selected, else the builders'.
-                        CommandTab::Build => match &menu {
-                            Some(menu) => factory_controls(ui, menu, db, actions),
-                            None => {
+                        CommandTab::Build => match (&menu, &upgrades) {
+                            (Some(menu), _) => factory_controls(ui, menu, db, actions),
+                            (None, Some(upgrades)) => upgrade_controls(ui, upgrades, db, actions),
+                            (None, None) => {
                                 if let Some(BarClick::Left(option)) = build_bar(ui, BUILDER_TIER_MEMORY, &options, db, |_| String::new(), |_| String::new()) {
                                     actions.push(UiAction::BeginPlacement(option));
                                 }
@@ -2900,7 +2976,7 @@ pub fn command_panel(ctx: &egui::Context, snapshot: &SimSnapshot, selected: &[Si
                         CommandTab::Enhance => enhancement_bar(ui, snapshot, selected, db, actions),
                     }
                     let chips = queue_chips(snapshot, selected, db);
-                    if menu.is_some() || !options.is_empty() || !chips.is_empty() {
+                    if menu.is_some() || !options.is_empty() || upgrades.is_some() || !chips.is_empty() {
                         queue_chip_row(ui, &chips, db, actions);
                     }
                 });
@@ -6180,6 +6256,36 @@ mod tests {
         assert_eq!(production_progress(&current, SimId(5), &db), None);
         assert_eq!(missile_menu(&current, &[SimId(5)], &db).unwrap().progress_permille, None);
         assert!(missile_queue_note(&missile_menu(&current, &[SimId(5)], &db).unwrap(), &db).starts_with("Full"));
+    }
+
+    /// Mass extractors, radars and sonars upgrade from a queue, as a factory builds (2026-12-07,
+    /// the design owner's): the Build tab offers the next level, the queue shows one under way
+    /// with how far along, right-clicking it cancels, and the last level offers nothing.
+    #[test]
+    fn extractors_radars_and_sonars_upgrade_from_a_queue_up_to_their_last_level() {
+        let db = BlueprintDb::standard();
+        let structure = |id: u32, key: &str| {
+            let mut view = unit(id, 0.0);
+            view.blueprint = db.id(key).0;
+            view.is_structure = true;
+            view
+        };
+        let mut current = snapshot(vec![structure(1, "mass_extractor"), structure(2, "mass_extractor"), structure(3, "radar_t2"), structure(4, "t1_sonar"), structure(5, "mass_extractor_t3")], vec![]);
+        let all = [SimId(1), SimId(2), SimId(3), SimId(4), SimId(5)];
+        let menu = upgrade_menu(&current, &all, &db).expect("they upgrade");
+        assert_eq!(
+            menu.options,
+            vec![(db.id("mass_extractor_t2"), vec![SimId(1), SimId(2)]), (db.id("deep_scan_array"), vec![SimId(3)]), (db.id("t2_sonar"), vec![SimId(4)])]
+        );
+        assert!(upgrade_menu(&current, &[SimId(5)], &db).is_none(), "T3 is the last level");
+        // One extractor upgrading: the other still offers it, and the queue shows it.
+        current.upgrades = vec![(SimId(1), 420)];
+        let menu = upgrade_menu(&current, &[SimId(1), SimId(2)], &db).unwrap();
+        assert_eq!(menu.options, vec![(db.id("mass_extractor_t2"), vec![SimId(2)])]);
+        assert_eq!(menu.under_way, vec![(db.id("mass_extractor_t2"), vec![SimId(1)], 420)]);
+        let chips = queue_chips(&current, &[SimId(1), SimId(2)], &db);
+        assert_eq!(chips.len(), 1);
+        assert_eq!((chips[0].icon, chips[0].progress, chips[0].remove.clone()), (ChipIcon::Item(db.id("mass_extractor_t2")), Some(420), UiAction::CancelUpgrade { units: vec![SimId(1)] }));
     }
 
     #[test]

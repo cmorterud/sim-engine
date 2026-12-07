@@ -4383,6 +4383,10 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     feedback.set_label(MarkerKind::Build, format!("Upgrading: {}", units.len()));
                                     session.send(SimCommand::Upgrade { units });
                                 }
+                                UiAction::CancelUpgrade { units } => {
+                                    feedback.set_label(MarkerKind::Build, format!("Upgrade cancelled: {}", units.len()));
+                                    session.send(SimCommand::CancelUpgrade { units });
+                                }
                                 UiAction::TogglePause => toggle_pause(&session),
                                 UiAction::OpenMenu => {
                                     // Keys held when it opens would stay held: the menu takes the keys.

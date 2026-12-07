@@ -102,6 +102,9 @@ pub enum SimCommand {
     RemoveMissiles { silos: Vec<SimId>, count: u32 },
     /// Keep silos building missiles whenever they have room, without being told each time.
     SetMissileRepeat { silos: Vec<SimId>, repeat: bool },
+    /// Stop structures' upgrades in place (an extractor's, a radar's, a sonar's), from their
+    /// upgrade queue. What was spent on one is lost, as a commander's is.
+    CancelUpgrade { units: Vec<SimId> },
 }
 
 /// A command and the player who gave it: what a replay records and what goes between players

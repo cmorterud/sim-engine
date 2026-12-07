@@ -926,6 +926,17 @@ impl SimWorld {
                     self.start_upgrade(id);
                 }
             }
+            SimCommand::CancelUpgrade { units } => {
+                for &id in units {
+                    let Some((_, entity)) = self.find_unit(id) else {
+                        continue;
+                    };
+                    let structure = self.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.is_structure);
+                    if structure && self.ecs.remove_one::<Upgrading>(entity).is_ok() {
+                        self.upgrading.retain(|unit| unit.0 != id);
+                    }
+                }
+            }
             SimCommand::SetRepeat { factory, repeat } => {
                 if let Some(entity) = self.factory_entity(*factory) {
                     self.ecs.get::<&mut Factory>(entity).expect("factory list only holds factories").repeat = *repeat;

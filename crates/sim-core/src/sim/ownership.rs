@@ -66,7 +66,8 @@ impl SimWorld {
             | SimCommand::Refit { units, .. }
             | SimCommand::BuildMissiles { silos: units, .. }
             | SimCommand::RemoveMissiles { silos: units, .. }
-            | SimCommand::SetMissileRepeat { silos: units, .. } => *units = mine(units)?,
+            | SimCommand::SetMissileRepeat { silos: units, .. }
+            | SimCommand::CancelUpgrade { units } => *units = mine(units)?,
         }
         Some(command)
     }
