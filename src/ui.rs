@@ -78,7 +78,7 @@ pub enum ArmedOrder {
     Teleport,
     /// Not on a letter: Ctrl+C, for builders.
     Capture,
-    /// Not on a letter: Ctrl+R, for builders.
+    /// R, shared with a factory's Repeat, for builders.
     Repair,
     /// Not on a letter: Ctrl+U, for transports with something on board.
     Unload,
@@ -102,7 +102,7 @@ impl ArmedOrder {
             Self::Discharge => hotkeys::DISCHARGE,
             Self::Teleport => 'T',
             Self::Capture => 'C',
-            Self::Repair => 'R',
+            Self::Repair => hotkeys::REPAIR,
             Self::Unload => 'U',
             Self::Launch => hotkeys::LAUNCH,
             Self::Spread => 'F',
@@ -738,7 +738,7 @@ fn unit_order_buttons(ui: &mut egui::Ui, armed: Option<ArmedOrder>, offers: &Ord
     }
     arm(ui, ArmedOrder::Spread, "^F");
     if capture {
-        arm(ui, ArmedOrder::Repair, "^R");
+        arm(ui, ArmedOrder::Repair, &hotkeys::key_name(hotkeys::REPAIR));
         arm(ui, ArmedOrder::Capture, "^C");
     }
     if teleport {
@@ -1080,6 +1080,10 @@ pub fn hotkey_action(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintD
         }
     }
     let is_key = |blueprint: BlueprintId| blueprint_hotkey(&db.get(blueprint).key) == Some(letter);
+    // R repairs with builders, unless a factory is selected, whose R repeats its queue.
+    if letter == hotkeys::REPAIR && has_mobile_builders(snapshot, selected, db) && factory_menu(snapshot, selected, db).is_none() {
+        return Some(UiAction::Arm(ArmedOrder::Repair));
+    }
     // With a factory selected, the build keys are its bar's, and a builder's bar is not shown.
     let Some(menu) = factory_menu(snapshot, selected, db) else {
         let options = builder_options(snapshot, selected, db);
@@ -5060,7 +5064,8 @@ mod tests {
         assert_eq!(hotkey_action(&current, &[], &db, 'E', BuildTiers::default(), None), None, "nothing is selected");
         assert_eq!(hotkey_action(&current, &[SimId(12)], &db, 'E', BuildTiers::default(), None), None, "a bot cannot build");
         assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'N', BuildTiers::default(), None), None, "nothing in that slot at T1");
-        assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'R', BuildTiers::default(), None), None, "a commander has no repeat");
+        assert_eq!(hotkey_action(&current, &[SimId(10)], &db, 'R', BuildTiers::default(), None), Some(UiAction::Arm(ArmedOrder::Repair)), "a commander has no repeat, so R repairs");
+        assert_eq!(hotkey_action(&current, &[SimId(12)], &db, 'R', BuildTiers::default(), None), None, "a bot can neither repeat nor repair");
         let factories = mixed_factories(&db);
         let tank_level = BuildTiers { builder: None, factory: Some(2) };
         let bot = UiAction::Queue { factories: vec![SimId(1)], blueprint: db.id("t1_light_walker"), selected_count: 1, count: 1 };

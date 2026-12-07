@@ -295,7 +295,7 @@ Controls:
                        Right-clicking an enemy launches too
   O                    Pause or resume the selected factories and construction sites,
                        or switch a cloak on and off
-  Ctrl + R, then click Repair: the selected builders help finish what a friendly unit or
+  R, then click        Repair: the selected builders help finish what a friendly unit or
                        structure is building, upgrading or mending now, then stop
   Ctrl + C, then click Capture an enemy unit or structure with the selected builders.
                        Right-clicking an enemy with engineers alone does it too
@@ -3600,17 +3600,6 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                             PhysicalKey::Code(KeyCode::KeyC) if pressed && !event.repeat && command_held && is_match => {
                                 if ui::has_mobile_builders(&session.current, selection.selected(), &map.blueprints) {
                                     armed = Some(ArmedOrder::Capture);
-                                    placing = None;
-                                    line_start = None;
-                                    patrol_points.clear();
-                                } else {
-                                    feedback.show_rejected(None, "No builders selected");
-                                }
-                            }
-                            // Ctrl+R arms a repair: help finish one thing, then stop.
-                            PhysicalKey::Code(KeyCode::KeyR) if pressed && !event.repeat && command_held && is_match => {
-                                if ui::has_mobile_builders(&session.current, selection.selected(), &map.blueprints) {
-                                    armed = Some(ArmedOrder::Repair);
                                     placing = None;
                                     line_start = None;
                                     patrol_points.clear();
