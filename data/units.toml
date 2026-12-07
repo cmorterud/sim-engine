@@ -1875,8 +1875,10 @@ build_time = 26322
 health = 4085
 speed = "9.6"
 turn_rate = 36
-turn_radius = 67
-radius = 20
+turn_radius = 50
+# A little bigger than the Attack Submarine (12), the design owner's (2026-12-07): 20 to 15, its
+# tightest arc by the hull rule 67 to 50. It sets the submarines' T3 line ([radii] submarine).
+radius = 15
 vision = 1000
 sonar = 1200
 movement = "submarine"
