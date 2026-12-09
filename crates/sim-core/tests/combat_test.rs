@@ -430,6 +430,42 @@ fn discharge_waits_for_the_energy_and_then_fires() {
     assert!(world.unit_entity(target).is_none(), "it fires once the energy is there");
 }
 
+/// While its Discharge waits for energy, the commander's gun fires at what it can reach, its
+/// Discharge target included: no weapon holds fire with an enemy in reach (the design owner,
+/// 2026-12-09). The Discharge order stays, and the Discharge fires once the energy is there.
+#[test]
+fn the_gun_fires_while_a_discharge_waits_for_its_energy() {
+    let (mut world, commander, target) = commander_facing("t3_siege_walker", 1_000);
+    let damage = world.blueprints.get(world.blueprints.id("command_rig")).weapon.expect("a gun").damage;
+    world.ecs.get::<&mut Combat>(world.unit_entity(commander).unwrap()).unwrap().projectile_damage = damage;
+    let full = world.ecs.get::<&Health>(world.unit_entity(target).unwrap()).unwrap().current;
+    world.advance_tick(&[SimCommand::Discharge { unit: commander, target }]);
+    run_ticks(&mut world, 60);
+    let now = world.ecs.get::<&Health>(world.unit_entity(target).unwrap()).unwrap().current;
+    assert!(now < full, "the gun fired while the Discharge waited ({now} of {full})");
+    assert!(world.ecs.get::<&DischargeOrder>(world.unit_entity(commander).unwrap()).is_ok(), "the Discharge still waits");
+}
+
+/// A Discharge its team cannot store the energy for is refused, as if never given: it could
+/// never fire, and held the gun forever (found by the order fuzzer, 2026-12-09). One already
+/// given ends if the storage it needed is lost.
+#[test]
+fn a_discharge_the_team_cannot_store_the_energy_for_is_refused() {
+    let (mut world, commander, target) = commander_facing("t2_heavy_tank", 1_000);
+    let economy = &mut world.economies[0];
+    (economy.energy_capacity, economy.base_energy_capacity) = (Res::from_num(4_000), Res::from_num(4_000));
+    world.advance_tick(&[SimCommand::Discharge { unit: commander, target }]);
+    assert!(world.ecs.get::<&DischargeOrder>(world.unit_entity(commander).unwrap()).is_err(), "refused: 4,000 storage cannot hold 7,500");
+
+    let (mut world, commander, target) = commander_facing("t2_heavy_tank", 1_000);
+    world.advance_tick(&[SimCommand::Discharge { unit: commander, target }]);
+    assert!(world.ecs.get::<&DischargeOrder>(world.unit_entity(commander).unwrap()).is_ok(), "given with room to store it");
+    let economy = &mut world.economies[0];
+    (economy.energy_capacity, economy.base_energy_capacity) = (Res::from_num(4_000), Res::from_num(4_000));
+    run_ticks(&mut world, 2);
+    assert!(world.ecs.get::<&DischargeOrder>(world.unit_entity(commander).unwrap()).is_err(), "ends once the storage is gone");
+}
+
 #[test]
 fn discharge_does_little_to_a_structure() {
     let (mut world, commander, target) = commander_facing("t1_point_defense", 9_000);

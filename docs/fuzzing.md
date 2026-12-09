@@ -26,8 +26,8 @@ unit. It only reads the world, so a match plays exactly the same with the checks
 
 The weapon check is careful to count only targets any weapon of the right kind can hit: seen,
 finished, not cloaked, not under the water, aircraft only while airborne at height (anti-air) or
-landed (ground guns). It leaves out aircraft, artillery, missiles fired on order, broadside guns,
-and, for now, a commander with a Discharge order (the Discharge holds the gun by design).
+landed (ground guns), with the ground clear for the shot. It leaves out aircraft, artillery,
+missiles fired on order, and broadside guns.
 
 To add a rule: add a `Rule` variant with its name, check it in `Invariants::check`, and add a test
 in `crates/sim-core/tests/invariants_test.rs` that breaks it on purpose and sees it caught.
@@ -74,5 +74,7 @@ each bundled map and 8 Saddleback 2v2s, from a seed that moves with the date. By
   onto a target behind a cliff, kept taking that target, found the shot blocked, and never fired
   at the enemies beside it (Scattered Isles seed 3). Fixed: an extra weapon passes over a blocked
   target for 5 s, as the main weapon already did (`ExtraWeapon::blocked`).
-- 2026-12-09: a commander with a Discharge order its team cannot afford walks past enemies without
-  firing its gun, possibly forever (open question for the design owner).
+- 2026-12-09: a commander with a Discharge order its team could not store the energy for walked
+  past enemies without firing its gun, forever. The design owner's call: the gun fires until the
+  Discharge can (in reach, loaded, energy stored), and a Discharge the team cannot store the
+  energy for is refused, or ends if the storage is lost.

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use crate::math::fp::{Fp, Vec3Fp};
 use crate::sim::blueprints::{BlueprintId, Res, Targets, WeaponKind};
 use crate::sim::components::{
-    Artillery, BeingCaptured, Blueprinted, Combat, Construction, DischargeOrder, ExtraWeapons, Flight, Health, Intel, MoveClass, PlayerId, Position, SimId, Team, Torpedo, UnitStats, Upgrading,
+    Artillery, BeingCaptured, Blueprinted, Combat, Construction, ExtraWeapons, Flight, Health, Intel, MoveClass, PlayerId, Position, SimId, Team, Torpedo, UnitStats, Upgrading,
 };
 use crate::sim::world::SimWorld;
 
@@ -523,13 +523,6 @@ fn shooter_weapons(world: &SimWorld, id: SimId, entity: hecs::Entity) -> Vec<(We
         return out;
     }
     if world.disabled.binary_search_by_key(&id, |unit| unit.0).is_ok() {
-        return out;
-    }
-    // A Discharge order holds the main gun until the Discharge fires, by design (world.rs,
-    // `gun_free`), even with too little energy stored for it to fire at all. Whether that should
-    // give way to the never-idle rule is the design owner's call (asked 2026-12-09); until then
-    // the check leaves a commander with a Discharge order alone.
-    if world.ecs.get::<&DischargeOrder>(entity).is_ok() {
         return out;
     }
     // Under the water a submarine fires only torpedoes, which the check does not follow there.

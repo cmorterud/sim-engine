@@ -1875,7 +1875,13 @@ impl SimWorld {
         };
         let team = self.ecs.get::<&UnitStats>(entity).expect("units have stats").team;
         let is_enemy = self.ecs.get::<&UnitStats>(target_entity).is_ok_and(|stats| stats.team != team);
-        if self.ecs.get::<&DischargeWeapon>(entity).is_err() || !is_enemy {
+        let Ok(required) = self.ecs.get::<&DischargeWeapon>(entity).map(|weapon| weapon.def.energy_required) else {
+            return;
+        };
+        // Refused, as if never given, when its team cannot even store the energy it takes: it
+        // could never fire (the design owner, 2026-12-09).
+        let owner = self.ecs.get::<&UnitStats>(entity).expect("units have stats").owner;
+        if !is_enemy || self.economies[owner.index()].energy_capacity < required {
             return;
         }
         self.clear_unit_plans(&[unit]);
@@ -3579,13 +3585,20 @@ impl SimWorld {
                 }
             }
 
-            // A Discharge order takes over the gun, until it fires or its target is gone.
-            let discharge_target = discharge_order.map(|order| order.target);
-            if let Some(target) = discharge_target {
-                if locate(target).is_none() {
+            // A Discharge order takes over the gun only once it can fire: in reach, loaded, and
+            // with the energy stored. Until then the gun fires at whatever it can, as no weapon
+            // holds fire with something in reach (the design owner, 2026-12-09). The order ends
+            // when it fires, its target is gone, or the team can no longer store the energy.
+            let ordered_discharge = discharge_order.map(|order| order.target);
+            if let (Some(target), Some(weapon)) = (ordered_discharge, discharge.as_ref()) {
+                if locate(target).is_none() || economies[stats.owner.index()].energy_capacity < weapon.def.energy_required {
                     finished_discharges.push(id);
                 }
             }
+            let discharge_target = ordered_discharge.filter(|&target| {
+                discharge.as_ref().is_some_and(|weapon| weapon.ticks_until_ready == 0 && economies[stats.owner.index()].energy >= weapon.def.energy_required)
+                    && locate(target).is_some_and(|entry| can_engage(entry))
+            });
             let aim_at = discharge_target.filter(|target| locate(*target).is_some()).or(combat.target);
             let aim_point = match ground {
                 Some(spot) => Some((spot.x.to_bits(), spot.y.to_bits())),
