@@ -44,6 +44,8 @@ pub struct MatchSummary {
     /// The tick each side first had a finished T2 factory, then a T3 one, Blue's then Red's, for
     /// the `[pace]` targets.
     pub first_factory: [[Option<u32>; 2]; 2],
+    /// The match-wide rules it broke (`sim_core::invariants`), each with its tick, in order.
+    pub violations: Vec<String>,
 }
 
 /// What a unit is for, for the soak's account of where each side's mass went (2026-11-24, for
@@ -129,6 +131,7 @@ pub fn run_soak(first_seed: u64, count: u64, threads: usize, map: &MapSource, st
                 let mut local_times = Vec::with_capacity(20_000);
                 let mut last = Instant::now();
                 let mut tally = DomainTally::default();
+                let mut rules = sim_core::invariants::Invariants::new();
                 let record = play_match_with(&map, seed, match_tick_limit(map.per_team(), map.map_units()), strategies, |world| {
                     let now = Instant::now();
                     // Ticks that also compute a checksum would inflate the 99th percentile.
@@ -139,6 +142,8 @@ pub fn run_soak(first_seed: u64, count: u64, threads: usize, map: &MapSource, st
                     if world.current_tick.is_multiple_of(10) || world.match_result.is_some() {
                         tally.look(world);
                     }
+                    // Every rule, every tick: read-only, and outside the tick's time.
+                    rules.check(world);
                     last = Instant::now();
                 });
                 let replay_matches = replay_match_on(&map, seed, &record.log) == record.checksums;
@@ -151,6 +156,7 @@ pub fn run_soak(first_seed: u64, count: u64, threads: usize, map: &MapSource, st
                     spent: tally.spent,
                     lost: tally.lost,
                     first_factory: tally.first_factory,
+                    violations: rules.violations.iter().map(ToString::to_string).collect(),
                 });
                 times.lock().expect("no worker panicked").extend(local_times);
             })
@@ -181,6 +187,18 @@ impl SoakReport {
         println!("soak: {count} matches");
         println!("  Blue wins {}, Red wins {}, draws {draws}, unfinished {unfinished}", wins(Team::Blue), wins(Team::Red));
         println!("  replay mismatches {mismatched}");
+        // The match-wide rules (sim_core::invariants), checked after every tick of every match.
+        let broken: Vec<&MatchSummary> = self.matches.iter().filter(|summary| !summary.violations.is_empty()).collect();
+        println!("  matches breaking a rule {}", broken.len());
+        for summary in &broken {
+            println!("  seed {} broke a rule:", summary.seed);
+            for line in summary.violations.iter().take(5) {
+                println!("    {line}");
+            }
+            if summary.violations.len() > 5 {
+                println!("    and {} more", summary.violations.len() - 5);
+            }
+        }
         let unfinished_seeds: Vec<u64> = self.matches.iter().filter(|summary| summary.result.is_none()).map(|summary| summary.seed).collect();
         if !unfinished_seeds.is_empty() {
             println!("  unfinished seeds: {unfinished_seeds:?}");
@@ -226,7 +244,7 @@ impl SoakReport {
             );
             tick_gate |= !gate_tick_time;
         }
-        let passed = unfinished == 0 && mismatched == 0 && tick_gate;
+        let passed = unfinished == 0 && mismatched == 0 && broken.is_empty() && tick_gate;
         println!("  result: {}", if passed { "PASS" } else { "FAIL" });
         passed
     }

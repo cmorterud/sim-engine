@@ -8,6 +8,8 @@
 pub mod ai;
 pub mod ai_strategy;
 pub mod campaign;
+pub mod fuzz;
+pub mod invariants;
 pub mod math;
 pub mod replay;
 pub mod sim;

@@ -4,8 +4,8 @@
 //! and `crate::sim` keep working. The balance tooling lives in `crates/sim-balance`, re-exported
 //! the same way.
 
-pub use sim_core::{ai, ai_strategy, campaign, math, replay, sim};
-pub use sim_balance::{balance, experimentals, price_list, set_pieces, soak, stat_sources};
+pub use sim_core::{ai, ai_strategy, campaign, fuzz, invariants, math, replay, sim};
+pub use sim_balance::{balance, experimentals, fuzz_runs, price_list, set_pieces, soak, stat_sources};
 
 pub mod audio;
 pub mod campaign_panel;

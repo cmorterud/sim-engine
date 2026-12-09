@@ -107,6 +107,24 @@ fn a_transport_sets_its_cargo_down_where_it_is_sent_and_it_can_be_ordered_again(
     assert!(world.unit_position(bots[0]).unwrap().x > fp_int(4_300), "and they take orders again");
 }
 
+/// A move queued while units walk to a transport is dropped when they board, and they come off
+/// it with no queue left: they came off with an empty one, and the next tick panicked taking the
+/// first order from it (found by the order fuzzer, 2026-12-09).
+#[test]
+fn a_move_queued_before_boarding_does_not_come_off_the_transport() {
+    let mut world = test_world();
+    let transport = spawn(&mut world, "t1_light_transport", 1_500, 1_500);
+    let bots: Vec<SimId> = (0..2).map(|index| spawn(&mut world, "t1_light_walker", 2_000 + index * 30, 2_000)).collect();
+    world.advance_tick(&[SimCommand::Load { units: bots.clone(), transport }]);
+    world.advance_tick(&[SimCommand::QueueMove { units: bots.clone(), goal: point(3_000, 3_000), attack: false }]);
+    run(&mut world, 300);
+    assert_eq!(cargo(&world, transport).len(), 2, "both on board");
+    world.advance_tick(&[SimCommand::Unload { transports: vec![transport], point: point(4_000, 3_500) }]);
+    run(&mut world, 400);
+    assert!(cargo(&world, transport).is_empty(), "both set down");
+    assert!(world.order_queues.is_empty(), "with no queued orders left");
+}
+
 /// Two transports that are mirror images, unloading at mirror-image spots, set their cargo down as
 /// mirror images: the search for open cells goes the same way round for each side. It went the
 /// same way across the map for both, so a drop on Twin Passes put Red's units two cells off

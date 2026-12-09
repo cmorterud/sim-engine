@@ -152,7 +152,13 @@ Usage: sim-engine [options]
   --capture-ui         With --look-at, keep the interface in the pictures, as for a
                        campaign level's objectives and markers
   --soak <matches>     Play and replay AI-vs-AI matches, and report on the exit criteria
-  --threads <n>        Threads for --soak (default 6)
+  --threads <n>        Threads for --soak and --fuzz (default 6)
+  --fuzz <matches>     Play AI-vs-AI matches with random orders mixed into each player's,
+                       checking every match-wide rule after every tick (docs/fuzzing.md),
+                       from --seed, on --map and --teams. A failure prints the seed, tick
+                       and rule, and saves a replay that plays the match to there
+  --fuzz-ticks <n>     With --fuzz, the longest a match runs (default 18000, 30 minutes)
+  --fuzz-out <dir>     With --fuzz, where failures' replays go (default fuzz-failures)
   --strategies <blue>,<red>
                        With --soak, the strategies Blue and Red play (default
                        balanced,balanced)
@@ -348,6 +354,10 @@ struct Options {
     /// With --look-at, keep the interface in the pictures.
     capture_ui: bool,
     soak: Option<u64>,
+    /// Fuzzed matches to play (`sim_core::fuzz`), how long each may run, and where failures go.
+    fuzz: Option<u64>,
+    fuzz_ticks: Option<u32>,
+    fuzz_out: Option<PathBuf>,
     /// Print the balance harness's measurements of today's unit data (BALANCE.md).
     balance: bool,
     /// Print T1 land's first-pass numbers, derived from the balance targets.
@@ -566,6 +576,9 @@ fn parse_options() -> Result<Option<Options>, String> {
                 options.look_at = Some([x, y, altitude]);
             }
             "--soak" => options.soak = Some(number("--soak", value("--soak")?)?),
+            "--fuzz" => options.fuzz = Some(number("--fuzz", value("--fuzz")?)?),
+            "--fuzz-ticks" => options.fuzz_ticks = Some(u32::try_from(number("--fuzz-ticks", value("--fuzz-ticks")?)?).map_err(|_| "--fuzz-ticks is too large".to_string())?),
+            "--fuzz-out" => options.fuzz_out = Some(PathBuf::from(value("--fuzz-out")?)),
             "--balance" => options.balance = true,
             "--balance-derive" => {
                 let what = value("--balance-derive")?;
@@ -895,6 +908,16 @@ fn main() {
     }
     if options.balance {
         sim_engine::balance::report(&std::sync::Arc::new(sim_engine::sim::blueprints::BlueprintDb::standard()));
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(matches) = options.fuzz {
+        let defaults = sim_engine::fuzz::FuzzSettings::default();
+        let settings = sim_engine::fuzz::FuzzSettings { map: map_ref.clone(), per_team, max_ticks: options.fuzz_ticks.unwrap_or(defaults.max_ticks), ..defaults };
+        let out = options.fuzz_out.clone().unwrap_or_else(|| PathBuf::from("fuzz-failures"));
+        if !sim_engine::fuzz_runs::run_fuzz(options.seed.unwrap_or(1), matches, options.threads.unwrap_or(6), &settings, &out) {
+            std::process::exit(1);
+        }
         return;
     }
     if let Some(matches) = options.soak {
