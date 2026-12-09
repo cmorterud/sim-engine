@@ -910,7 +910,6 @@ fn main() {
         sim_engine::balance::report(&std::sync::Arc::new(sim_engine::sim::blueprints::BlueprintDb::standard()));
         return;
     }
-    #[cfg(not(target_arch = "wasm32"))]
     if let Some(matches) = options.fuzz {
         let defaults = sim_engine::fuzz::FuzzSettings::default();
         let settings = sim_engine::fuzz::FuzzSettings { map: map_ref.clone(), per_team, max_ticks: options.fuzz_ticks.unwrap_or(defaults.max_ticks), ..defaults };
