@@ -1,0 +1,44 @@
+# Factions (GAME_SPECIFICATION.md §14.2): one number each, the faction's tempo, and nothing else.
+#
+# Tempo scales the model's time to kill ([model] time_to_kill_base_seconds) for a faction's
+# fighting units, the same at every tier, so no faction is better early or late (the design
+# owner's rule, 2026-12-05). Strength stays the model's, and so does cost:
+#   health        x sqrt(tempo)
+#   damage a shot x 1 / sqrt(tempo)   (so strength, sqrt(health x damage a second), is unchanged)
+#   speed         x 1 / tempo         (so reach, closing share x speed x time to kill, is unchanged)
+#                                     for ground and sea units; aircraft keep theirs, as a faster
+#                                     aircraft of equal strength won fights between factions
+# Below 1, fights are short and armies quick; above 1, fights are long and armies slow. Each
+# faction's own line is scaled with it, so its speed price, measured against its own line, is
+# unchanged too ([price_list] speed_share). Cross-faction duels at equal cost check the result
+# (crates/sim-balance/tests/factions_test.rs; `--balance-derive factions` prints them).
+#
+# Between two factions' copies of the same unit, each kills the other in the same time, the
+# square root of their two tempos times the model's: health times damage is the same for both.
+# Only speed, and the length of a faction's fights against itself, tell them apart.
+#
+# The cap (2026-12-09): 0.10 either side of 1. At 0.15, the faster faction's T2 and T3 line units
+# finish fights against themselves under [pace] fight_seconds.
+#
+# What takes the tempo: every mobile unit that is not a commander, a builder, a missile, or
+# something that builds (the Strategic Missile Submarine builds its missiles).
+# Structures, commanders, engineers and field rigs keep the Garrison Corps' stats, so that the
+# point defense, economy and commander targets hold for everyone.
+#
+# Tempo is in thousandths. The first faction is the baseline, and every player's unless chosen.
+version = 1
+
+[[faction]]
+id = "garrison"
+name = "Garrison Corps"
+tempo_permille = 1000
+
+[[faction]]
+id = "breakers"
+name = "Breakers' Union"
+tempo_permille = 900
+
+[[faction]]
+id = "directorate"
+name = "Survey Directorate"
+tempo_permille = 1100

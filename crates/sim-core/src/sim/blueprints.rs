@@ -12,11 +12,37 @@ use crate::math::fp::{fp_int, Fp, FpWide, Vec3Fp};
 pub type Res = FpWide;
 
 pub const STANDARD_DATA: &str = include_str!("../../../../data/units.toml");
+/// The factions and their tempos (`data/factions.toml`).
+pub const FACTION_DATA: &str = include_str!("../../../../data/factions.toml");
 pub const TICKS_PER_SECOND: i64 = 10;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub struct BlueprintId(pub u16);
+
+/// A faction (GAME_SPECIFICATION.md §14.2), by its place in `data/factions.toml`. The first, the
+/// Garrison Corps, is the baseline and every player's unless chosen.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct FactionId(pub u8);
+
+impl FactionId {
+    pub const GARRISON: Self = Self(0);
+
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// A faction: its name and its tempo, the one number that sets it apart (`data/factions.toml`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Faction {
+    pub id: FactionId,
+    pub key: String,
+    pub name: String,
+    /// The factor on the model's time to kill for its fighting units, in thousandths.
+    pub tempo_permille: u32,
+}
 
 /// One of the commanders' field enhancements (GAME_SPECIFICATION.md §2.1).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
@@ -498,6 +524,10 @@ pub struct ExplosionDef {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blueprint {
     pub id: BlueprintId,
+    /// The Garrison Corps' unit this is a faction's copy of, or its own id (`BlueprintDb::variant`).
+    pub base: BlueprintId,
+    /// Whose copy it is: the Garrison Corps' for every unit in `data/units.toml`.
+    pub faction: FactionId,
     pub key: String,
     pub name: String,
     pub class: UnitClass,
@@ -630,6 +660,12 @@ impl Blueprint {
     /// the submarine.
     pub fn is_factory_upgrade(&self) -> bool {
         self.is_factory() && self.is_structure()
+    }
+
+    /// Whether a faction's tempo applies to it (`data/factions.toml`): a mobile unit that is not a
+    /// commander, a builder, or a missile. The rest keep the Garrison Corps' stats.
+    pub fn takes_tempo(&self) -> bool {
+        !self.is_structure() && !self.is_commander() && self.build_power == Fp::ZERO && self.class != UnitClass::Ammo && self.builds.is_empty()
     }
 
     /// Whether this unit is meant to fight, as opposed to build or produce.
@@ -965,9 +1001,58 @@ struct RawFile {
 
 #[derive(Clone, Debug)]
 pub struct BlueprintDb {
+    /// The units of `data/units.toml`, in order, then each later faction's copies of the units
+    /// its tempo applies to.
     blueprints: Vec<Blueprint>,
+    /// How many of `blueprints` are the data's own: the rest are factions' copies.
+    standard_len: usize,
     enhancements: Vec<Enhancement>,
+    /// The Garrison Corps alone, unless `with_factions` added the rest.
+    factions: Vec<Faction>,
+    /// By faction, then by the data's unit: the unit that faction builds for it.
+    variants: Vec<Vec<BlueprintId>>,
     content_hash: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFactionFile {
+    version: u32,
+    faction: Vec<RawFaction>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFaction {
+    id: String,
+    name: String,
+    tempo_permille: u32,
+}
+
+/// A faction's copy of a unit at its tempo, in thousandths (`data/factions.toml`): health (and a
+/// shield's) times the tempo's square root, each shot's damage over it, and a ground or sea
+/// unit's speed over the tempo itself. Integer arithmetic throughout, so that every platform
+/// makes the same copy.
+fn at_tempo(unit: &Blueprint, tempo_permille: u32) -> Blueprint {
+    // sqrt(tempo) in millionths: sqrt(permille / 1000) x 10^6 = sqrt(permille x 10^9).
+    let root = u64::from(tempo_permille).saturating_mul(1_000_000_000).isqrt() as i64;
+    let scale = |value: Fp, times: i64, over: i64| Fp::from_bits((i64::from(value.to_bits()) * times / over).clamp(0, i64::from(i32::MAX)) as i32);
+    let mut copy = unit.clone();
+    copy.health = scale(unit.health, root, 1_000_000);
+    // Aircraft keep their speed: a faster aircraft of the same strength won fights between
+    // factions by more than [counters] even_margin (the T1 fighters and the T2 air force over its
+    // army, 2026-12-09), as its passes and turns change with speed, not only its reach.
+    if unit.flight.is_none() {
+        copy.speed = scale(unit.speed, 1_000, i64::from(tempo_permille));
+    }
+    if let Some(shield) = &mut copy.shield {
+        shield.health = scale(shield.health, root, 1_000_000);
+    }
+    for weapon in copy.weapon.iter_mut().chain(copy.extra_weapons.iter_mut()) {
+        weapon.damage = scale(weapon.damage, 1_000_000, root);
+        weapon.inner_damage = scale(weapon.inner_damage, 1_000_000, root);
+    }
+    copy
 }
 
 fn parse_shield(shield: &RawShield) -> Result<ShieldDef, String> {
@@ -1060,7 +1145,7 @@ fn parse_enhancements(raw: &[RawEnhancement], lookup: impl Fn(&str) -> Result<Bl
 impl BlueprintDb {
     /// The data compiled into the program.
     pub fn standard() -> Self {
-        Self::parse(STANDARD_DATA).expect("data/units.toml is valid")
+        Self::parse(STANDARD_DATA).expect("data/units.toml is valid").with_factions(FACTION_DATA).expect("data/factions.toml is valid")
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -1267,6 +1352,8 @@ impl BlueprintDb {
 
             blueprints.push(Blueprint {
                 id: BlueprintId(index as u16),
+                base: BlueprintId(index as u16),
+                faction: FactionId::GARRISON,
                 key: unit.id.clone(),
                 name: unit.name.clone(),
                 class: match unit.class.as_str() {
@@ -1393,7 +1480,89 @@ impl BlueprintDb {
         // Line endings can differ by checkout, and must not change the checksum.
         let mut hasher = XxHash64::with_seed(0);
         hasher.write(text.replace('\r', "").as_bytes());
-        Ok(Self { blueprints, enhancements, content_hash: hasher.finish() })
+        let standard_len = blueprints.len();
+        let garrison = Faction { id: FactionId::GARRISON, key: "garrison".into(), name: "Garrison Corps".into(), tempo_permille: 1000 };
+        let variants = vec![(0..standard_len).map(|index| BlueprintId(index as u16)).collect()];
+        Ok(Self { blueprints, standard_len, enhancements, factions: vec![garrison], variants, content_hash: hasher.finish() })
+    }
+
+    /// This unit data with the factions of `text` (`data/factions.toml`): each later faction's
+    /// copies of the units its tempo applies to, after the data's own. The first faction is the
+    /// baseline, at a tempo of exactly 1, and builds the data's units as they are.
+    pub fn with_factions(mut self, text: &str) -> Result<Self, String> {
+        let raw: RawFactionFile = toml::from_str(text).map_err(|error| error.to_string())?;
+        if raw.version != 1 {
+            return Err(format!("unsupported faction data version {}", raw.version));
+        }
+        match raw.faction.first() {
+            Some(first) if first.tempo_permille == 1000 => {}
+            _ => return Err("the first faction is the baseline, at tempo_permille = 1000".into()),
+        }
+        if raw.faction.iter().any(|faction| !(500..=2000).contains(&faction.tempo_permille)) {
+            return Err("a faction's tempo_permille is from 500 to 2000".into());
+        }
+        self.factions = raw
+            .faction
+            .iter()
+            .enumerate()
+            .map(|(index, faction)| Faction { id: FactionId(index as u8), key: faction.id.clone(), name: faction.name.clone(), tempo_permille: faction.tempo_permille })
+            .collect();
+        self.make_variants();
+        let mut hasher = XxHash64::with_seed(self.content_hash);
+        hasher.write(text.replace('\r', "").as_bytes());
+        self.content_hash = hasher.finish();
+        Ok(self)
+    }
+
+    /// Makes each faction's copies afresh from the data's units.
+    fn make_variants(&mut self) {
+        self.blueprints.truncate(self.standard_len);
+        self.variants = vec![(0..self.standard_len).map(|index| BlueprintId(index as u16)).collect(); self.factions.len()];
+        for faction in 1..self.factions.len() {
+            let tempo = self.factions[faction].tempo_permille;
+            for index in 0..self.standard_len {
+                if !self.blueprints[index].takes_tempo() {
+                    continue;
+                }
+                let id = BlueprintId(u16::try_from(self.blueprints.len()).expect("fewer than 65,536 units"));
+                let mut copy = at_tempo(&self.blueprints[index], tempo);
+                copy.id = id;
+                copy.faction = FactionId(faction as u8);
+                self.blueprints.push(copy);
+                self.variants[faction][index] = id;
+            }
+        }
+    }
+
+    pub fn factions(&self) -> &[Faction] {
+        &self.factions
+    }
+
+    pub fn faction(&self, id: FactionId) -> &Faction {
+        &self.factions[id.index()]
+    }
+
+    pub fn find_faction(&self, key: &str) -> Option<FactionId> {
+        self.factions.iter().find(|faction| faction.key == key).map(|faction| faction.id)
+    }
+
+    /// The unit a faction builds for one of the data's units: its own copy if its tempo applies,
+    /// else the unit itself. A copy already is what it is.
+    pub fn variant(&self, id: BlueprintId, faction: FactionId) -> BlueprintId {
+        match self.variants.get(faction.index()) {
+            Some(table) if usize::from(id.0) < self.standard_len => table[usize::from(id.0)],
+            _ => id,
+        }
+    }
+
+    /// The data's unit a faction's copy was made from, or the unit itself.
+    pub fn base(&self, id: BlueprintId) -> BlueprintId {
+        self.get(id).base
+    }
+
+    /// Every faction's copy, after the data's own units (which `iter` gives).
+    pub fn faction_copies(&self) -> impl Iterator<Item = &Blueprint> {
+        self.blueprints[self.standard_len..].iter()
     }
 
     pub fn enhancement(&self, id: EnhancementId) -> &Enhancement {
@@ -1442,7 +1611,7 @@ impl BlueprintDb {
     }
 
     pub fn find(&self, key: &str) -> Option<BlueprintId> {
-        self.blueprints.iter().find(|blueprint| blueprint.key == key).map(|blueprint| blueprint.id)
+        self.iter().find(|blueprint| blueprint.key == key).map(|blueprint| blueprint.id)
     }
 
     /// Looks up a key that the caller knows exists, such as one the game logic depends on.
@@ -1450,8 +1619,9 @@ impl BlueprintDb {
         self.find(key).unwrap_or_else(|| panic!("no blueprint named {key}"))
     }
 
+    /// The data's own units, in order: not the factions' copies (`faction_copies`).
     pub fn iter(&self) -> impl Iterator<Item = &Blueprint> {
-        self.blueprints.iter()
+        self.blueprints[..self.standard_len].iter()
     }
 
     /// A copy with one unit changed, for the balance harness (BALANCE.md), which tries values in
@@ -1460,6 +1630,10 @@ impl BlueprintDb {
     pub fn with_unit(&self, id: BlueprintId, change: impl FnOnce(&mut Blueprint)) -> Self {
         let mut copy = self.clone();
         change(&mut copy.blueprints[usize::from(id.0)]);
+        // The factions' copies follow a change to the data's unit.
+        if usize::from(id.0) < self.standard_len && self.factions.len() > 1 {
+            copy.make_variants();
+        }
         copy
     }
 

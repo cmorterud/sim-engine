@@ -75,6 +75,16 @@ The model makes predictions, and a headless, deterministic harness checks them. 
 
 A few rules are measured rather than calculated, because only the simulation knows them: how much damage splash does to a real formation, how many shells a turning ship dodges, how long one anti-air unit takes to bring down a bomber.
 
+## 7. Factions
+
+A faction is one number, its tempo ([`data/factions.toml`](../data/factions.toml)): a factor on the time to kill of §3 for its fighting units, the same at every tier. Its units keep the model's strength, reach and cost:
+
+    health        × √tempo
+    damage a shot ÷ √tempo        so √(health × damage a second) is unchanged
+    speed         ÷ tempo         so reach, closing share × speed × time to kill, is unchanged
+
+Aircraft keep their speed, since a faster aircraft of the same strength won fights the model says are even. Structures, commanders and builders are the same for everyone. Between two factions, every unit kills every other in the same time, the square root of the two tempos times the model's, so only speed and the length of a faction's fights against itself tell them apart. The harness fights each tier's line, army, fleet, fighters and combined arms between every pair of factions at equal cost, and each faction's line against itself for the pace of a fight (`--balance-derive factions`). The tempos may go 0.10 either side of 1: at 0.15, the faster faction's T2 and T3 fights against itself end too soon.
+
 ## Where it stands
 
 Every unit's cost comes from the price list today, land, sea and air, structures included. The other stats are being derived family by family (health, damage, range, speed, turning, timing and so on): [`data/stat_sources.toml`](../data/stat_sources.toml) records what sets each one, a rule, a target or a named anchor, and says why when a number is not derived yet. About half are so far. [`PROVENANCE.md`](../PROVENANCE.md) records which numbers are still starting values. The goal is that every stat of every unit, including new experimental ones, comes from the model alone.

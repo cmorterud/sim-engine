@@ -13,7 +13,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::sim::commands::{PlayerCommand, SimCommand};
-use crate::sim::components::Team;
+use crate::sim::components::{PlayerId, Team};
 use crate::sim::maps::Choices;
 use crate::sim::scenario::{MapSource, Scenario};
 use crate::sim::world::{MatchResult, SimWorld};
@@ -70,6 +70,9 @@ pub struct ReplayPlayer {
     pub slot: u8,
     pub name: String,
     pub team: Team,
+    /// Their faction (`data/factions.toml`): the Garrison Corps in a file from before factions.
+    #[serde(default)]
+    pub faction: crate::sim::blueprints::FactionId,
 }
 
 /// Everything needed to set up the match again.
@@ -158,7 +161,7 @@ impl Replay {
             map,
             per_team,
             fog: world.config.fog_of_war,
-            players: world.players.iter().enumerate().map(|(slot, &team)| ReplayPlayer { slot: slot as u8, name: name(slot), team }).collect(),
+            players: world.players.iter().enumerate().map(|(slot, &team)| ReplayPlayer { slot: slot as u8, name: name(slot), team, faction: world.faction_of(PlayerId(slot as u8)) }).collect(),
         }
     }
 
@@ -209,9 +212,14 @@ impl Replay {
             return Err(ReplayError::Format(self.header.format));
         }
         let source = self.header.map.resolve(self.header.per_team).map_err(ReplayError::Map)?;
-        let scenario = source.scenario(self.header.seed).with_fog_of_war(self.header.fog);
+        let mut scenario = source.scenario(self.header.seed).with_fog_of_war(self.header.fog);
         if scenario.world.blueprints.content_hash() != self.header.units_hash {
             return Err(ReplayError::OtherUnits { recorded_with: self.header.game_version.clone() });
+        }
+        for player in &self.header.players {
+            if usize::from(player.slot) < scenario.world.players.len() && player.faction.index() < scenario.world.blueprints.factions().len() {
+                scenario.world.set_faction(PlayerId(player.slot), player.faction);
+            }
         }
         Ok(scenario)
     }

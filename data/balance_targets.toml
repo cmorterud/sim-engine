@@ -1101,6 +1101,49 @@ battleship_breaks_shielded_t2_artillery = [40, 50]
 destroyers_break_torpedo_launchers = false
 frigates_break_t1_torpedo_launchers = false
 
+[factions]
+# The factions' tempos (data/factions.toml) are checked by fights between factions
+# (crates/sim-balance/tests/factions_test.rs). Each named force fights an equal cost of the same
+# force of each other faction, both ways round, and comes out even within [counters] even_margin:
+# no faction is better at any tier (the design owner's rule, 2026-12-05). Each faction's own line
+# units fight each other within [pace] fight_seconds for their tier. The cap on how far apart the
+# tempos may go is the widest spread at which every check still holds (`--balance-derive factions`).
+#
+# Each fight: the force, its tier, its ground, and how many squadrons of it a side.
+fights = [
+    ["t1_line", 1, "land", 10],
+    ["t2_line", 2, "land", 10],
+    ["t3_line", 3, "land", 10],
+    ["t1_land_army", 1, "land", 2],
+    ["t2_land_army", 2, "land", 2],
+    ["t3_land_army", 3, "land", 1],
+    ["t1_fleet", 1, "water", 3],
+    ["t2_fleet", 2, "water", 2],
+    ["t3_fleet", 3, "water", 1],
+    ["t1_fighters", 1, "land", 10],
+    ["t3_fighters", 3, "land", 10],
+    ["t1_combined_arms", 1, "land", 2],
+    ["t2_combined_arms", 2, "land", 1],
+    ["t3_combined_arms", 3, "land", 1],
+]
+# The spreads tried for the cap, in thousandths either side of the Garrison Corps' 1.
+cap_spreads = [100, 150, 200, 250]
+
+[factions.forces]
+# Forces the fights use that [domains.forces] does not have: each tier's line unit alone, and a
+# T1 land army as the AI's T1 land factories build it, line units with artillery and anti-air.
+t1_line = { t1_medium_tank = 1 }
+t2_line = { t2_heavy_tank = 1 }
+t3_line = { t3_heavy_walker = 1 }
+t1_land_army = { t1_medium_tank = 3, t1_light_walker = 2, t1_light_artillery = 1, t1_mobile_aa = 1 }
+# Air against air: an air force against an air force is mostly bombers that cannot hit each other,
+# so the fighters alone, and each tier's land army with its air force over it.
+t1_fighters = { t1_interceptor = 1 }
+t3_fighters = { t3_air_superiority = 1 }
+t1_combined_arms = { t1_medium_tank = 3, t1_light_walker = 2, t1_light_artillery = 1, t1_mobile_aa = 1, t1_interceptor = 1, t1_bomber = 2 }
+t2_combined_arms = { t2_heavy_tank = 2, t2_grenadier_walker = 1, t2_mobile_missile_launcher = 1, t2_mobile_flak = 2, t1_interceptor = 3, t2_gunship = 4, t2_fighter_bomber = 2 }
+t3_combined_arms = { t3_heavy_walker = 2, t3_mobile_artillery = 1, t3_siege_walker = 1, t2_heavy_tank = 1, t2_mobile_shield = 1, t2_mobile_flak = 4, t3_air_superiority = 3, t3_heavy_gunship = 4 }
+
 [battle_line]
 # The battle line (2026-11-27, the design owner's pick; balance::battle_line_fight): a force
 # standing in fixed ranks, by rule (balance::battle_rank): direct fire in front, the shortest

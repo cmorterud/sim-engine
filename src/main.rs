@@ -42,7 +42,7 @@ use sim_engine::sim::config::TERRAIN_CELL_UNITS;
 use sim_engine::sim::scenario::{self, advance_scripted, MapSource, Scenario};
 use sim_engine::sim::terrain::HEIGHT_FRAC_BITS;
 use sim_engine::sim::world::{PlanStep, PlanStepKind, SensorRangeView, ShieldView, SimSnapshot, UnitPlanView};
-use sim_engine::soak::run_soak;
+use sim_engine::soak::run_soak_as;
 use sim_engine::sim::components::BuildTask;
 use sim_engine::ui::{self, ArmedOrder, DraggableOrder, OrderHandle, QuickSelectState, UiAction};
 #[cfg(not(target_arch = "wasm32"))]
@@ -162,8 +162,11 @@ Usage: sim-engine [options]
   --strategies <blue>,<red>
                        With --soak, the strategies Blue and Red play (default
                        balanced,balanced)
+  --factions <blue>,<red>
+                       With --soak, the factions Blue's and Red's players are, by
+                       their ids in data/factions.toml (default garrison,garrison)
   --balance            Measure the unit data with the balance harness's duels (BALANCE.md)
-  --balance-derive <t1|t2|t3|t1-air|air-bases|counters|structures|battle-line|domains|list|enhancements|factories|sources|stat-sources|family <name>|unit <key>|experimental <key>>
+  --balance-derive <t1|t2|t3|t1-air|air-bases|counters|factions|quality|structures|battle-line|domains|list|enhancements|factories|sources|stat-sources|family <name>|unit <key>|experimental <key>>
                        Derive a tier of land units' numbers, or T1 air's, from
                        data/balance_targets.toml, priced by duels against the tiers below as
                        the unit data has them; with air-bases, the Mobile Flak's gun from
@@ -375,6 +378,8 @@ struct Options {
     strategy: Option<String>,
     /// What Blue and Red play in a soak.
     soak_strategies: Option<[&'static Strategy; 2]>,
+    /// Blue's and Red's factions in a soak (`--factions`), by their keys in data/factions.toml.
+    soak_factions: Option<[String; 2]>,
     /// Players a side: 1, a 1v1, unless asked for a team match on a map with the starts for it.
     per_team: usize,
     /// Watch the soak's AI-vs-AI match for the map and seed instead of playing.
@@ -616,6 +621,13 @@ fn parse_options() -> Result<Option<Options>, String> {
                 match pair.as_slice() {
                     [Some(blue), Some(red)] => options.soak_strategies = Some([blue, red]),
                     _ => return Err(format!("--strategies needs two of {}, with a comma between", strategy_names())),
+                }
+            }
+            "--factions" => {
+                let names = value("--factions")?;
+                match names.split(',').collect::<Vec<_>>().as_slice() {
+                    [blue, red] => options.soak_factions = Some([blue.to_string(), red.to_string()]),
+                    _ => return Err("--factions needs two factions from data/factions.toml, with a comma between, such as breakers,garrison".to_string()),
                 }
             }
             "--strategy" => {
@@ -891,6 +903,8 @@ fn main() {
             "t1-air" => sim_engine::balance::derive_t1_air_report(),
             "air-bases" => sim_engine::balance::derive_air_bases_report(),
             "counters" => sim_engine::balance::derive_counters_report(),
+            "factions" => sim_engine::factions::derive_factions_report(),
+            "quality" => sim_engine::factions::derive_quality_report(),
             "structures" => sim_engine::balance::derive_structures_report(),
             "battle-line" => sim_engine::balance::derive_battle_line_report(),
             "domains" => sim_engine::balance::derive_domains_report(),
@@ -902,7 +916,7 @@ fn main() {
             other if other.starts_with("family ") => sim_engine::stat_sources::sources_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), Some(&other["family ".len()..])),
             other if other.starts_with("experimental ") => sim_engine::experimentals::report(&other["experimental ".len()..]),
             other if other.starts_with("unit ") => sim_engine::price_list::unit_report(&sim_engine::sim::blueprints::BlueprintDb::standard(), &other["unit ".len()..]),
-            other => println!("--balance-derive takes t1, t2, t3, t1-air, air-bases, counters, structures, battle-line, domains, list, enhancements, factories, sources, stat-sources, family <name>, unit <key>, or experimental <key>, not {other}"),
+            other => println!("--balance-derive takes t1, t2, t3, t1-air, air-bases, counters, factions, quality, structures, battle-line, domains, list, enhancements, factories, sources, stat-sources, family <name>, unit <key>, or experimental <key>, not {other}"),
         }
         return;
     }
@@ -925,7 +939,22 @@ fn main() {
         if map_source.per_team() > 1 {
             println!("teams: {0}v{0}", map_source.per_team());
         }
-        let mut report = run_soak(options.seed.unwrap_or(1), matches, options.threads.unwrap_or(6), &map_source, strategies);
+        let db = sim_engine::sim::blueprints::BlueprintDb::standard();
+        let faction = |key: &str| db.find_faction(key).ok_or_else(|| format!("--factions: no faction {key:?} in data/factions.toml"));
+        let factions = match &options.soak_factions {
+            None => [sim_engine::sim::blueprints::FactionId::GARRISON; 2],
+            Some([blue, red]) => match (faction(blue), faction(red)) {
+                (Ok(blue), Ok(red)) => [blue, red],
+                (Err(error), _) | (_, Err(error)) => {
+                    eprintln!("{error}");
+                    std::process::exit(2);
+                }
+            },
+        };
+        if options.soak_factions.is_some() {
+            println!("factions: blue {}, red {}", db.faction(factions[0]).key, db.faction(factions[1]).key);
+        }
+        let mut report = run_soak_as(options.seed.unwrap_or(1), matches, options.threads.unwrap_or(6), &map_source, strategies, factions);
         if !report.print(!options.no_tick_gate) {
             std::process::exit(1);
         }
