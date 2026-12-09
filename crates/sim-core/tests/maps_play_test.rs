@@ -198,7 +198,7 @@ fn team_matches_on_scattered_isles_put_each_team_on_its_own_island() {
 /// for good, and its yards stayed T1 all match while its mass passed a thousand a second.
 /// Over three matches, since one can end before thirty minutes: on seed 1 the Naval AI was
 /// beaten at 26 minutes once units stopped circling their goals (2026-11-27), and on seed 8 of
-/// main before that at 29. Every match it is still playing at thirty minutes fields a T2 ship,
+/// main before that at 29. Every match it is still playing at thirty minutes finishes a T2 yard or fields a T2 ship,
 /// it is still playing in at least two of four, and it is beaten before then in at most one. A
 /// match it wins early says nothing about its yards: once moving units steered round friends
 /// (2026-12-05) it won seeds 1 and 2 on T1 ships, and seed 4 was added to keep two played out.
@@ -219,7 +219,12 @@ fn on_scattered_isles_the_naval_ais_yards_reach_t2() {
             let fielded = world.units.iter().any(|&(_, entity)| {
                 let (Ok(stats), Ok(unit)) = (world.ecs.get::<&UnitStats>(entity), world.ecs.get::<&Blueprinted>(entity)) else { return false };
                 let unit = world.blueprints.get(unit.0);
-                stats.team == Team::Blue && !unit.is_structure() && unit.tier >= 2 && matches!(unit.move_class(), MoveClass::Naval | MoveClass::Submarine)
+                let ship = !unit.is_structure() && unit.tier >= 2 && matches!(unit.move_class(), MoveClass::Naval | MoveClass::Submarine);
+                // A yard finished at T2 is what this is about, even if the enemy sinks it before
+                // its first T2 ship is out (seed 3, once ships' extra guns stopped holding fire on
+                // a target behind a cliff, 2026-12-09).
+                let yard = unit.factory_kind == Some(sim_core::sim::blueprints::FactoryKind::Naval) && unit.tier >= 2 && world.ecs.get::<&sim_core::sim::components::Construction>(entity).is_err();
+                stats.team == Team::Blue && (ship || yard)
             });
             if fielded {
                 upgraded = Some(world.current_tick);
@@ -234,7 +239,7 @@ fn on_scattered_isles_the_naval_ais_yards_reach_t2() {
             None => {}
         }
         played_out += 1;
-        assert!(upgraded.is_some(), "seed {seed}: the Naval AI fielded no T2 ship in thirty minutes");
+        assert!(upgraded.is_some(), "seed {seed}: the Naval AI had no T2 yard or ship in thirty minutes");
     }
     assert!(beaten <= 1, "the Naval AI was beaten before thirty minutes in {beaten} of 4 matches");
     assert!(played_out >= 2, "the Naval AI was still playing at thirty minutes in only {played_out} of 4 matches");

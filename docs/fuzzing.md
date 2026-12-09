@@ -70,5 +70,9 @@ each bundled map and 8 Saddleback 2v2s, from a seed that moves with the date. By
 - 2026-12-09: units given a queued move while walking to a transport came off it with an empty
   order queue, and the next tick panicked (fixed in `transport.rs`, test
   `a_move_queued_before_boarding_does_not_come_off_the_transport`).
+- 2026-12-09 (first pull-request soak with the rules on): a ship's extra guns, its unit ordered
+  onto a target behind a cliff, kept taking that target, found the shot blocked, and never fired
+  at the enemies beside it (Scattered Isles seed 3). Fixed: an extra weapon passes over a blocked
+  target for 5 s, as the main weapon already did (`ExtraWeapon::blocked`).
 - 2026-12-09: a commander with a Discharge order its team cannot afford walks past enemies without
   firing its gun, possibly forever (open question for the design owner).

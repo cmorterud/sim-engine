@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::math::fp::Fp;
+use crate::math::fp::{Fp, Vec3Fp};
 use crate::sim::blueprints::{BlueprintId, Res, Targets, WeaponKind};
 use crate::sim::components::{
     Artillery, BeingCaptured, Blueprinted, Combat, Construction, DischargeOrder, ExtraWeapons, Flight, Health, Intel, MoveClass, PlayerId, Position, SimId, Team, Torpedo, UnitStats, Upgrading,
@@ -348,7 +348,13 @@ impl Invariants {
             for (key, weapon) in shooter_weapons(world, id, entity) {
                 alive.push(key);
                 let first_loaded = self.last_unloaded.get(&key).map_or(0, |&last| last + 1);
-                let target = nearest_sure_target(&targets[weapon.enemy.index()], &weapon);
+                // A weapon reloading is firing: no need to look for its targets, the costly part
+                // with the ground's say over each shot. What it was seeing is kept, and counts
+                // only from when it is loaded again.
+                if first_loaded > tick {
+                    continue;
+                }
+                let target = nearest_sure_target(&world.terrain, &targets[weapon.enemy.index()], &weapon);
                 let Some((target_id, target_key)) = target else {
                     self.target_since.remove(&key);
                     continue;
@@ -497,6 +503,12 @@ struct Watched {
     hits_air: bool,
     /// Torpedoes: only ships on the water, of what the check counts.
     torpedo: bool,
+    /// Where its shots leave from, raw bits up, and how fast they fly, to see that the ground
+    /// lets a shot through (`combat::shot_is_clear`), as the simulation does before it fires. A
+    /// lobbed shell clears the ground anyway.
+    muzzle: i64,
+    speed: Fp,
+    lobbed: bool,
 }
 
 /// The weapons of a unit the idle check watches: those that pick their own targets and fire
@@ -524,7 +536,11 @@ fn shooter_weapons(world: &SimWorld, id: SimId, entity: hecs::Entity) -> Vec<(We
     if matches!(stats.move_class, MoveClass::Submarine | MoveClass::Seabed) && world.terrain.under_water(position.0.xy()) {
         return out;
     }
-    let base = |reach: Fp, targets: Targets| Watched {
+    let muzzle = i64::from(position.0.z.to_bits()) + i64::from(stats.radius.to_bits());
+    let base = |reach: Fp, targets: Targets, speed: Fp, lobbed: bool| Watched {
+        muzzle,
+        speed,
+        lobbed,
         blueprint: unit.0,
         enemy: stats.team.enemy(),
         x: i64::from(position.0.x.to_bits()),
@@ -540,7 +556,7 @@ fn shooter_weapons(world: &SimWorld, id: SimId, entity: hecs::Entity) -> Vec<(We
         let ordered_missile = matches!(def.kind, WeaponKind::TacticalMissile | WeaponKind::StrategicMissile) && !def.automatic;
         if combat.enabled && combat.range > Fp::ZERO && fires_itself && !ordered_missile && !def.artillery && !combat.line_blocked && def.stun_ticks == 0 && def.crush_ticks == 0 {
             let targets = if world.ecs.get::<&Torpedo>(entity).is_ok() { Targets::Naval } else { def.targets };
-            out.push(((id.0, 0), base(combat.range, targets)));
+            out.push(((id.0, 0), base(combat.range, targets, combat.projectile_speed, def.lobbed)));
         }
     }
     if let Ok(extras) = world.ecs.get::<&ExtraWeapons>(entity) {
@@ -555,16 +571,17 @@ fn shooter_weapons(world: &SimWorld, id: SimId, entity: hecs::Entity) -> Vec<(We
                 (false, false, true) => Targets::Air,
                 (false, false, false) => continue,
             };
-            out.push(((id.0, index as u16 + 1), base(weapon.range, targets)));
+            out.push(((id.0, index as u16 + 1), base(weapon.range, targets, weapon.projectile_speed, weapon.lobbed)));
         }
     }
     out
 }
 
-/// The nearest enemy the weapon can certainly hit within three quarters of its reach.
-fn nearest_sure_target(targets: &[SureTarget], weapon: &Watched) -> Option<(SimId, BlueprintId)> {
+/// The nearest enemy the weapon can certainly hit within three quarters of its reach, with the
+/// ground clear between them for a gun's shell (ships below a cliff cannot shell what is on top).
+fn nearest_sure_target(terrain: &crate::sim::terrain::Terrain, targets: &[SureTarget], weapon: &Watched) -> Option<(SimId, BlueprintId)> {
     let start = targets.partition_point(|target| target.x < weapon.x - weapon.reach);
-    let mut best: Option<(i64, SimId, BlueprintId)> = None;
+    let mut found: Vec<(i64, &SureTarget)> = Vec::new();
     for target in &targets[start..] {
         if target.x > weapon.x + weapon.reach {
             break;
@@ -576,9 +593,16 @@ fn nearest_sure_target(targets: &[SureTarget], weapon: &Watched) -> Option<(SimI
         let (dx, dy) = (target.x - weapon.x, target.y - weapon.y);
         let dz = if target.air { target.z - weapon.z } else { 0 };
         let distance = dx * dx + dy * dy + dz * dz;
-        if distance <= weapon.reach * weapon.reach && best.is_none_or(|(nearest, _, _)| distance < nearest) {
-            best = Some((distance, target.id, target.blueprint));
+        if distance <= weapon.reach * weapon.reach {
+            found.push((distance, target));
         }
     }
-    best.map(|(_, id, blueprint)| (id, blueprint))
+    found.sort_by_key(|&(distance, target)| (distance, target.id.0));
+    let raw = |x: i64, y: i64, z: i64| Vec3Fp::new(Fp::from_bits(x as i32), Fp::from_bits(y as i32), Fp::from_bits(z as i32));
+    found
+        .into_iter()
+        .find(|&(_, target)| {
+            target.air || weapon.torpedo || weapon.lobbed || crate::sim::combat::shot_is_clear(terrain, raw(weapon.x, weapon.y, weapon.muzzle), raw(target.x, target.y, target.z), weapon.speed)
+        })
+        .map(|(_, target)| (target.id, target.blueprint))
 }

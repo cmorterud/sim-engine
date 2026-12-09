@@ -487,6 +487,12 @@ pub struct ExtraWeapon {
     /// many guns spread over a swarm instead of all firing at one small unit, as missile
     /// defenses spread over a volley. It looks again each time it is ready.
     pub spreads: bool,
+    /// A target the ground stood between it and, passed over until this tick, as the main
+    /// weapon's `Combat::blocked`: without it, a gun whose unit was ordered onto a target behind a
+    /// cliff kept taking that target and never fired at the enemies it could hit (the order
+    /// fuzzer's rules, 2026-12-09: ships below Scattered Isles' cliffs holding fire on an engineer
+    /// beside them).
+    pub blocked: Option<(SimId, u32)>,
 }
 
 impl ExtraWeapon {
