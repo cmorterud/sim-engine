@@ -259,8 +259,12 @@ impl SimWorld {
         if let Ok(mut builder) = self.ecs.get::<&mut Builder>(entity) {
             builder.tasks.clear();
         }
-        if let Ok(mut queue) = self.ecs.get::<&mut OrderQueue>(entity) {
-            queue.0.clear();
+        // Orders queued while it walked to the transport go with the queue itself (their routes
+        // were handed back above): an empty queue left behind came back off the transport in
+        // the list of queues, and the next tick took the first of no orders and panicked (the
+        // order fuzzer's seed 6 on the skirmish map, 2026-12-09: Load, then a queued move).
+        if self.ecs.remove_one::<OrderQueue>(entity).is_ok() {
+            self.order_queues.retain(|queue| queue.0 != id);
         }
         let _ = self.ecs.remove_one::<Patrol>(entity);
         let _ = self.ecs.remove_one::<LeavingFactory>(entity);

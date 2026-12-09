@@ -3884,6 +3884,10 @@ impl SimWorld {
                         salvo.tick();
                     }
                     let reach = i64::from(weapon.range.to_bits());
+                    if weapon.blocked.is_some_and(|(_, until)| tick >= until) {
+                        weapon.blocked = None;
+                    }
+                    let passed_over = weapon.blocked.map(|(target, _)| target);
                     // A gun fixed to the nose, as a fighter-bomber's, hits only what is within its
                     // arc of straight ahead, so the aircraft must turn to aim it. With its target
                     // outside the arc, it fires at the nearest it can hit inside, as a nose gun does.
@@ -3913,6 +3917,7 @@ impl SimWorld {
                             && sensed(entry)
                             && !hidden(entry.id)
                             && ahead(entry)
+                            && passed_over != Some(entry.id)
                     };
                     let spot = ground.filter(|spot| weapon.hits_ground && squared_distance(spot.x.to_bits(), spot.y.to_bits()) <= reach * reach);
                     let forced = combat.forced_target.and_then(locate).filter(|entry| usable(entry)).map(|entry| entry.id);
@@ -4048,6 +4053,9 @@ impl SimWorld {
                     let homing = if missile.is_some() { None } else { homing };
                     let fused = !weapon.homing && !weapon.torpedo && missile.is_none() && spot.is_none() && target.is_some_and(|entry| entry.is_air);
                     if missile.is_none() && homing.is_none() && spot.is_none() && !fused && !weapon.lobbed && !shot_is_clear(terrain, from, to, weapon.projectile_speed) {
+                        // Passed over for a while, the ordered target too: an extra weapon does
+                        // not walk its unit closer, so it fires at what it can hit meanwhile.
+                        weapon.blocked = target.map(|entry| (entry.id, tick + BLOCKED_TARGET_TICKS));
                         weapon.target = None;
                         continue;
                     }
