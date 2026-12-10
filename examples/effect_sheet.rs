@@ -97,6 +97,7 @@ fn main() {
             z: raw(LAND),
             radius: raw(8.0),
             blueprint: blueprint.id.0,
+            faction: Default::default(),
             health_permille: 1000,
             built_permille: 1000,
             is_structure: blueprint.is_structure(),

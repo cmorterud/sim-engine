@@ -163,8 +163,9 @@ Usage: sim-engine [options]
                        With --soak, the strategies Blue and Red play (default
                        balanced,balanced)
   --factions <blue>,<red>
-                       With --soak, the factions Blue's and Red's players are, by
-                       their ids in data/factions.toml (default garrison,garrison)
+                       The factions Blue's and Red's players are, in a match or a
+                       --soak, by their ids in data/factions.toml (default
+                       garrison,garrison)
   --balance            Measure the unit data with the balance harness's duels (BALANCE.md)
   --balance-derive <t1|t2|t3|t1-air|air-bases|counters|factions|quality|structures|battle-line|domains|list|enhancements|factories|sources|stat-sources|family <name>|unit <key>|experimental <key>>
                        Derive a tier of land units' numbers, or T1 air's, from
@@ -378,8 +379,9 @@ struct Options {
     strategy: Option<String>,
     /// What Blue and Red play in a soak.
     soak_strategies: Option<[&'static Strategy; 2]>,
-    /// Blue's and Red's factions in a soak (`--factions`), by their keys in data/factions.toml.
-    soak_factions: Option<[String; 2]>,
+    /// Blue's and Red's factions (`--factions`, `?factions=`), by their keys in
+    /// data/factions.toml: for a match against the AI, a watched match, or a soak.
+    factions: Option<[String; 2]>,
     /// Players a side: 1, a 1v1, unless asked for a team match on a map with the starts for it.
     per_team: usize,
     /// Watch the soak's AI-vs-AI match for the map and seed instead of playing.
@@ -494,6 +496,12 @@ fn parse_options() -> Result<Option<Options>, String> {
     }
     options.strategy = params.get("strategy").filter(|name| is_strategy(name)).or(options.strategy);
     options.per_team = params.get("teams").and_then(|name| parse_teams(&name)).unwrap_or(1);
+    // Blue's and Red's factions, as `--factions`: a key that is not a faction leaves both the
+    // Garrison Corps.
+    options.factions = params.get("factions").and_then(|names| match names.split(',').collect::<Vec<_>>().as_slice() {
+        [blue, red] if resolve_factions(Some(&[blue.to_string(), red.to_string()])).is_ok() => Some([blue.to_string(), red.to_string()]),
+        _ => None,
+    });
     options.watch = params.has("watch");
     options.online = params.get("online").filter(|address| !address.is_empty());
     options.host = params.has("host");
@@ -626,7 +634,7 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--factions" => {
                 let names = value("--factions")?;
                 match names.split(',').collect::<Vec<_>>().as_slice() {
-                    [blue, red] => options.soak_factions = Some([blue.to_string(), red.to_string()]),
+                    [blue, red] => options.factions = Some([blue.to_string(), red.to_string()]),
                     _ => return Err("--factions needs two factions from data/factions.toml, with a comma between, such as breakers,garrison".to_string()),
                 }
             }
@@ -939,19 +947,15 @@ fn main() {
         if map_source.per_team() > 1 {
             println!("teams: {0}v{0}", map_source.per_team());
         }
-        let db = sim_engine::sim::blueprints::BlueprintDb::standard();
-        let faction = |key: &str| db.find_faction(key).ok_or_else(|| format!("--factions: no faction {key:?} in data/factions.toml"));
-        let factions = match &options.soak_factions {
-            None => [sim_engine::sim::blueprints::FactionId::GARRISON; 2],
-            Some([blue, red]) => match (faction(blue), faction(red)) {
-                (Ok(blue), Ok(red)) => [blue, red],
-                (Err(error), _) | (_, Err(error)) => {
-                    eprintln!("{error}");
-                    std::process::exit(2);
-                }
-            },
+        let factions = match resolve_factions(options.factions.as_ref()) {
+            Ok(factions) => factions,
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
         };
-        if options.soak_factions.is_some() {
+        if options.factions.is_some() {
+            let db = BlueprintDb::standard();
             println!("factions: blue {}, red {}", db.faction(factions[0]).key, db.faction(factions[1]).key);
         }
         let mut report = run_soak_as(options.seed.unwrap_or(1), matches, options.threads.unwrap_or(6), &map_source, strategies, factions);
@@ -1514,6 +1518,15 @@ mod web_replay {
 
 /// The match for the seed, or the scripted battle, with fog of war on or off. The battle shows
 /// everything either way.
+/// Blue's and Red's factions from their keys in data/factions.toml: the Garrison Corps for both
+/// when none are given.
+fn resolve_factions(keys: Option<&[String; 2]>) -> Result<[sim_engine::sim::blueprints::FactionId; 2], String> {
+    let Some(keys) = keys else { return Ok([sim_engine::sim::blueprints::FactionId::GARRISON; 2]) };
+    let db = BlueprintDb::standard();
+    let find = |key: &String| db.find_faction(key).ok_or_else(|| format!("--factions: no faction {key:?} in data/factions.toml"));
+    Ok([find(&keys[0])?, find(&keys[1])?])
+}
+
 fn make_scenario(seed: u64, battle: bool, map: &MapSource, fog: bool) -> Scenario {
     if battle {
         scenario::default_battle(seed)
@@ -2902,6 +2915,11 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     };
     // A lesson shows everything, as its steps talk about what is there.
     let fog = !options.no_fog && tutorial.is_none();
+    // Each team's faction (`--factions`, `?factions=`): the Garrison Corps unless chosen.
+    let factions = match resolve_factions(options.factions.as_ref()) {
+        Ok(factions) => factions,
+        Err(message) => return cannot_start(&message),
+    };
     let scenario = match (replay, &online) {
         (Some(replay), _) => replay.scenario().expect("checked when opened"),
         // Online, everyone builds the match from the host's settings, and plays their own seat.
@@ -2912,7 +2930,8 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
             }
             Err(message) => return cannot_start(&message),
         },
-        (None, None) => make_scenario(seed, battle, &map_source, fog),
+        (None, None) if battle => make_scenario(seed, battle, &map_source, fog),
+        (None, None) => make_scenario(seed, battle, &map_source, fog).with_team_factions(factions),
     };
     // A watcher seeing through one team's eyes starts at its base, as its player would.
     let player_start = scenario.world.starts[if watching { watch_view.unwrap_or(player_team()) } else { player_team() }.index()];
@@ -2963,7 +2982,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
     // scripts run on the page, nor online play, whose ticks come from the relay, nor where the page is asked to keep it (`?worker=off`).
     let worker_map = (autotest_seconds.is_none() && tutorial.is_none() && campaign.is_none() && online.is_none() && !options.no_worker).then(|| map_ref.clone());
     let per_team = map_source.per_team();
-    let recipe_for = move |seed: u64, battle: bool| worker_map.clone().map(|map| MatchRecipe { map, seed, per_team, fog, battle });
+    let recipe_for = move |seed: u64, battle: bool| worker_map.clone().map(|map| MatchRecipe { map, seed, per_team, fog, battle, factions });
     // A person's match against the AI, a campaign level, or an online match adds to the world
     // tally: not a watched match, a replay, the tutorial, a playtest scenario, the battle, or a
     // test run. Each player of an online match reports it under its id, and it counts once.

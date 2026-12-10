@@ -333,6 +333,7 @@ fn view(id: u32, blueprint: u16, x: i32, built_permille: u16) -> UnitView {
         z: 0,
         radius: 4096,
         blueprint,
+        faction: Default::default(),
         health_permille: 1000,
         built_permille,
         is_structure: false,

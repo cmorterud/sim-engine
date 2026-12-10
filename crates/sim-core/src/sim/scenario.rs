@@ -45,6 +45,18 @@ impl Scenario {
         self.world.config.fog_of_war = on;
         self
     }
+
+    /// The same scenario with each player of Blue's and of Red's team of a faction
+    /// (`data/factions.toml`). Units already on the map keep theirs; what they build from then on
+    /// is their faction's.
+    #[must_use]
+    pub fn with_team_factions(mut self, factions: [super::blueprints::FactionId; 2]) -> Self {
+        for player in 0..self.world.players.len() {
+            let team = self.world.players[player];
+            self.world.set_faction(super::components::PlayerId(player as u8), factions[team.index()]);
+        }
+        self
+    }
 }
 
 /// The map center of a scenario, where the action starts.

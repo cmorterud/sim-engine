@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::ai::Difficulty;
 use crate::ai_strategy::Strategy;
 use crate::driver::{CommandSource, DriverOptions, DriverResult};
+use crate::sim::blueprints::FactionId;
 use crate::replay::MapRef;
 use crate::sim::commands::PlayerCommand;
 use crate::sim::commands::SimCommand;
@@ -33,6 +34,9 @@ pub struct MatchRecipe {
     pub fog: bool,
     /// The scripted 5,000-unit battle instead of a match on `map`.
     pub battle: bool,
+    /// Blue's and Red's factions (`data/factions.toml`).
+    #[serde(default)]
+    pub factions: [FactionId; 2],
 }
 
 impl MatchRecipe {
@@ -41,7 +45,7 @@ impl MatchRecipe {
         if self.battle {
             return Ok(default_battle(self.seed));
         }
-        Ok(self.map.resolve(self.per_team)?.scenario(self.seed).with_fog_of_war(self.fog))
+        Ok(self.map.resolve(self.per_team)?.scenario(self.seed).with_fog_of_war(self.fog).with_team_factions(self.factions))
     }
 }
 
@@ -449,10 +453,10 @@ mod tests {
     #[test]
     fn recipes_build_the_same_world() {
         let recipes = [
-            MatchRecipe { map: MapRef::Skirmish, seed: 7, per_team: 1, fog: true, battle: false },
-            MatchRecipe { map: MapRef::Bundled { name: "stillwater".into() }, seed: 3, per_team: 2, fog: false, battle: false },
-            MatchRecipe { map: MapRef::Playtest, seed: 1, per_team: 1, fog: true, battle: false },
-            MatchRecipe { map: MapRef::Skirmish, seed: 2, per_team: 1, fog: true, battle: true },
+            MatchRecipe { map: MapRef::Skirmish, seed: 7, per_team: 1, fog: true, battle: false, factions: Default::default() },
+            MatchRecipe { map: MapRef::Bundled { name: "stillwater".into() }, seed: 3, per_team: 2, fog: false, battle: false, factions: Default::default() },
+            MatchRecipe { map: MapRef::Playtest, seed: 1, per_team: 1, fog: true, battle: false, factions: Default::default() },
+            MatchRecipe { map: MapRef::Skirmish, seed: 2, per_team: 1, fog: true, battle: true, factions: Default::default() },
         ];
         for recipe in recipes {
             let sent: MatchRecipe = decode(&encode(&recipe)).expect("decodes");
@@ -460,14 +464,31 @@ mod tests {
             let (page, worker) = (recipe.scenario().expect("builds"), sent.scenario().expect("builds"));
             assert_eq!(page.world.compute_checksum(), worker.world.compute_checksum(), "{recipe:?}");
         }
-        let missing = MatchRecipe { map: MapRef::Bundled { name: "no_such_map".into() }, seed: 1, per_team: 1, fog: true, battle: false };
+        let missing = MatchRecipe { map: MapRef::Bundled { name: "no_such_map".into() }, seed: 1, per_team: 1, fog: true, battle: false, factions: Default::default() };
         assert!(missing.scenario().is_err());
+    }
+
+    /// The factions cross with the recipe, so the worker's players are the page's, and a recipe
+    /// from before factions reads as the Garrison Corps for both.
+    #[test]
+    fn a_recipe_carries_each_teams_faction() {
+        let db = crate::sim::blueprints::BlueprintDb::standard();
+        let directorate = db.find_faction("directorate").expect("the Directorate");
+        let recipe = MatchRecipe { map: MapRef::Skirmish, seed: 5, per_team: 1, fog: true, battle: false, factions: [directorate, FactionId::GARRISON] };
+        let back: MatchRecipe = serde_json::from_str(&serde_json::to_string(&recipe).unwrap()).unwrap();
+        assert_eq!(back, recipe);
+        let world = back.scenario().expect("builds").world;
+        assert_eq!(world.factions, vec![directorate, FactionId::GARRISON]);
+        let mut old = serde_json::to_value(&recipe).unwrap();
+        old.as_object_mut().unwrap().remove("factions");
+        let old: MatchRecipe = serde_json::from_value(old).unwrap();
+        assert_eq!(old.factions, [FactionId::GARRISON; 2]);
     }
 
     /// Snapshots and commands cross as bytes and come back the same.
     #[test]
     fn messages_cross_unchanged() {
-        let scenario = MatchRecipe { map: MapRef::Skirmish, seed: 5, per_team: 1, fog: true, battle: false }.scenario().expect("builds");
+        let scenario = MatchRecipe { map: MapRef::Skirmish, seed: 5, per_team: 1, fog: true, battle: false, factions: Default::default() }.scenario().expect("builds");
         let mut world = scenario.world;
         let mut brains: Vec<AiBrain> = (0..world.players.len()).map(|player| AiBrain::for_player(&world, PlayerId(player as u8), 5, Difficulty::Normal, Strategy::balanced())).collect();
         let mut commands = Vec::new();
@@ -500,7 +521,7 @@ mod tests {
     fn a_recording_from_the_worker_matches_one_made_on_the_page() {
         use crate::replay::{Replay, CHECKSUM_INTERVAL};
         use crate::sim::commands::PlayerCommand;
-        let recipe = MatchRecipe { map: MapRef::Skirmish, seed: 4, per_team: 1, fog: true, battle: false };
+        let recipe = MatchRecipe { map: MapRef::Skirmish, seed: 4, per_team: 1, fog: true, battle: false, factions: Default::default() };
         let mut world = recipe.scenario().expect("builds").world;
         let header = Replay::header_for(&world, 4, MapRef::Skirmish, 1, |slot| format!("AI {}", slot + 1));
         let (mut on_page, mut from_worker) = (Replay::new(header.clone()), Replay::new(header));
