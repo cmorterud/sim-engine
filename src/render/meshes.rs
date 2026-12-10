@@ -430,10 +430,40 @@ pub enum Shape {
     SurveyShipSam,
     /// The Directorate's laser turret, in ceramic with the team's band.
     SurveyLaserTurret,
+    /// The Directorate's interceptor: a blended delta, no tail, a gold visor and a glowing engine slot.
+    SurveyAircraft,
+    /// The Directorate's air scout: a slim blended body on long straight wings, no tail.
+    SurveyScout,
+    /// The Directorate's bomber: a broad blended flying wing.
+    SurveyBomber,
+    /// The Directorate's air superiority fighter: a sharp blended arrowhead, no tail.
+    SurveyAirSuperiority,
+    /// The Directorate's fighter-bomber: a blended cranked delta.
+    SurveyFighterBomber,
+    /// The Directorate's torpedo bomber: a blended wing over a slung torpedo.
+    SurveyTorpedoBomber,
+    /// The Directorate's strategic bomber: a great sealed flying wing.
+    SurveyStrategicBomber,
+    /// The Directorate's spy plane: a black-glass blended wing.
+    SurveySpyPlane,
+    /// The Directorate's Gunship, sealed in ceramic where the shared one wears the team's color.
+    SurveyGunship,
+    /// The Directorate's HeavyGunship, sealed in ceramic where the shared one wears the team's color.
+    SurveyHeavyGunship,
+    /// The Directorate's Transport, sealed in ceramic where the shared one wears the team's color.
+    SurveyTransport,
+    /// The Directorate's TransportT2, sealed in ceramic where the shared one wears the team's color.
+    SurveyTransportT2,
+    /// The Directorate's TransportT3, sealed in ceramic where the shared one wears the team's color.
+    SurveyTransportT3,
+    /// The Directorate's ChinTurret, sealed in ceramic where the shared one wears the team's color.
+    SurveyChinTurret,
+    /// The Directorate's DorsalTurret, sealed in ceramic where the shared one wears the team's color.
+    SurveyDorsalTurret,
 }
 
 impl Shape {
-    pub const ALL: [Self; 197] = [
+    pub const ALL: [Self; 212] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -631,6 +661,21 @@ impl Shape {
         Self::SurveyShipAntiAir,
         Self::SurveyShipSam,
         Self::SurveyLaserTurret,
+        Self::SurveyAircraft,
+        Self::SurveyScout,
+        Self::SurveyBomber,
+        Self::SurveyAirSuperiority,
+        Self::SurveyFighterBomber,
+        Self::SurveyTorpedoBomber,
+        Self::SurveyStrategicBomber,
+        Self::SurveySpyPlane,
+        Self::SurveyGunship,
+        Self::SurveyHeavyGunship,
+        Self::SurveyTransport,
+        Self::SurveyTransportT2,
+        Self::SurveyTransportT3,
+        Self::SurveyChinTurret,
+        Self::SurveyDorsalTurret,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -736,6 +781,21 @@ impl Shape {
             | Self::ShipSam
             | Self::SurveyNavalTurret
             | Self::SurveyDeckGun
+            | Self::SurveyAircraft
+            | Self::SurveyScout
+            | Self::SurveyBomber
+            | Self::SurveyAirSuperiority
+            | Self::SurveyFighterBomber
+            | Self::SurveyTorpedoBomber
+            | Self::SurveyStrategicBomber
+            | Self::SurveySpyPlane
+            | Self::SurveyGunship
+            | Self::SurveyHeavyGunship
+            | Self::SurveyTransport
+            | Self::SurveyTransportT2
+            | Self::SurveyTransportT3
+            | Self::SurveyChinTurret
+            | Self::SurveyDorsalTurret
             | Self::SurveyShipAntiAir
             | Self::SurveyShipSam => wear::SEAMS,
             _ if self.leaves_wake() => wear::SEA,
@@ -784,10 +844,10 @@ impl Shape {
     /// How many turns a second the shape's spinning parts make, if it has any.
     pub const fn spin_rate(self) -> Option<f32> {
         match self {
-            Self::Gunship => Some(2.2),
-            Self::Transport | Self::TransportT2 => Some(1.8),
-            Self::TransportT3 => Some(1.5),
-            Self::HeavyGunship => Some(1.7),
+            Self::Gunship | Self::SurveyGunship => Some(2.2),
+            Self::Transport | Self::TransportT2 | Self::SurveyTransport | Self::SurveyTransportT2 => Some(1.8),
+            Self::TransportT3 | Self::SurveyTransportT3 => Some(1.5),
+            Self::HeavyGunship | Self::SurveyHeavyGunship => Some(1.7),
             Self::Radar | Self::RadarT2 => Some(0.25),
             Self::AirFactoryT3 => Some(0.3),
             // Cranes run along their rails and back while a factory builds.
@@ -888,6 +948,21 @@ impl Shape {
             Self::ShipAntiAir => Self::SurveyShipAntiAir,
             Self::ShipSam => Self::SurveyShipSam,
             Self::LaserTurret => Self::SurveyLaserTurret,
+            Self::Aircraft => Self::SurveyAircraft,
+            Self::Scout => Self::SurveyScout,
+            Self::Bomber => Self::SurveyBomber,
+            Self::AirSuperiority => Self::SurveyAirSuperiority,
+            Self::FighterBomber => Self::SurveyFighterBomber,
+            Self::TorpedoBomber => Self::SurveyTorpedoBomber,
+            Self::StrategicBomber => Self::SurveyStrategicBomber,
+            Self::SpyPlane => Self::SurveySpyPlane,
+            Self::Gunship => Self::SurveyGunship,
+            Self::HeavyGunship => Self::SurveyHeavyGunship,
+            Self::Transport => Self::SurveyTransport,
+            Self::TransportT2 => Self::SurveyTransportT2,
+            Self::TransportT3 => Self::SurveyTransportT3,
+            Self::ChinTurret => Self::SurveyChinTurret,
+            Self::DorsalTurret => Self::SurveyDorsalTurret,
             other => other,
         }
     }
@@ -1974,6 +2049,25 @@ impl MeshBuilder {
         self.block([-width, y - 0.012, panel], [width, y + 0.012, panel + width * 1.2]);
         self.paint(Material::Panel);
         self.ball([0.0, y, top], 0.018, 6, 3);
+    }
+
+    /// A Survey Directorate aircraft: a blended body through `body` and a wing from `wing`'s
+    /// root to its tip (`[root x, tip x]`, chords and half thicknesses as `wings` takes them),
+    /// with no tail, one band of the team's color along the wing's trailing edge, a gold visor
+    /// through `visor`, and a glowing engine slot at the tail of the body.
+    #[allow(clippy::too_many_arguments)]
+    fn survey_wing_body(&mut self, body: &[[f32; 4]], span: [f32; 2], root_chord: [f32; 2], tip_chord: [f32; 2], thick: [f32; 2], z: f32, visor: &[[f32; 4]]) {
+        self.paint(Material::Hull);
+        self.body(0.0, body, 8);
+        self.wings(span[0], span[1], root_chord, tip_chord, thick, z);
+        self.paint(Material::Trim);
+        let band = |chord: [f32; 2]| [chord[0] + 0.02, chord[0] + 0.045];
+        self.wings(span[0] + 0.02, span[1] - 0.01, band(root_chord), band(tip_chord), [thick[0] * 1.15, thick[1] * 1.15], z);
+        self.paint(Material::Panel);
+        self.body(0.0, visor, 6);
+        let tail = body[0];
+        self.paint(Material::Glow);
+        self.block([-tail[1] * 0.8, tail[0], tail[3] - tail[2] * 0.5], [tail[1] * 0.8, tail[0] + 0.02, tail[3] + tail[2] * 0.5]);
     }
 
     fn frustum(&mut self, center: [f32; 2], z: [f32; 2], radius: [f32; 2], sides: usize) {
@@ -5440,6 +5534,82 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.block([-0.02, LASER_LENS[0] - 0.0125, LASER_LENS[1] - 0.02], [0.02, LASER_LENS[0] + 0.0125, LASER_LENS[1] + 0.02]);
             mesh.flash([0.0, LASER_LENS[0] + 0.0225, LASER_LENS[1]], 0.035);
         }
+        Shape::SurveyAircraft => {
+            mesh.survey_wing_body(&[[-0.48, 0.08, 0.035, 0.0], [-0.15, 0.1, 0.05, 0.0], [0.15, 0.07, 0.045, 0.0], [0.38, 0.035, 0.025, -0.005], [0.5, 0.005, 0.005, -0.01]], [0.06, 0.42], [-0.46, 0.12], [-0.46, -0.36], [0.018, 0.004], 0.0, &[[0.08, 0.02, 0.012, 0.04], [0.18, 0.04, 0.025, 0.045], [0.3, 0.008, 0.006, 0.03]]);
+            mesh.paint(Material::Metal);
+            for x in [-0.1_f32, 0.1] {
+                mesh.moving(motion::RECOIL, [x, 0.06, -0.02], |mesh| mesh.beam([x, 0.06, -0.02], [x, 0.3, -0.02], 0.01, 0.01));
+                mesh.flash([x, 0.31, -0.02], 0.025);
+            }
+        }
+        Shape::SurveyScout => {
+            mesh.survey_wing_body(&[[-0.5, 0.03, 0.02, 0.02], [-0.2, 0.05, 0.04, 0.01], [0.15, 0.06, 0.045, 0.0], [0.4, 0.04, 0.03, -0.01], [0.5, 0.008, 0.008, -0.02]], [0.04, 0.5], [-0.06, 0.08], [-0.03, 0.04], [0.012, 0.005], 0.03, &[[0.16, 0.025, 0.018, 0.035], [0.3, 0.02, 0.014, 0.03]]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.03, -0.1, -0.05], [0.03, 0.1, -0.04]);
+        }
+        Shape::SurveyBomber => {
+            mesh.survey_wing_body(&[[-0.46, 0.1, 0.05, 0.02], [-0.2, 0.14, 0.09, 0.01], [0.1, 0.14, 0.11, 0.0], [0.35, 0.1, 0.08, -0.01], [0.48, 0.04, 0.03, -0.02]], [0.08, 0.48], [-0.42, 0.18], [-0.4, -0.22], [0.035, 0.008], 0.02, &[[0.28, 0.05, 0.025, 0.07], [0.37, 0.06, 0.035, 0.065], [0.45, 0.025, 0.015, 0.035]]);
+            mesh.launcher_mouth([0.0, 0.05, -0.12], 0.06);
+            mesh.paint(Material::Glow);
+            for x in [-0.22_f32, 0.22] {
+                mesh.block([x - 0.05, -0.32, 0.0], [x + 0.05, -0.3, 0.025]);
+            }
+        }
+        Shape::SurveyAirSuperiority => {
+            mesh.survey_wing_body(&[[-0.48, 0.09, 0.035, 0.01], [-0.18, 0.1, 0.05, 0.01], [0.12, 0.06, 0.04, 0.0], [0.38, 0.03, 0.022, -0.01], [0.5, 0.005, 0.005, -0.015]], [0.06, 0.44], [-0.48, 0.2], [-0.48, -0.4], [0.016, 0.004], 0.0, &[[0.2, 0.018, 0.012, 0.03], [0.3, 0.032, 0.02, 0.035], [0.42, 0.005, 0.004, 0.02]]);
+            mesh.paint(Material::Metal);
+            for x in [-0.05_f32, 0.05] {
+                mesh.moving(motion::RECOIL, [x, 0.1, -0.01], |mesh| mesh.beam([x, 0.1, -0.01], [x, 0.3, -0.012], 0.009, 0.009));
+                mesh.flash([x, 0.31, -0.012], 0.022);
+            }
+        }
+        Shape::SurveyFighterBomber => {
+            mesh.survey_wing_body(&[[-0.46, 0.09, 0.04, 0.0], [-0.1, 0.11, 0.055, 0.0], [0.2, 0.07, 0.045, 0.0], [0.4, 0.035, 0.03, -0.01], [0.5, 0.006, 0.006, -0.015]], [0.06, 0.4], [-0.46, 0.18], [-0.44, -0.28], [0.02, 0.005], 0.0, &[[0.14, 0.03, 0.02, 0.045], [0.24, 0.04, 0.03, 0.045], [0.34, 0.02, 0.015, 0.03]]);
+            mesh.paint(Material::Metal);
+            for x in [-0.3_f32, -0.18, 0.18, 0.3] {
+                mesh.body(x, &[[-0.24, 0.008, 0.008, -0.04], [-0.18, 0.024, 0.024, -0.04], [-0.02, 0.024, 0.024, -0.04], [0.04, 0.01, 0.01, -0.04]], 6);
+            }
+            mesh.launcher_mouth([0.0, -0.05, -0.07], 0.04);
+            mesh.weapon = 1;
+            for x in [-0.062_f32, 0.062] {
+                mesh.moving(motion::RECOIL, [x, 0.2, 0.0], |mesh| mesh.beam([x, 0.16, 0.005], [x, 0.4, -0.005], 0.012, 0.012));
+                mesh.flash([x, 0.415, -0.005], 0.025);
+            }
+        }
+        Shape::SurveyTorpedoBomber => {
+            mesh.launcher_mouth([0.0, 0.0, -0.1], 0.04);
+            mesh.survey_wing_body(&[[-0.3, 0.07, 0.04, 0.03], [0.0, 0.09, 0.06, 0.02], [0.3, 0.075, 0.06, 0.01], [0.44, 0.04, 0.03, 0.0], [0.5, 0.012, 0.012, -0.005]], [0.06, 0.5], [-0.2, 0.14], [-0.1, 0.06], [0.026, 0.008], 0.03, &[[0.3, 0.04, 0.025, 0.06], [0.4, 0.045, 0.03, 0.055], [0.46, 0.018, 0.014, 0.03]]);
+            mesh.paint(Material::Metal);
+            mesh.body(0.0, &[[-0.42, 0.006, 0.006, -0.1], [-0.36, 0.038, 0.038, -0.1], [0.16, 0.038, 0.038, -0.1], [0.2, 0.034, 0.034, -0.1]], 6);
+            mesh.paint(Material::Hull);
+            mesh.body(0.0, &[[0.2, 0.034, 0.034, -0.1], [0.28, 0.008, 0.008, -0.1]], 6);
+            mesh.paint(Material::Metal);
+            mesh.beam([0.0, -0.06, -0.06], [0.0, -0.06, -0.02], 0.01, 0.03);
+            mesh.beam([0.0, 0.12, -0.06], [0.0, 0.12, -0.02], 0.01, 0.03);
+        }
+        Shape::SurveyStrategicBomber => {
+            mesh.survey_wing_body(&[[-0.46, 0.12, 0.05, 0.02], [-0.2, 0.15, 0.08, 0.01], [0.1, 0.12, 0.08, 0.0], [0.35, 0.07, 0.05, -0.01], [0.5, 0.01, 0.01, -0.025]], [0.08, 0.5], [-0.46, 0.25], [-0.46, -0.34], [0.04, 0.008], 0.02, &[[0.32, 0.03, 0.015, 0.045], [0.39, 0.04, 0.022, 0.04], [0.45, 0.02, 0.01, 0.02]]);
+            mesh.paint(Material::Glow);
+            for x in [-0.3_f32, -0.16, 0.16, 0.3] {
+                mesh.block([x - 0.04, -0.44, 0.0], [x + 0.04, -0.42, 0.03]);
+            }
+            mesh.paint(Material::Panel);
+            mesh.block([-0.04, -0.2, -0.05], [0.04, 0.16, -0.035]);
+            mesh.launcher_mouth([0.0, -0.02, -0.095], 0.04);
+            mesh.sealed(|mesh| mesh.dorsal_turret([0.0, -0.4, 0.075], 0.03, true, Material::Trim));
+        }
+        Shape::SurveySpyPlane => {
+            mesh.survey_wing_body(&[[-0.5, 0.04, 0.02, 0.0], [-0.2, 0.07, 0.035, 0.0], [0.2, 0.05, 0.03, 0.0], [0.42, 0.025, 0.018, -0.005], [0.5, 0.004, 0.004, -0.01]], [0.04, 0.34], [-0.42, 0.15], [-0.42, -0.28], [0.014, 0.005], 0.0, &[[0.24, 0.02, 0.012, 0.025], [0.32, 0.024, 0.016, 0.025], [0.38, 0.008, 0.006, 0.018]]);
+            mesh.paint(Material::Glass);
+            mesh.wings(0.05, 0.3, [-0.3, 0.05], [-0.38, -0.22], [0.016, 0.006], 0.0);
+        }
+        Shape::SurveyGunship => mesh.sealed(|mesh| build_shape(Shape::Gunship, mesh)),
+        Shape::SurveyHeavyGunship => mesh.sealed(|mesh| build_shape(Shape::HeavyGunship, mesh)),
+        Shape::SurveyTransport => mesh.sealed(|mesh| build_shape(Shape::Transport, mesh)),
+        Shape::SurveyTransportT2 => mesh.sealed(|mesh| build_shape(Shape::TransportT2, mesh)),
+        Shape::SurveyTransportT3 => mesh.sealed(|mesh| build_shape(Shape::TransportT3, mesh)),
+        Shape::SurveyChinTurret => mesh.sealed(|mesh| build_shape(Shape::ChinTurret, mesh)),
+        Shape::SurveyDorsalTurret => mesh.sealed(|mesh| build_shape(Shape::DorsalTurret, mesh)),
         Shape::SurveyHeavyTank => {
             // A round-cornered ceramic pod, sealed, with gold foil down either flank.
             mesh.paint(Material::Hull);
@@ -5467,7 +5637,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         Shape::Halo => {
             // A flat ring of light, and a short tick on its rim in the team's color, all of which
             // turn about the middle.
-            const SEGMENTS: usize = 24;
+            const SEGMENTS: usize = 16;
             const INNER: f32 = 0.43;
             let at = |index: usize, radius: f32, z: f32| {
                 let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
