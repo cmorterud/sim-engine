@@ -276,6 +276,24 @@ const WEAR_SEAMS: u32 = 3u;
 const MARKS_MOBILE: u32 = 256u;
 // How far up an instance's marks hold how much health its unit has left, in 255ths.
 const MARKS_HEALTH_SHIFT: u32 = 16u;
+// How far up an instance's marks hold how its faction draws it (instances::MARKS_STYLE_SHIFT),
+// and the Survey Directorate's style (instances::STYLE_SURVEY).
+const MARKS_STYLE_SHIFT: u32 = 24u;
+const STYLE_SURVEY: u32 = 1u;
+// The bit of an output's material that says the part is the Survey Directorate's: sealed
+// ceramic with no plates, bolts or chips, gold foil for panels, black glass phased arrays,
+// and a thin inset line of light round its body.
+const SURVEY: u32 = 67108864u;
+// The Directorate's matte sensor-gold foil (#C9A24E), black glass (#0E1114), and the dots of
+// its phased arrays, in linear light, with how many dots to a plate.
+const SURVEY_GOLD: vec3<f32> = vec3<f32>(0.584, 0.356, 0.077);
+const SURVEY_GLASS: vec3<f32> = vec3<f32>(0.0044, 0.0060, 0.0080);
+const SURVEY_DOTS: vec3<f32> = vec3<f32>(0.10, 0.12, 0.15);
+const SURVEY_DOT_PITCH: f32 = 9.0;
+// The inset light line: how far up the body's box, its half height there, and its light.
+const SURVEY_LINE_RISE: f32 = 0.44;
+const SURVEY_LINE_HALF: f32 = 0.012;
+const SURVEY_LINE_LIGHT: vec3<f32> = vec3<f32>(0.75, 0.86, 1.0);
 // Track links along a vehicle's length (ride::LINKS), how dark the gaps between them are, and
 // how far apart on screen, in links a pixel, the pattern has faded to its mean.
 const TREAD_LINKS: f32 = 14.0;
@@ -515,10 +533,13 @@ fn vs_unit(
         let grey = dot(linear, vec3<f32>(0.2126, 0.7152, 0.0722));
         linear = max(mix(vec3<f32>(grey), linear, TEAM_PAINT_RICHER) * TEAM_PAINT_DEEPER, vec3<f32>(0.0));
     }
+    let survey = ((instance.marks >> MARKS_STYLE_SHIFT) & 3u) == STYLE_SURVEY;
     if (kind == METAL) {
         linear = GUNMETAL * GUNMETAL;
     } else if (kind == GLASS) {
-        linear = GLASS_COLOR;
+        linear = select(GLASS_COLOR, SURVEY_GLASS, survey);
+    } else if (kind == PANEL && survey) {
+        linear = SURVEY_GOLD;
     }
     if ((material & FLASH) != 0u) {
         linear = FLASH_COLOR;
@@ -534,12 +555,12 @@ fn vs_unit(
     // The material, how it weathers, and for a vehicle's or ship's hull its number and the row
     // of plates on its top that the number is painted in: a ship's foredeck, a vehicle's rear deck.
     let wear = (material >> WEAR_SHIFT) & 3u;
-    out.material = kind | (wear << 8u);
+    out.material = kind | (wear << 8u) | select(0u, SURVEY, survey);
     out.morph = morph;
     let size = vec3<f32>(length(instance.m0.xyz), length(instance.m1.xyz), length(instance.m2.xyz));
     let plate = clamp(max(size.x, size.y) * PLATE_SHARE, PLATE_LEAST, PLATE_MOST);
     out.body = vec4<f32>(moved.position * size / plate, moved.position.z + 0.5);
-    if ((instance.marks & MARKS_MOBILE) != 0u && kind == HULL && (wear == WEAR_GROUND || wear == WEAR_SEA)) {
+    if ((instance.marks & MARKS_MOBILE) != 0u && kind == HULL && (wear == WEAR_GROUND || wear == WEAR_SEA) && !survey) {
         let row = select(-1, i32(floor(size.y * 0.47 / (plate * PLATE.y))), wear == WEAR_SEA);
         out.material = out.material | (u32(clamp(row + 16, 0, 31)) << 10u) | ((instance.marks & 0x7fu) << 15u);
     }
@@ -691,7 +712,8 @@ fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec3<f
     let top = abs(up) > 0.7;
     let along = plates.x + plates.y;
     let plane = select(vec2<f32>(along, plates.z), plates.xy, top);
-    if (distance < WEAR_FAR) {
+    let survey = (input.material & SURVEY) != 0u;
+    if (distance < WEAR_FAR && !survey) {
         let rate = select(max(plate_rate.x + plate_rate.y, plate_rate.z), max(plate_rate.x, plate_rate.y), top);
         let cell = fract(plane / PLATE + 0.5);
         let in_from = min(cell, vec2<f32>(1.0) - cell) * PLATE;
@@ -734,7 +756,8 @@ fn weathered(albedo: vec3<f32>, input: UnitOutput, kind: u32, plate_rate: vec3<f
         // Thickest at the foot and thinning upwards in uneven streaks, splashed higher here and there.
         let streaks = value_noise(vec2<f32>(along * 2.0, rise * 5.0));
         let grime = (1.0 - smoothstep(0.0, GRIME_HEIGHT * (0.6 + 0.6 * streaks), rise)) * (0.55 + 0.45 * streaks);
-        color = mix(color, climate.dirt.rgb * 0.75, grime * side * GRIME_MOST);
+        // Sealed ceramic sheds most of it.
+        color = mix(color, climate.dirt.rgb * 0.75, grime * side * GRIME_MOST * select(1.0, 0.45, survey));
     } else if (wear == WEAR_SEA && side > 0.0) {
         let above = input.relative.z + globals.terrain_origin.z - globals.terrain_scale.w;
         if (above > RUST_REACH) {
@@ -755,6 +778,7 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     // Worked out before any branch, as screen-space rates of change must be.
     let tread_width = fwidth(input.tread.x);
     let plate_rate = fwidth(input.body.xyz);
+    let rise_rate = fwidth(input.body.w);
     let kind = input.material & MATERIAL_MASK;
     if (kind == FIRE && input.morph < 1.0) {
         return vec4<f32>(fire(input), 1.0);
@@ -803,6 +827,19 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     var shininess = 14.0;
     var strength = 0.12;
     var mirrored = vec3<f32>(0.0);
+    let survey = (input.material & SURVEY) != 0u;
+    var emitted = vec3<f32>(0.0);
+    if (survey && kind == HULL) {
+        // Glazed ceramic: a tighter, brighter highlight than matte paint.
+        shininess = 36.0;
+        strength = 0.3;
+        // A thin line of light inset round the body's sides.
+        let side = 1.0 - smoothstep(0.4, 0.7, abs(normal.z));
+        let blur = max(rise_rate, 0.0005);
+        let line = 1.0 - smoothstep(SURVEY_LINE_HALF, SURVEY_LINE_HALF + blur, abs(input.body.w - SURVEY_LINE_RISE));
+        let gain = select(1.0, globals.post.y, globals.post.x > 0.5);
+        emitted = SURVEY_LINE_LIGHT * line * side * gain * (1.0 - input.morph);
+    }
     if (kind == METAL) {
         shininess = 64.0;
         strength = 0.45;
@@ -819,7 +856,16 @@ fn fs_unit(input: UnitOutput) -> @location(0) vec4<f32> {
     // ground: more from further out, where units are small and the ground busy around them.
     let rim_strength = mix(RIM_NEAR, RIM_FAR, smoothstep(RIM_NEAR_DISTANCE, RIM_FAR_DISTANCE, distance));
     let rim = pow(1.0 - max(dot(normal, to_eye), 0.0), 3.0) * rim_strength;
-    let lit = diffuse + vec3<f32>(shine) + mirrored + rim * mix(input.albedo, vec3<f32>(1.0), 0.5);
+    var lit = diffuse + vec3<f32>(shine) + mirrored + rim * mix(input.albedo, vec3<f32>(1.0), 0.5);
+    if (survey && kind == GLASS && distance < WEAR_FAR) {
+        // A phased array's grid of elements, faint dots on the black glass, gone before they shimmer.
+        let cells = input.body.xyz * SURVEY_DOT_PITCH;
+        let rate = max(max(plate_rate.x, plate_rate.y), plate_rate.z) * SURVEY_DOT_PITCH;
+        let near = fract(cells + vec3<f32>(0.5)) - vec3<f32>(0.5);
+        let dot_mask = 1.0 - smoothstep(0.18, 0.18 + rate, length(near));
+        lit = lit + SURVEY_DOTS * dot_mask * (1.0 - smoothstep(0.15, 0.35, rate)) * input.land.y;
+    }
+    lit = lit + emitted;
     return vec4<f32>(mix(tone(hazed(lit, input.relative)), on_screen(input.albedo), input.morph), 1.0);
 }
 

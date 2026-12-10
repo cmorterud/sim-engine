@@ -397,7 +397,7 @@ mod tests {
             y: raw(y),
             z: raw(1.0),
             radius: raw(1.0),
-            blueprint: u16::MAX,
+            blueprint: u16::MAX, faction: Default::default(),
             health_permille: 1000,
             built_permille: 1000,
             is_structure: false,
@@ -413,7 +413,7 @@ mod tests {
 
 
     fn plain_unit(id: u32) -> UnitView {
-        UnitView { id: SimId(id), team: Team::Blue, x: 0, y: 0, z: 0, radius: 4096, blueprint: u16::MAX, health_permille: 1000, built_permille: 1000, is_structure: false, facing: [0, 0], aim: [0, 0], extra_aims: [[0; 2]; 3], pitches: [0; 4], working: false, assembling: None, upgrade: None, remembered: false, ally: false, owner: None }
+        UnitView { id: SimId(id), team: Team::Blue, x: 0, y: 0, z: 0, radius: 4096, blueprint: u16::MAX, faction: Default::default(), health_permille: 1000, built_permille: 1000, is_structure: false, facing: [0, 0], aim: [0, 0], extra_aims: [[0; 2]; 3], pitches: [0; 4], working: false, assembling: None, upgrade: None, remembered: false, ally: false, owner: None }
     }
 
     #[test]

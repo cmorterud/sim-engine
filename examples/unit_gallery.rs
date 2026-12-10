@@ -5,7 +5,8 @@
 //!
 //! `GALLERY_FOCUS=<blueprint key>` adds close-ups of that unit, `GALLERY_DOORS=<thousandths>`
 //! opens every silo's doors that far, and `GALLERY_TIME=<seconds>` sets the clock that moves the
-//! waves and the shields' shimmer.
+//! waves and the shields' shimmer. `GALLERY_FACTION=<faction key>` draws Blue's units as that
+//! faction's, such as `directorate`.
 //!
 //! Each row is one kind of unit: land, air, navy, then structures. Blue's units stand in front,
 //! with Red's copies behind them.
@@ -92,6 +93,7 @@ fn battlefield() -> Effects {
             z: raw(z + radius),
             radius: raw(radius),
             blueprint: u16::MAX,
+            faction: Default::default(),
             health_permille: 0,
             built_permille: 1000,
             is_structure: false,
@@ -205,6 +207,13 @@ fn main() {
     rows.push(("smoke".to_string(), [SCARS[0], SCARS[1] + 40.0], 260.0, 0.0));
 
     let mut snapshot = world.snapshot();
+    // `GALLERY_FACTION=<faction key>` gives Blue's units to that faction, to see its look.
+    if let Ok(key) = std::env::var("GALLERY_FACTION") {
+        let faction = blueprints.find_faction(&key).expect("GALLERY_FACTION names a faction");
+        for unit in snapshot.units.iter_mut().filter(|unit| unit.team == Team::Blue) {
+            unit.faction = faction;
+        }
+    }
     // Adjacency is reported at ground height under each structure's middle, as the simulation does.
     let center = |id| {
         let unit = snapshot.units.iter().find(|unit| unit.id == id).expect("spawned");

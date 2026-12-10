@@ -2864,17 +2864,9 @@ pub fn play_match_with(map: &MapSource, seed: u64, max_ticks: u32, strategies: [
     play_match_as(map, seed, max_ticks, strategies, [FactionId::GARRISON; 2], observe)
 }
 
-/// Sets each player's faction by their team's (`data/factions.toml`).
-fn set_team_factions(world: &mut SimWorld, factions: [FactionId; 2]) {
-    for player in 0..world.players.len() {
-        world.set_faction(PlayerId(player as u8), factions[world.players[player].index()]);
-    }
-}
-
 /// `play_match_with`, with Blue's and Red's players each of a faction, as the soak plays them.
 pub fn play_match_as(map: &MapSource, seed: u64, max_ticks: u32, strategies: [&'static Strategy; 2], factions: [FactionId; 2], mut observe: impl FnMut(&SimWorld)) -> MatchRecord {
-    let mut world = map.scenario(seed).world;
-    set_team_factions(&mut world, factions);
+    let mut world = map.scenario(seed).with_team_factions(factions).world;
     // An AI for every player, each playing its team's strategy.
     let mut brains: Vec<AiBrain> = (0..world.players.len())
         .map(|player| AiBrain::for_player(&world, PlayerId(player as u8), seed, Difficulty::Normal, strategies[world.players[player].index()]))
@@ -2942,8 +2934,7 @@ pub fn replay_match_on(map: &MapSource, seed: u64, log: &CommandLog) -> Vec<u64>
 
 /// `replay_match_on`, for a match played by `play_match_as` with these factions.
 pub fn replay_match_as(map: &MapSource, seed: u64, factions: [FactionId; 2], log: &CommandLog) -> Vec<u64> {
-    let mut world = map.scenario(seed).world;
-    set_team_factions(&mut world, factions);
+    let mut world = map.scenario(seed).with_team_factions(factions).world;
     let mut checksums = Vec::new();
     for commands in log {
         world.advance_tick(commands);

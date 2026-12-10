@@ -4855,6 +4855,7 @@ mod tests {
             z: 0,
             radius: raw(8.0),
             blueprint: u16::MAX,
+            faction: Default::default(),
             health_permille: 1000,
             built_permille: 1000,
             is_structure: false,

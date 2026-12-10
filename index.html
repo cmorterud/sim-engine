@@ -750,6 +750,25 @@
                   </select>
                   <span class="hint" id="strategy-hint">What the AI plays. Turtle never attacks; Naval needs a map with water.</span>
                 </div>
+                <!-- Each side's faction (data/factions.toml), sent as ?factions=yours,the-AI's. The
+                     Survey Directorate's units are tougher, hit softer and move slower than the
+                     Garrison Corps', at the same strength and cost. -->
+                <div class="field" data-ai-only>
+                  <label for="my-faction">Your faction</label>
+                  <select id="my-faction" aria-describedby="faction-hint">
+                    <option value="garrison" selected>Garrison Corps</option>
+                    <option value="directorate">Survey Directorate</option>
+                  </select>
+                  <span class="hint" id="faction-hint">Survey Directorate: tougher, slower units that hit softer, for longer fights. Same strength and cost.</span>
+                </div>
+                <div class="field" data-ai-only>
+                  <label for="ai-faction">AI faction</label>
+                  <select id="ai-faction">
+                    <option value="garrison" selected>Garrison Corps</option>
+                    <option value="directorate">Survey Directorate</option>
+                  </select>
+                </div>
+                <input type="hidden" name="factions" id="factions" value="">
                 <div class="field">
                   <label for="fog">Fog of war</label>
                   <select id="fog" name="fog" aria-describedby="fog-hint">
@@ -808,6 +827,7 @@
               <dt>Map</dt><dd id="sum-map"></dd>
               <dt>Players</dt><dd id="sum-teams"></dd>
               <dt>AI</dt><dd id="sum-ai"></dd>
+              <dt>Factions</dt><dd id="sum-factions"></dd>
               <dt>Fog</dt><dd id="sum-fog"></dd>
               <dt>Graphics</dt><dd id="sum-graphics"></dd>
             </dl>
@@ -1411,13 +1431,15 @@
         : mapNames[map.value];
       const teams = document.getElementById('teams').value;
       const ai = document.getElementById('opponent').value === 'online' ? 'None: friends online' : `${selectedText('ai')}, ${selectedText('strategy')}`;
-      return { map: mapName, teams, ai, fog: selectedText('fog'), graphics: `${selectedText('quality')} detail, bloom ${selectedText('bloom').toLowerCase()}` };
+      const factions = document.getElementById('opponent').value === 'online' ? 'Garrison Corps' : `${selectedText('my-faction')} against ${selectedText('ai-faction')}`;
+      return { map: mapName, teams, ai, factions, fog: selectedText('fog'), graphics: `${selectedText('quality')} detail, bloom ${selectedText('bloom').toLowerCase()}` };
     };
     const syncSummary = () => {
       const match = describeSetup();
       document.getElementById('sum-map').textContent = match.map;
       document.getElementById('sum-teams').textContent = match.teams;
       document.getElementById('sum-ai').textContent = match.ai;
+      document.getElementById('sum-factions').textContent = match.factions;
       document.getElementById('sum-fog').textContent = match.fog;
       document.getElementById('sum-graphics').textContent = match.graphics;
       document.getElementById('sum-line').textContent = `${match.map} · ${match.teams} · ${match.ai} AI`;
@@ -1465,13 +1487,16 @@
         params.set('online', location.origin);
         params.set('host', '');
         for (const [key, value] of new FormData(event.target)) {
-          if (value !== '' && !['ai', 'strategy', 'name'].includes(key)) params.set(key, value);
+          if (value !== '' && !['ai', 'strategy', 'name', 'factions'].includes(key)) params.set(key, value);
         }
         params.set('name', name);
         location.assign(`${location.pathname}?${params}`.replace('host=&', 'host&'));
         return;
       }
       const match = describeSetup();
+      // Both Garrison Corps is every match's default, so it is left out of the address.
+      const factions = [document.getElementById('my-faction').value, document.getElementById('ai-faction').value];
+      document.getElementById('factions').value = factions.every((key) => key === 'garrison') ? '' : factions.join(',');
       for (const field of event.target.elements) {
         if (field.name && field.value === '') field.disabled = true;
       }

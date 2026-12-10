@@ -344,10 +344,14 @@ pub enum Shape {
     /// behind it, brightest where it faces the eye and fading to nothing at its rim, so that
     /// overlapping glows run together. Stretched along a shot's flight, a glowing streak.
     Flare,
+    /// The Survey Directorate's halo (`instances::build_unit_instances`): a thin ring of
+    /// survey-white light floating over each of its units, with a tick in the team's color,
+    /// turning slowly.
+    Halo,
 }
 
 impl Shape {
-    pub const ALL: [Self; 156] = [
+    pub const ALL: [Self; 157] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -504,6 +508,7 @@ impl Shape {
         Self::PodCap,
         Self::Gull,
         Self::Flare,
+        Self::Halo,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -543,6 +548,7 @@ impl Shape {
                 | Self::Reed
                 | Self::Gull
                 | Self::Flare
+                | Self::Halo
                 | Self::Apron
                 | Self::Beam
                 | Self::Cable
@@ -585,7 +591,8 @@ impl Shape {
             | Self::Pebble
             | Self::Reed
             | Self::Gull
-            | Self::Flare => wear::NONE,
+            | Self::Flare
+            | Self::Halo => wear::NONE,
             Self::Aircraft
             | Self::Bomber
             | Self::Gunship
@@ -664,6 +671,8 @@ impl Shape {
             Self::FlakTurret => Some(0.5),
             // The extractor's pump nods as it works.
             Self::Extractor => Some(0.35),
+            // A Directorate halo sweeps round once in eight seconds, as an instrument scanning.
+            Self::Halo => Some(0.125),
             _ => None,
         }
     }
@@ -4586,6 +4595,26 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.cuboid(corners(-0.5), corners(0.5));
             }
         }
+        Shape::Halo => {
+            // A flat ring of light, and a short tick on its rim in the team's color, all of which
+            // turn about the middle.
+            const SEGMENTS: usize = 24;
+            const INNER: f32 = 0.43;
+            let at = |index: usize, radius: f32, z: f32| {
+                let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+                Vec3::new(angle.cos() * radius, angle.sin() * radius, z)
+            };
+            mesh.moving(motion::SPIN, [0.0; 3], |mesh| {
+                mesh.paint(Material::Glow);
+                for index in 0..SEGMENTS {
+                    let next = (index + 1) % SEGMENTS;
+                    let corners = |z: f32| [at(index, INNER, z), at(next, INNER, z), at(next, 0.5, z), at(index, 0.5, z)];
+                    mesh.cuboid(corners(-0.3), corners(0.3));
+                }
+                mesh.paint(Material::Trim);
+                mesh.block([-0.035, 0.38, -0.5], [0.035, 0.5, 0.5]);
+            });
+        }
         Shape::SelectionBox => {
             const THICKNESS: f32 = 0.05;
             let edge = 0.5 - THICKNESS;
@@ -4615,6 +4644,7 @@ const fn occlusion_ground(shape: Shape) -> Option<bool> {
         | Shape::Dome
         | Shape::SelectionRing
         | Shape::SelectionBox
+        | Shape::Halo
         | Shape::Beam
         | Shape::Cable => None,
         Shape::Aircraft

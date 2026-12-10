@@ -633,6 +633,7 @@ mod tests {
             z: 16 << 12,
             radius: 16 << 12,
             blueprint: 0,
+            faction: Default::default(),
             health_permille: 1000,
             built_permille: 1000,
             is_structure: false,

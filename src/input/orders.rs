@@ -1093,6 +1093,7 @@ mod tests {
             z: raw(unit.radius.to_num::<f64>()),
             radius: unit.radius.to_bits(),
             blueprint: blueprint.0,
+            faction: Default::default(),
             health_permille: 1000,
             built_permille: 1000,
             is_structure: unit.is_structure(),

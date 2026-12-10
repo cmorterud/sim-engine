@@ -1998,7 +1998,7 @@ mod tests {
             y: 4096 * 50,
             z: 4096 * 3,
             radius: 4096 * 3,
-            blueprint: u16::MAX,
+            blueprint: u16::MAX, faction: Default::default(),
             health_permille: 100,
             built_permille: 1000,
             is_structure: false,

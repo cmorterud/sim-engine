@@ -244,6 +244,10 @@ pub struct UnitView {
     /// Raw blueprint id, or `u16::MAX` for a unit without one: for a faction's copy, the id of
     /// the data's unit it was made from (`BlueprintDb::base`).
     pub blueprint: u16,
+    /// Whose copy it is (`Blueprint::faction`), for the screen to draw in its faction's look: the
+    /// Garrison Corps for anything every faction shares.
+    #[serde(default)]
+    pub faction: FactionId,
     pub health_permille: u16,
     /// 1000 once finished.
     pub built_permille: u16,
@@ -5860,6 +5864,7 @@ impl SimWorld {
                     // A faction's copy shows as the unit it was made from: the screen draws and
                     // describes units by the data's own (`BlueprintDb::iter`).
                     blueprint: blueprint.map_or(u16::MAX, |blueprint| self.blueprints.base(blueprint.0).0),
+                    faction: blueprint.map_or(FactionId::GARRISON, |blueprint| self.blueprints.get(blueprint.0).faction),
                     health_permille: permille(i64::from(health.current.to_bits()), i64::from(health.max.to_bits())),
                     built_permille: construction.map_or(1000, |construction| {
                         (construction.progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16
@@ -5924,6 +5929,7 @@ impl SimWorld {
                     z: record.z,
                     radius: record.radius,
                     blueprint,
+                    faction: FactionId::GARRISON,
                     health_permille: record.health_permille,
                     built_permille: record.built_permille,
                     is_structure: true,

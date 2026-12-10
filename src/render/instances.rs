@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 
 use super::meshes::Shape;
 use super::pipeline::LOD_DOT_RATIO;
-use crate::sim::blueprints::{BlueprintDb, Targets, WeaponDef, WeaponKind};
+use crate::sim::blueprints::{BlueprintDb, FactionId, Targets, WeaponDef, WeaponKind};
 use crate::sim::components::{MoveClass, SimId, Team};
 use super::ride::{self, Aloft, Flight, Footing, Ride};
 use crate::player_colors::Palette;
@@ -97,6 +97,27 @@ const APRON_HEIGHT: f32 = 2.4;
 /// It is pale, and takes on none of the team's color, so that Blue's trim stands as far from it
 /// as Red's does: a stronger light blue with a little of the team's in it left Blue blue on blue.
 pub(super) const FACTION_HULL: [f32; 3] = [0.80, 0.86, 0.91];
+/// The Survey Directorate's sealed white ceramic (#E6E3DC), its body in place of the Garrison
+/// Corps' grey-blue armor: a warmer, brighter white with no plates or bolts showing (`fs_unit`).
+pub(super) const SURVEY_CERAMIC: [f32; 3] = [0.90, 0.89, 0.86];
+/// The survey-white (#EAF2FF) of the Directorate's halos, a little under full so that bloom
+/// keeps it a ring rather than a blur.
+const SURVEY_WHITE: [f32; 3] = [0.80, 0.86, 0.95];
+/// The Survey Directorate, as `data/factions.toml` numbers it (checked by a test).
+pub const DIRECTORATE: FactionId = FactionId(2);
+/// How a faction's units are drawn over the shared models, in a part's marks from
+/// `MARKS_STYLE_SHIFT` (`fs_unit`): 0 for the Garrison Corps' painted armor, 1 for the Survey
+/// Directorate's ceramic, gold foil and black glass.
+pub const STYLE_SURVEY: u32 = 1;
+/// A halo over a Directorate unit: how wide, as a share of the unit's footprint, and at most in
+/// world units, so that a long ship's is no wider than a cruiser's turret ring; then how thick
+/// and how far above the unit's middle, as shares of its width, or of its drawn length if more,
+/// which lifts a ship's over its masts.
+const HALO_WIDTH: f32 = 0.4;
+const HALO_MOST: f32 = 12.0;
+const HALO_THICKNESS: f32 = 0.08;
+const HALO_LIFT: f32 = 0.9;
+const HALO_LIFT_LENGTH: f32 = 0.3;
 /// How far glowing parts are lifted towards white.
 const GLOW_WHITEN: f32 = 0.25;
 /// How far a unit must have moved in a tick, in raw squared units, to count as heading somewhere.
@@ -174,11 +195,12 @@ fn instance(center: [f64; 3], size: [f32; 3], heading: [f32; 2], color: [f32; 3]
 
 /// A unit's marks (`UnitInstanceRaw::marks`, `fs_unit`): a hull number from 10 to 99, the same
 /// for the unit all its life and scattered so that neighbours differ, with the bit above its
-/// byte set for one that moves (structures carry no number); and in the third byte how much
-/// health it has left, in 255ths, for the scorching on a badly hurt unit.
+/// byte set for one that moves (structures carry no number); in the third byte how much
+/// health it has left, in 255ths, for the scorching on a badly hurt unit; and above that how
+/// its faction draws it (`style`).
 pub(super) fn marks(unit: &UnitView) -> u32 {
     let health = (u32::from(unit.health_permille.min(1000)) * 255 + 500) / 1000;
-    let health = health << MARKS_HEALTH_SHIFT;
+    let health = health << MARKS_HEALTH_SHIFT | style(unit.faction) << MARKS_STYLE_SHIFT;
     if unit.is_structure {
         return health;
     }
@@ -188,6 +210,27 @@ pub(super) fn marks(unit: &UnitView) -> u32 {
 
 /// How far up a part's marks hold how much health its unit has left (`marks`).
 pub const MARKS_HEALTH_SHIFT: u32 = 16;
+
+/// How far up a part's marks hold how its faction draws it (`style`).
+pub const MARKS_STYLE_SHIFT: u32 = 24;
+
+/// How a faction's units are drawn over the shared models (`STYLE_SURVEY`).
+pub(super) fn style(faction: FactionId) -> u32 {
+    if faction == DIRECTORATE {
+        STYLE_SURVEY
+    } else {
+        0
+    }
+}
+
+/// A unit's body color: its faction's.
+pub(super) fn hull_color(faction: FactionId) -> [f32; 3] {
+    if faction == DIRECTORATE {
+        SURVEY_CERAMIC
+    } else {
+        FACTION_HULL
+    }
+}
 
 /// The bit of a part's marks that says it is a vehicle's or ship's, which wears its number.
 pub const MARKS_MOBILE: u32 = 1 << 8;
@@ -1698,7 +1741,7 @@ pub fn build_unit_instances(
             let color = palette.unit(unit.team, unit.owner, unit.ally).trim;
             let look = looks.get(usize::from(unit.blueprint));
             let tint = look.and_then(|look| look.tint);
-            let hull = FACTION_HULL;
+            let hull = hull_color(unit.faction);
             let glow = glowing(tint.unwrap_or(color));
             let shape = look.map_or(Shape::Cube, |look| look.shape);
             let size = (f64::from(unit.radius) * RAW_TO_WORLD * 2.0) as f32;
@@ -2129,6 +2172,16 @@ pub fn build_unit_instances(
                 if is_dot(&top) {
                     out.push(Shape::Cube, top);
                 } else {
+                    // A Directorate unit carries its halo above it, a ring of survey-white with a
+                    // tick in its team's color, turning slowly, each unit a little apart from the next.
+                    if style(unit.faction) == STYLE_SURVEY && look.is_some() {
+                        let width = (size.min(drawn) * HALO_WIDTH).min(HALO_MOST);
+                        let at = [center[0], center[1], center[2] + f64::from((width * HALO_LIFT).max(drawn * HALO_LIFT_LENGTH))];
+                        let mut halo = painted(at, [width, width, width * HALO_THICKNESS], NORTH, color, hull, SURVEY_WHITE, NO_ICON, eye);
+                        let turn = Shape::Halo.spin_rate().unwrap_or(0.0);
+                        halo.hull[3] = byte(((time * f64::from(turn) + f64::from(unit.id.0) * 0.618) % 1.0) as f32);
+                        out.push(Shape::Halo, halo);
+                    }
                     if let Some(base) = look.and_then(|look| look.base) {
                         let stride = striding.map_or(0, |(_, (phase, _))| byte(phase));
                         let mut part = tilted(animated(
@@ -2663,7 +2716,7 @@ mod tests {
             y: 0,
             z: 0,
             radius: 4096,
-            blueprint: u16::MAX,
+            blueprint: u16::MAX, faction: Default::default(),
             health_permille: 1000,
             built_permille: 1000,
             is_structure: false,
@@ -3052,6 +3105,38 @@ mod tests {
         }
         let [red, green, blue] = FACTION_HULL;
         assert!(blue > green && green > red && red >= 0.7, "the hull is a pale blue: {FACTION_HULL:?}");
+    }
+
+    /// A Survey Directorate unit is drawn in its ceramic with its style in its marks, and a
+    /// mobile one carries a halo over it; a Garrison unit, a structure of either, carries none.
+    #[test]
+    fn directorate_units_wear_ceramic_and_a_halo() {
+        let db = BlueprintDb::standard();
+        assert_eq!(db.find_faction("directorate"), Some(DIRECTORATE), "data/factions.toml numbers the Directorate as the renderer does");
+        let looks = unit_looks(&db);
+        let draw = |key: &str, faction: FactionId| {
+            let blueprint = db.get(db.id(key));
+            let mut drawn = unit(1, 0);
+            drawn.blueprint = blueprint.id.0;
+            drawn.is_structure = blueprint.is_structure();
+            drawn.faction = faction;
+            let mut out = InstanceBatches::default();
+            build_unit_instances(&[], &[drawn], 0.0, [0.0; 3], &[], &looks, &[], &Palette::default(), &mut Motion::new(), &mut out);
+            (out, unit_look(key).shape)
+        };
+        let (survey, shape) = draw("t2_heavy_tank", DIRECTORATE);
+        let body = survey.shape(shape)[0];
+        assert_eq!(body.hull[..3], bytes(SURVEY_CERAMIC)[..3]);
+        assert_eq!(body.marks >> MARKS_STYLE_SHIFT & 3, STYLE_SURVEY);
+        assert_eq!(survey.shape(Shape::Halo).len(), 1);
+        let halo = survey.shape(Shape::Halo)[0];
+        assert!(translation(&halo)[2] > translation(&body)[2], "the halo floats above the unit");
+        let (garrison, shape) = draw("t2_heavy_tank", FactionId::GARRISON);
+        assert_eq!(garrison.shape(shape)[0].marks >> MARKS_STYLE_SHIFT, 0);
+        assert!(garrison.shape(Shape::Halo).is_empty());
+        let (base, shape) = draw("power_generator", DIRECTORATE);
+        assert_eq!(base.shape(shape)[0].hull[..3], bytes(SURVEY_CERAMIC)[..3]);
+        assert!(base.shape(Shape::Halo).is_empty(), "structures carry no halo");
     }
 
     /// A wreck whose unit is known is drawn with that unit's models, charred, lower than it

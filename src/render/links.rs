@@ -246,7 +246,7 @@ mod tests {
             y: 0,
             z: 0,
             radius: 4096,
-            blueprint: u16::MAX,
+            blueprint: u16::MAX, faction: Default::default(),
             health_permille: 1000,
             built_permille: 1000,
             is_structure: false,
