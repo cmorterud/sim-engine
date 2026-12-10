@@ -1743,7 +1743,12 @@ pub fn build_unit_instances(
             let shared = looks.get(usize::from(unit.blueprint));
             let faction_look;
             let look = if style(unit.faction) == STYLE_SURVEY {
-                faction_look = shared.map(|look| UnitLook { shape: look.shape.survey_shape(), base: look.base.map(Shape::survey_shape), ..*look });
+                faction_look = shared.map(|look| UnitLook {
+                    shape: look.shape.survey_shape(),
+                    base: look.base.map(Shape::survey_shape),
+                    turrets: look.turrets.map(|mount| mount.map(|mount| TurretMount { shape: mount.shape.survey_shape(), ..mount })),
+                    ..*look
+                });
                 faction_look.as_ref()
             } else {
                 shared
