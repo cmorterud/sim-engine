@@ -348,10 +348,122 @@ pub enum Shape {
     /// survey-white light floating over each of its units, with a tick in the team's color,
     /// turning slowly.
     Halo,
+    /// The Survey Directorate's heavy tank (`survey_shape`): a sealed, round-cornered ceramic
+    /// slab on gunmetal skirts that hide its tracks, with one band of the team's color.
+    SurveyHeavyTankHull,
+    /// Its turret: a round-cornered ceramic pod with gold foil down its flanks, a black-glass
+    /// array face where a gun sight would be, and a long shrouded gun ringed with collars.
+    SurveyHeavyTank,
+    /// The Survey Directorate's medium tank hull: a narrower, longer sealed slab than its heavy tank's, on skirts.
+    SurveyTankHull,
+    /// Its turret: a small round-cornered pod with an array face and a shrouded gun.
+    SurveyTank,
+    /// The Directorate's walker legs: straight ceramic pillars with gunmetal knee shields and flat feet.
+    SurveyBotLegs,
+    /// The Directorate's light walker: a sealed pill of a body with an array face and a shrouded arm gun.
+    SurveyBot,
+    /// The Directorate's heavy walker legs: thick pillars with knee shields on broad feet.
+    SurveyHeavyWalkerLegs,
+    /// The Directorate's heavy walker: one wide sealed slab with an array face and two shrouded guns.
+    SurveyHeavyWalker,
+    /// The Directorate's light artillery hull: a small sealed slab on skirts.
+    SurveyArtilleryHull,
+    /// Its gun: a ceramic cradle pod and a long, thin barrel ringed with collars.
+    SurveyArtillery,
+    /// The Directorate's mobile anti-air hull: a long, narrow sealed sled on skirts.
+    SurveyWheeledHull,
+    /// Its guns: twin thin rails either side of a black-glass tracking array.
+    SurveyTruckAntiAir,
+    /// The Directorate's mobile flak hull: a long sealed slab on skirts.
+    SurveyFlakHull,
+    /// Its turret: a round ceramic tub, four thin barrels and a fixed black-glass array.
+    SurveyFlakTurret,
+    /// The Directorate's missile launcher hull: a long, narrow sealed sled.
+    SurveyMissileTruck,
+    /// Its launcher: a sealed ceramic box with a black-glass lid over the tubes.
+    SurveyMissileRack,
+    /// The Directorate's mobile shield hull: a short, wide sealed slab.
+    SurveyShieldCarrier,
+    /// Its emitter: stacked rings of light over a ceramic plinth.
+    SurveyShieldEmitter,
+    /// The Directorate's mobile heavy artillery hull: a long sealed slab.
+    SurveyCasemateHull,
+    /// Its gun: a round-cornered ceramic casemate and a very long collared barrel.
+    SurveyHeavyArtillery,
+    /// The Directorate's grenadier: a wide sealed body under a smooth four-tube launcher pod.
+    SurveyGrenadierWalker,
+    /// The Directorate's siege walker: a sealed body and one heavy shrouded gun.
+    SurveySiegeWalker,
+    /// The Directorate's engineer hull: a wide sealed slab on skirts.
+    SurveyEngineerHull,
+    /// The Directorate's combat engineer hull: a sealed slab behind a ceramic blade.
+    SurveyCombatEngineerHull,
+    /// The Directorate's land scout: a sealed sled under a turning black-glass array.
+    SurveyLandScout,
+    /// The Directorate's assault hovercraft hull: a sealed oval on a skirt that glows underneath.
+    SurveyHoverHull,
+    /// The Directorate's frigate: its hull sealed in ceramic, one smooth deckhouse and an array mast.
+    SurveyFrigate,
+    /// The Directorate's destroyer: a long, low sealed deckhouse with no funnels, and an array mast.
+    SurveyDestroyer,
+    /// The Directorate's cruiser: a sealed deckhouse, black-glass radar domes on its sponsons, and an array mast.
+    SurveyCruiser,
+    /// The Directorate's battleship: one great sealed citadel amidships under a tall array mast.
+    SurveyBattleship,
+    /// The Directorate's battlecruiser: a raked sealed tower, no funnels, and an array mast.
+    SurveyBattlecruiser,
+    /// The Directorate's attack submarine: a sealed ceramic hull and a smooth black-glass sail.
+    SurveySubmarine,
+    /// The Directorate's missile submarine: a sealed hull, a broad gold-foiled missile deck and a black-glass sail.
+    SurveyMissileSubmarine,
+    /// The Directorate's escort corvette: a sealed trimaran under a halo of shield emitters.
+    SurveyEscortCorvette,
+    /// The Directorate's torpedo boat: a sealed ceramic wedge with a black-glass canopy.
+    SurveyTorpedoBoat,
+    /// The Directorate's battleship turret: a ceramic drum with the team's band and shrouded guns.
+    SurveyNavalTurret,
+    /// The Directorate's deck gun: a ceramic drum with the team's band and an array face.
+    SurveyDeckGun,
+    /// The Directorate's ship anti-air gun, in ceramic.
+    SurveyShipAntiAir,
+    /// The Directorate's ship SAM rack, in ceramic.
+    SurveyShipSam,
+    /// The Directorate's laser turret, in ceramic with the team's band.
+    SurveyLaserTurret,
+    /// The Directorate's interceptor: a blended delta, no tail, a gold visor and a glowing engine slot.
+    SurveyAircraft,
+    /// The Directorate's air scout: a slim blended body on long straight wings, no tail.
+    SurveyScout,
+    /// The Directorate's bomber: a broad blended flying wing.
+    SurveyBomber,
+    /// The Directorate's air superiority fighter: a sharp blended arrowhead, no tail.
+    SurveyAirSuperiority,
+    /// The Directorate's fighter-bomber: a blended cranked delta.
+    SurveyFighterBomber,
+    /// The Directorate's torpedo bomber: a blended wing over a slung torpedo.
+    SurveyTorpedoBomber,
+    /// The Directorate's strategic bomber: a great sealed flying wing.
+    SurveyStrategicBomber,
+    /// The Directorate's spy plane: a black-glass blended wing.
+    SurveySpyPlane,
+    /// The Directorate's Gunship, sealed in ceramic where the shared one wears the team's color.
+    SurveyGunship,
+    /// The Directorate's HeavyGunship, sealed in ceramic where the shared one wears the team's color.
+    SurveyHeavyGunship,
+    /// The Directorate's Transport, sealed in ceramic where the shared one wears the team's color.
+    SurveyTransport,
+    /// The Directorate's TransportT2, sealed in ceramic where the shared one wears the team's color.
+    SurveyTransportT2,
+    /// The Directorate's TransportT3, sealed in ceramic where the shared one wears the team's color.
+    SurveyTransportT3,
+    /// The Directorate's ChinTurret, sealed in ceramic where the shared one wears the team's color.
+    SurveyChinTurret,
+    /// The Directorate's DorsalTurret, sealed in ceramic where the shared one wears the team's color.
+    SurveyDorsalTurret,
 }
 
 impl Shape {
-    pub const ALL: [Self; 157] = [
+    pub const ALL: [Self; 212] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -509,6 +621,61 @@ impl Shape {
         Self::Gull,
         Self::Flare,
         Self::Halo,
+        Self::SurveyHeavyTankHull,
+        Self::SurveyHeavyTank,
+        Self::SurveyTankHull,
+        Self::SurveyTank,
+        Self::SurveyBotLegs,
+        Self::SurveyBot,
+        Self::SurveyHeavyWalkerLegs,
+        Self::SurveyHeavyWalker,
+        Self::SurveyArtilleryHull,
+        Self::SurveyArtillery,
+        Self::SurveyWheeledHull,
+        Self::SurveyTruckAntiAir,
+        Self::SurveyFlakHull,
+        Self::SurveyFlakTurret,
+        Self::SurveyMissileTruck,
+        Self::SurveyMissileRack,
+        Self::SurveyShieldCarrier,
+        Self::SurveyShieldEmitter,
+        Self::SurveyCasemateHull,
+        Self::SurveyHeavyArtillery,
+        Self::SurveyGrenadierWalker,
+        Self::SurveySiegeWalker,
+        Self::SurveyEngineerHull,
+        Self::SurveyCombatEngineerHull,
+        Self::SurveyLandScout,
+        Self::SurveyHoverHull,
+        Self::SurveyFrigate,
+        Self::SurveyDestroyer,
+        Self::SurveyCruiser,
+        Self::SurveyBattleship,
+        Self::SurveyBattlecruiser,
+        Self::SurveySubmarine,
+        Self::SurveyMissileSubmarine,
+        Self::SurveyEscortCorvette,
+        Self::SurveyTorpedoBoat,
+        Self::SurveyNavalTurret,
+        Self::SurveyDeckGun,
+        Self::SurveyShipAntiAir,
+        Self::SurveyShipSam,
+        Self::SurveyLaserTurret,
+        Self::SurveyAircraft,
+        Self::SurveyScout,
+        Self::SurveyBomber,
+        Self::SurveyAirSuperiority,
+        Self::SurveyFighterBomber,
+        Self::SurveyTorpedoBomber,
+        Self::SurveyStrategicBomber,
+        Self::SurveySpyPlane,
+        Self::SurveyGunship,
+        Self::SurveyHeavyGunship,
+        Self::SurveyTransport,
+        Self::SurveyTransportT2,
+        Self::SurveyTransportT3,
+        Self::SurveyChinTurret,
+        Self::SurveyDorsalTurret,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -611,7 +778,26 @@ impl Shape {
             | Self::NavalTurret
             | Self::DeckGun
             | Self::ShipAntiAir
-            | Self::ShipSam => wear::SEAMS,
+            | Self::ShipSam
+            | Self::SurveyNavalTurret
+            | Self::SurveyDeckGun
+            | Self::SurveyAircraft
+            | Self::SurveyScout
+            | Self::SurveyBomber
+            | Self::SurveyAirSuperiority
+            | Self::SurveyFighterBomber
+            | Self::SurveyTorpedoBomber
+            | Self::SurveyStrategicBomber
+            | Self::SurveySpyPlane
+            | Self::SurveyGunship
+            | Self::SurveyHeavyGunship
+            | Self::SurveyTransport
+            | Self::SurveyTransportT2
+            | Self::SurveyTransportT3
+            | Self::SurveyChinTurret
+            | Self::SurveyDorsalTurret
+            | Self::SurveyShipAntiAir
+            | Self::SurveyShipSam => wear::SEAMS,
             _ if self.leaves_wake() => wear::SEA,
             _ => wear::GROUND,
         }
@@ -658,16 +844,16 @@ impl Shape {
     /// How many turns a second the shape's spinning parts make, if it has any.
     pub const fn spin_rate(self) -> Option<f32> {
         match self {
-            Self::Gunship => Some(2.2),
-            Self::Transport | Self::TransportT2 => Some(1.8),
-            Self::TransportT3 => Some(1.5),
-            Self::HeavyGunship => Some(1.7),
+            Self::Gunship | Self::SurveyGunship => Some(2.2),
+            Self::Transport | Self::TransportT2 | Self::SurveyTransport | Self::SurveyTransportT2 => Some(1.8),
+            Self::TransportT3 | Self::SurveyTransportT3 => Some(1.5),
+            Self::HeavyGunship | Self::SurveyHeavyGunship => Some(1.7),
             Self::Radar | Self::RadarT2 => Some(0.25),
             Self::AirFactoryT3 => Some(0.3),
             // Cranes run along their rails and back while a factory builds.
             Self::FactoryT2 => Some(0.07),
             Self::FactoryT3 => Some(0.09),
-            Self::LandScout => Some(0.6),
+            Self::LandScout | Self::SurveyLandScout => Some(0.6),
             Self::FlakTurret => Some(0.5),
             // The extractor's pump nods as it works.
             Self::Extractor => Some(0.35),
@@ -690,17 +876,21 @@ impl Shape {
 
     /// Whether the shape is a hull that leaves a wake behind it on the water.
     pub const fn leaves_wake(self) -> bool {
-        matches!(self, Self::Frigate | Self::Destroyer | Self::Cruiser | Self::Battleship | Self::Battlecruiser | Self::Submarine | Self::MissileSubmarine | Self::EscortCorvette | Self::TorpedoBoat)
+        matches!(
+            self,
+            Self::Frigate | Self::Destroyer | Self::Cruiser | Self::Battleship | Self::Battlecruiser | Self::Submarine | Self::MissileSubmarine | Self::EscortCorvette | Self::TorpedoBoat
+                | Self::SurveyFrigate | Self::SurveyDestroyer | Self::SurveyCruiser | Self::SurveyBattleship | Self::SurveyBattlecruiser | Self::SurveySubmarine | Self::SurveyMissileSubmarine | Self::SurveyEscortCorvette | Self::SurveyTorpedoBoat
+        )
     }
 
     /// Whether the shape runs on tracks, and leaves their marks on the ground behind it.
     pub const fn leaves_tracks(self) -> bool {
-        matches!(self, Self::TankHull | Self::HeavyTankHull | Self::ArtilleryHull | Self::EngineerHull | Self::CasemateHull | Self::CombatEngineerHull | Self::FlakHull)
+        matches!(self, Self::TankHull | Self::HeavyTankHull | Self::SurveyHeavyTankHull | Self::SurveyTankHull | Self::SurveyArtilleryHull | Self::SurveyEngineerHull | Self::SurveyCasemateHull | Self::SurveyCombatEngineerHull | Self::SurveyFlakHull | Self::ArtilleryHull | Self::EngineerHull | Self::CasemateHull | Self::CombatEngineerHull | Self::FlakHull)
     }
 
     /// Whether the shape is a pair of legs, which swing as the unit walks.
     pub const fn walks(self) -> bool {
-        matches!(self, Self::CommanderLegs | Self::BotLegs | Self::HeavyWalkerLegs | Self::FieldRigLegs)
+        matches!(self, Self::CommanderLegs | Self::BotLegs | Self::HeavyWalkerLegs | Self::FieldRigLegs | Self::SurveyBotLegs | Self::SurveyHeavyWalkerLegs)
     }
 
     /// How long a walker's legs are, from hip to sole, as a share of its size: its stride is
@@ -714,6 +904,69 @@ impl Shape {
 
     /// A walker's stride, as a share of its size: two sweeps of a planted foot, from `SWING_ANGLE`
     /// ahead of its hip to as far behind, which the shader's gait keeps it on the ground for.
+    /// The shape a faction draws in place of a shared one (`instances::style`): the Survey
+    /// Directorate's own models, where it has them.
+    pub const fn survey_shape(self) -> Self {
+        match self {
+            Self::HeavyTankHull => Self::SurveyHeavyTankHull,
+            Self::HeavyTank => Self::SurveyHeavyTank,
+            Self::TankHull => Self::SurveyTankHull,
+            Self::Tank => Self::SurveyTank,
+            Self::BotLegs => Self::SurveyBotLegs,
+            Self::Bot => Self::SurveyBot,
+            Self::HeavyWalkerLegs => Self::SurveyHeavyWalkerLegs,
+            Self::HeavyWalker => Self::SurveyHeavyWalker,
+            Self::ArtilleryHull => Self::SurveyArtilleryHull,
+            Self::Artillery => Self::SurveyArtillery,
+            Self::WheeledHull => Self::SurveyWheeledHull,
+            Self::TruckAntiAir => Self::SurveyTruckAntiAir,
+            Self::FlakHull => Self::SurveyFlakHull,
+            Self::FlakTurret => Self::SurveyFlakTurret,
+            Self::MissileTruck => Self::SurveyMissileTruck,
+            Self::MissileRack => Self::SurveyMissileRack,
+            Self::ShieldCarrier => Self::SurveyShieldCarrier,
+            Self::ShieldEmitter => Self::SurveyShieldEmitter,
+            Self::CasemateHull => Self::SurveyCasemateHull,
+            Self::HeavyArtillery => Self::SurveyHeavyArtillery,
+            Self::GrenadierWalker => Self::SurveyGrenadierWalker,
+            Self::SiegeWalker => Self::SurveySiegeWalker,
+            Self::EngineerHull => Self::SurveyEngineerHull,
+            Self::CombatEngineerHull => Self::SurveyCombatEngineerHull,
+            Self::LandScout => Self::SurveyLandScout,
+            Self::HoverHull => Self::SurveyHoverHull,
+            Self::Frigate => Self::SurveyFrigate,
+            Self::Destroyer => Self::SurveyDestroyer,
+            Self::Cruiser => Self::SurveyCruiser,
+            Self::Battleship => Self::SurveyBattleship,
+            Self::Battlecruiser => Self::SurveyBattlecruiser,
+            Self::Submarine => Self::SurveySubmarine,
+            Self::MissileSubmarine => Self::SurveyMissileSubmarine,
+            Self::EscortCorvette => Self::SurveyEscortCorvette,
+            Self::TorpedoBoat => Self::SurveyTorpedoBoat,
+            Self::NavalTurret => Self::SurveyNavalTurret,
+            Self::DeckGun => Self::SurveyDeckGun,
+            Self::ShipAntiAir => Self::SurveyShipAntiAir,
+            Self::ShipSam => Self::SurveyShipSam,
+            Self::LaserTurret => Self::SurveyLaserTurret,
+            Self::Aircraft => Self::SurveyAircraft,
+            Self::Scout => Self::SurveyScout,
+            Self::Bomber => Self::SurveyBomber,
+            Self::AirSuperiority => Self::SurveyAirSuperiority,
+            Self::FighterBomber => Self::SurveyFighterBomber,
+            Self::TorpedoBomber => Self::SurveyTorpedoBomber,
+            Self::StrategicBomber => Self::SurveyStrategicBomber,
+            Self::SpyPlane => Self::SurveySpyPlane,
+            Self::Gunship => Self::SurveyGunship,
+            Self::HeavyGunship => Self::SurveyHeavyGunship,
+            Self::Transport => Self::SurveyTransport,
+            Self::TransportT2 => Self::SurveyTransportT2,
+            Self::TransportT3 => Self::SurveyTransportT3,
+            Self::ChinTurret => Self::SurveyChinTurret,
+            Self::DorsalTurret => Self::SurveyDorsalTurret,
+            other => other,
+        }
+    }
+
     pub fn stride_share(self) -> f32 {
         4.0 * self.leg_length() * SWING_ANGLE.sin()
     }
@@ -895,6 +1148,9 @@ struct MeshBuilder {
     /// Which of its unit's weapons the muzzles drawn next belong to, for a shape that carries
     /// more than one: 0 for the main one, then the extra ones in order.
     weapon: u8,
+    /// What parts painted in the team's color are made of instead, if anything: the Survey
+    /// Directorate's models reuse shared parts with ceramic in place of team paint.
+    trim_as: Option<Material>,
 }
 
 /// Where a shot leaves a shape: the tip of a barrel, or the mouth of a launcher, in the shape's
@@ -939,7 +1195,17 @@ impl Muzzle {
 
 impl MeshBuilder {
     fn paint(&mut self, material: Material) {
-        self.material = material;
+        self.material = match (material, self.trim_as) {
+            (Material::Trim, Some(instead)) => instead,
+            _ => material,
+        };
+    }
+
+    /// Draws `draw` with ceramic in place of the team's color (`trim_as`).
+    fn sealed(&mut self, draw: impl FnOnce(&mut Self)) {
+        let before = self.trim_as.replace(Material::Hull);
+        draw(self);
+        self.trim_as = before;
     }
 
     /// Adds the parts `draw` makes as moving parts, then goes back to still ones.
@@ -1687,6 +1953,173 @@ impl MeshBuilder {
     }
 
     /// A round-ish solid from one radius to another. A top radius of zero makes a cone.
+    /// A Survey Directorate hull: gunmetal skirts down to the ground hiding its tracks, a sealed
+    /// ceramic slab `half` either side and from `y[0]` to `y[1]` along, its corners rounded to
+    /// `corner`, from `z[0]` to `z[1]`, and one band of the team's color round its waist.
+    fn survey_skirted_slab(&mut self, half: f32, y: [f32; 2], corner: f32, z: [f32; 2]) {
+        // Never seen to touch the ground: a soft ring of light under the skirt, which hides
+        // the tracks or wheels, and the body rounding over above it like a pebble.
+        let corner = corner.max(half.min((y[1] - y[0]) * 0.5) * 0.75);
+        let skirt = z[0] + (z[1] - z[0]) * 0.3;
+        let band = z[0] + (z[1] - z[0]) * 0.55;
+        self.paint(Material::Metal);
+        self.motion = motion::TREAD;
+        for side in [-1.0_f32, 1.0] {
+            self.block([side * half * 0.6 - half * 0.18, y[0] + 0.06, -0.5], [side * half * 0.6 + half * 0.18, y[1] - 0.08, z[0] + 0.02]);
+        }
+        self.motion = 0;
+        let outline = rounded_outline(half, y, corner);
+        self.paint(Material::Glow);
+        self.prism(&outline, [-0.5, z[0]], [0.86, 0.9]);
+        self.paint(Material::Metal);
+        self.prism(&outline, [z[0], skirt], [0.9, 1.0]);
+        self.paint(Material::Hull);
+        let inset = rounded_outline(half - 0.01, [y[0] + 0.01, y[1] - 0.01], corner);
+        self.prism(&inset, [skirt, band], [1.0, 1.0]);
+        self.paint(Material::Trim);
+        self.prism(&rounded_outline(half - 0.005, [y[0] + 0.005, y[1] - 0.005], corner), [band, band + 0.025], [1.0, 1.0]);
+        self.paint(Material::Hull);
+        let rise = z[1] - band - 0.025;
+        for pair in [[0.0_f32, 1.0_f32], [0.6, 0.95], [1.0, 0.8]].windows(2) {
+            self.prism(&inset, [band + 0.025 + rise * pair[0][0], band + 0.025 + rise * pair[1][0]], [pair[0][1], pair[1][1]]);
+        }
+    }
+
+    /// A Survey Directorate gun from `at` forward to `tip` along Y: a thin gunmetal barrel in a
+    /// shroud, ringed with collars at `collars` along Y, its muzzle capped in ceramic, kicking
+    /// back as it fires.
+    fn survey_gun(&mut self, at: [f32; 3], tip: f32, radius: f32, collars: &[f32]) {
+        let [x, y, z] = at;
+        self.paint(Material::Metal);
+        self.moving(motion::RECOIL, at, |mesh| {
+            mesh.body(x, &[[y, radius * 1.25, radius * 1.25, z], [tip - 0.06, radius, radius, z]], 8);
+            for &along in collars {
+                mesh.body(x, &[[along, radius * 1.6, radius * 1.6, z], [along + 0.025, radius * 1.6, radius * 1.6, z]], 8);
+            }
+            mesh.paint(Material::Hull);
+            mesh.body(x, &[[tip - 0.07, radius * 1.45, radius * 1.45, z], [tip, radius * 1.45, radius * 1.45, z]], 8);
+        });
+        self.flash([x, tip - 0.03, z], radius * 1.8);
+    }
+
+    /// A Survey Directorate walker's legs, `hip` either side: straight ceramic pillars `thick`
+    /// through, a gunmetal knee shield on each, and flat gunmetal feet `foot` across, swinging
+    /// as it walks. `lean` sets how far forward the knee and ankle stand.
+    fn survey_pillar_legs(&mut self, hip: f32, thick: f32, lean: [f32; 2], foot: f32) {
+        // Three legs, where the Garrison's walkers have two: one either side forward, and one
+        // behind on the middle, which strides with the left. A round gunmetal hub joins them.
+        self.paint(Material::Metal);
+        self.lens([0.0, -0.03], -0.1, [hip * 0.8, 0.14], 0.08);
+        for [x, y] in [[-hip, 0.07], [hip, 0.07], [0.0, -0.17]] {
+            let (top, knee, ankle) = ([x, y, -0.05], [x * 1.08, y + lean[0], -0.26], [x * 1.12, y + lean[1], -0.44]);
+            self.moving(motion::SWING, top, |mesh| {
+                mesh.paint(Material::Hull);
+                mesh.beam(top, knee, thick, thick);
+                mesh.beam(knee, ankle, thick * 0.8, thick * 0.8);
+                mesh.paint(Material::Metal);
+                mesh.frustum([knee[0], knee[1]], [-0.29, -0.23], [thick * 1.15, thick * 1.15], 10);
+                mesh.frustum([ankle[0], ankle[1]], [-0.5, -0.44], [foot, foot * 0.8], 12);
+            });
+        }
+    }
+
+    /// A Survey Directorate ship's hull along `side`, as `hull` draws a shared one, sealed in
+    /// ceramic with one band of the team's color along the deck edge.
+    fn survey_hull(&mut self, side: &[[f32; 2]], forecastle: f32) {
+        self.hull(side, forecastle);
+        let both_sides = |side: &[[f32; 2]]| side.iter().copied().chain(side.iter().rev().map(|&[x, y]| [-x, y])).collect::<Vec<_>>();
+        self.paint(Material::Trim);
+        self.prism(&both_sides(side), [-0.26, -0.235], [0.93, 0.962]);
+    }
+
+    /// A Survey Directorate ship's array mast at `y` from `foot` up to `top`: a thin gunmetal
+    /// mast with a black-glass array panel facing ahead and a gold bead at its head.
+    fn survey_mast(&mut self, y: f32, foot: f32, top: f32, width: f32) {
+        self.paint(Material::Metal);
+        self.frustum([0.0, y], [foot, top], [0.014, 0.009], 6);
+        self.paint(Material::Glass);
+        let panel = foot + (top - foot) * 0.55;
+        self.block([-width, y - 0.012, panel], [width, y + 0.012, panel + width * 1.2]);
+        self.paint(Material::Panel);
+        self.ball([0.0, y, top], 0.018, 6, 3);
+    }
+
+    /// A Survey Directorate aircraft: a blended body through `body` and a wing from `wing`'s
+    /// root to its tip (`[root x, tip x]`, chords and half thicknesses as `wings` takes them),
+    /// with no tail, one band of the team's color along the wing's trailing edge, a gold visor
+    /// through `visor`, and a glowing engine slot at the tail of the body.
+    #[allow(clippy::too_many_arguments)]
+    fn survey_wing_body(&mut self, body: &[[f32; 4]], span: [f32; 2], root_chord: [f32; 2], tip_chord: [f32; 2], thick: [f32; 2], z: f32, visor: &[[f32; 4]]) {
+        self.paint(Material::Hull);
+        self.body(0.0, body, 8);
+        self.wings(span[0], span[1], root_chord, tip_chord, thick, z);
+        self.paint(Material::Trim);
+        let band = |chord: [f32; 2]| [chord[0] + 0.02, chord[0] + 0.045];
+        self.wings(span[0] + 0.02, span[1] - 0.01, band(root_chord), band(tip_chord), [thick[0] * 1.15, thick[1] * 1.15], z);
+        self.paint(Material::Panel);
+        self.body(0.0, visor, 6);
+        let tail = body[0];
+        self.paint(Material::Glow);
+        self.block([-tail[1] * 0.8, tail[0], tail[3] - tail[2] * 0.5], [tail[1] * 0.8, tail[0] + 0.02, tail[3] + tail[2] * 0.5]);
+    }
+
+    /// A Survey Directorate lens: a low dome over an ellipse `radius` across and along about
+    /// `center`, from `z` up `height`, its sides rounding over into a small flat crown. Turrets
+    /// and bodies are lenses, flowing out of what they stand on, where the Garrison's are drums
+    /// and boxes.
+    fn lens(&mut self, center: [f32; 2], z: f32, radius: [f32; 2], height: f32) {
+        let outline = ellipse(center, radius, 20);
+        for pair in [[0.0_f32, 1.0_f32], [0.4, 0.94], [0.72, 0.76], [1.0, 0.36]].windows(2) {
+            self.prism(&outline, [z + height * pair[0][0], z + height * pair[1][0]], [pair[0][1], pair[1][1]]);
+        }
+    }
+
+    /// A Survey Directorate pod: a lens on its back under a lens, an egg flattened top and
+    /// bottom, for walkers' bodies, from `z[0]` to `z[1]`.
+    fn pod(&mut self, center: [f32; 2], z: [f32; 2], radius: [f32; 2]) {
+        let outline = ellipse(center, radius, 20);
+        let middle = z[0] + (z[1] - z[0]) * 0.4;
+        let below = middle - z[0];
+        for pair in [[1.0_f32, 0.4_f32], [0.55, 0.85], [0.0, 1.0]].windows(2) {
+            self.prism(&outline, [middle - below * pair[0][0], middle - below * pair[1][0]], [pair[0][1], pair[1][1]]);
+        }
+        self.lens(center, middle, radius, z[1] - middle);
+    }
+
+    /// A Survey Directorate ship's superstructure: one teardrop, round aft and drawn to a point
+    /// forward, `half` either side, from `y[0]` to `y[1]`, rising from the deck to `top` and
+    /// rounding over, with a black-glass bridge band across its front and gold foil along it.
+    fn survey_teardrop(&mut self, half: f32, y: [f32; 2], top: f32) {
+        let outline = teardrop(half, y);
+        let rise = top + 0.2;
+        self.paint(Material::Hull);
+        for pair in [[0.0_f32, 1.0_f32], [0.55, 0.9], [0.85, 0.66], [1.0, 0.3]].windows(2) {
+            self.prism(&outline, [-0.2 + rise * pair[0][0], -0.2 + rise * pair[1][0]], [pair[0][1], pair[1][1]]);
+        }
+        self.paint(Material::Glass);
+        self.prism(&outline, [-0.2 + rise * 0.5, -0.2 + rise * 0.6], [0.93, 0.915]);
+        self.paint(Material::Panel);
+        self.prism(&outline, [-0.2 + rise * 0.2, -0.2 + rise * 0.25], [1.004, 1.0]);
+    }
+
+    /// A Survey Directorate rotor duct: a flat ceramic ring `radius` about `center` from `z[0]`
+    /// to `z[1]`, with a lip of light inside it, so that its rotorcraft read as ring craft.
+    fn duct_ring(&mut self, center: [f32; 2], z: [f32; 2], radius: f32) {
+        const SEGMENTS: usize = 12;
+        let at = |index: usize, reach: f32, height: f32| {
+            let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+            Vec3::new(center[0] + angle.cos() * reach, center[1] + angle.sin() * reach, height)
+        };
+        for (material, inner, outer) in [(Material::Hull, 0.88, 1.0), (Material::Glow, 0.85, 0.88)] {
+            self.paint(material);
+            for index in 0..SEGMENTS {
+                let next = (index + 1) % SEGMENTS;
+                let ring = |height: f32| [at(index, radius * inner, height), at(next, radius * inner, height), at(next, radius * outer, height), at(index, radius * outer, height)];
+                self.cuboid(ring(z[0]), ring(z[1]));
+            }
+        }
+    }
+
     fn frustum(&mut self, center: [f32; 2], z: [f32; 2], radius: [f32; 2], sides: usize) {
         let sides = round_sides(sides, radius[0].max(radius[1]));
         // The small offset keeps vertices off the axes, which dots rely on when zoomed out.
@@ -4595,10 +5028,630 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.cuboid(corners(-0.5), corners(0.5));
             }
         }
+        Shape::SurveyHeavyTankHull => {
+            mesh.survey_skirted_slab(0.49, [-0.47, 0.34], 0.2, [-0.46, -0.07]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.22, 0.27, -0.25], [0.22, 0.3, -0.14]);
+        }
+        Shape::SurveyTankHull => {
+            mesh.survey_skirted_slab(0.4, [-0.48, 0.38], 0.13, [-0.46, -0.09]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.2, 0.36, -0.3], [0.2, 0.385, -0.16]);
+            mesh.paint(Material::Panel);
+            mesh.block([-0.18, -0.44, -0.095], [0.18, -0.3, -0.08]);
+        }
+        Shape::SurveyTank => {
+            mesh.paint(Material::Hull);
+            mesh.lens([0.0, -0.05], -0.1, [0.19, 0.2], 0.19);
+            mesh.paint(Material::Panel);
+            mesh.prism(&ellipse([0.0, -0.05], [0.19, 0.2], 20), [-0.06, -0.045], [0.985, 0.98]);
+            mesh.paint(Material::Glass);
+            mesh.block([0.05, 0.1, -0.04], [0.13, 0.13, 0.04]);
+            mesh.paint(Material::Hull);
+            mesh.body(0.0, &[[0.06, 0.06, 0.05, 0.01], [0.18, 0.04, 0.035, 0.015]], 10);
+            mesh.survey_gun([0.0, 0.15, 0.015], 0.49, 0.028, &[0.28, 0.35]);
+        }
+        Shape::SurveyBotLegs => {
+            mesh.survey_pillar_legs(0.2, 0.06, [0.0, 0.0], 0.07);
+        }
+        Shape::SurveyBot => {
+            // A smooth egg of a body, an array face, and a gun pod flowing off the right side.
+            mesh.paint(Material::Hull);
+            mesh.pod([0.0, 0.0], [-0.04, 0.4], [0.22, 0.19]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&ellipse([0.0, 0.0], [0.22, 0.19], 20), [0.12, 0.145], [1.004, 1.004]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.12, 0.16, 0.2], [0.08, 0.19, 0.3]);
+            mesh.paint(Material::Hull);
+            mesh.body(0.3, &[[-0.1, 0.02, 0.02, 0.18], [-0.04, 0.06, 0.06, 0.18], [0.14, 0.06, 0.06, 0.18], [0.2, 0.04, 0.04, 0.18]], 10);
+            mesh.survey_gun([0.3, 0.18, 0.18], 0.5, 0.028, &[0.28, 0.36]);
+        }
+        Shape::SurveyHeavyWalkerLegs => {
+            mesh.survey_pillar_legs(0.3, 0.09, [0.02, -0.02], 0.11);
+        }
+        Shape::SurveyHeavyWalker => {
+            // One broad egg across both shoulders, gold foil round its waist, a black-glass array
+            // face in front, and a shrouded gun flowing out of each end. Its shield emitters glow on top.
+            mesh.paint(Material::Hull);
+            mesh.pod([0.0, 0.0], [-0.08, 0.34], [0.46, 0.21]);
+            mesh.paint(Material::Panel);
+            mesh.prism(&ellipse([0.0, 0.0], [0.46, 0.21], 20), [0.07, 0.09], [1.004, 1.004]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&ellipse([0.0, 0.0], [0.46, 0.21], 20), [0.18, 0.2], [0.97, 0.965]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.18, 0.18, 0.1], [0.18, 0.205, 0.22]);
+            for x in [-0.38_f32, 0.38] {
+                mesh.survey_gun([x, 0.12, 0.14], 0.48, 0.042, &[0.26, 0.33, 0.4]);
+            }
+            mesh.paint(Material::Glow);
+            for x in [-0.22_f32, 0.22] {
+                mesh.ball([x, -0.04, 0.33], 0.05, 6, 3);
+            }
+        }
+        Shape::SurveyArtilleryHull => {
+            mesh.survey_skirted_slab(0.23, [-0.46, 0.14], 0.08, [-0.46, -0.22]);
+            mesh.paint(Material::Panel);
+            mesh.block([-0.1, -0.42, -0.225], [0.1, -0.28, -0.21]);
+        }
+        Shape::SurveyArtillery => {
+            // A ceramic lens for a cradle, and a long thin barrel ringed with collars, raised to fire.
+            mesh.paint(Material::Hull);
+            mesh.lens([0.0, -0.14], -0.22, [0.13, 0.2], 0.2);
+            mesh.paint(Material::Glass);
+            mesh.block([0.04, 0.02, -0.15], [0.1, 0.045, -0.06]);
+            mesh.paint(Material::Metal);
+            mesh.moving(motion::RECOIL, [0.0, -0.2, -0.06], |mesh| {
+                mesh.beam([0.0, -0.2, -0.06], [0.0, 0.47, 0.14], 0.03, 0.03);
+                for along in [0.3_f32, 0.48, 0.66] {
+                    let at = |t: f32| [0.0, -0.2 + 0.67 * t, -0.06 + 0.2 * t];
+                    mesh.beam(at(along), at(along + 0.04), 0.045, 0.045);
+                }
+                mesh.paint(Material::Hull);
+                mesh.beam([0.0, 0.41, 0.122], [0.0, 0.47, 0.14], 0.042, 0.042);
+            });
+            mesh.flash([0.0, 0.47, 0.14], 0.06);
+        }
+        Shape::SurveyWheeledHull => {
+            mesh.survey_skirted_slab(0.2, [-0.48, 0.48], 0.1, [-0.46, -0.24]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.12, 0.3, -0.24], [0.12, 0.46, -0.225]);
+            mesh.paint(Material::Panel);
+            mesh.block([-0.12, -0.44, -0.245], [0.12, -0.2, -0.23]);
+        }
+        Shape::SurveyTruckAntiAir => {
+            // A black-glass tracking array leaning back on a ceramic lens, a thin rail gun either side.
+            mesh.paint(Material::Hull);
+            mesh.lens([0.0, -0.07], -0.16, [0.13, 0.14], 0.14);
+            mesh.paint(Material::Glass);
+            mesh.cuboid(
+                [Vec3::new(-0.07, -0.02, -0.04), Vec3::new(0.07, -0.02, -0.04), Vec3::new(0.07, 0.01, -0.04), Vec3::new(-0.07, 0.01, -0.04)],
+                [Vec3::new(-0.07, 0.04, 0.14), Vec3::new(0.07, 0.04, 0.14), Vec3::new(0.07, 0.07, 0.14), Vec3::new(-0.07, 0.07, 0.14)],
+            );
+            mesh.paint(Material::Metal);
+            for x in [-0.12_f32, 0.12] {
+                mesh.moving(motion::RECOIL, [x, -0.02, 0.0], |mesh| {
+                    mesh.beam([x, -0.02, 0.0], [x, 0.3, 0.22], 0.022, 0.03);
+                    mesh.paint(Material::Hull);
+                    mesh.beam([x, 0.26, 0.192], [x, 0.3, 0.22], 0.03, 0.036);
+                    mesh.paint(Material::Metal);
+                });
+                mesh.flash([x, 0.3, 0.22], 0.04);
+            }
+        }
+        Shape::SurveyFlakHull => {
+            mesh.survey_skirted_slab(0.22, [-0.5, 0.48], 0.1, [-0.46, -0.2]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.13, 0.4, -0.3], [0.13, 0.475, -0.21]);
+        }
+        Shape::SurveyFlakTurret => {
+            mesh.paint(Material::Hull);
+            mesh.lens([0.0, 0.0], -0.1, [0.26, 0.25], 0.2);
+            mesh.paint(Material::Trim);
+            mesh.prism(&ellipse([0.0, 0.0], [0.26, 0.25], 20), [-0.05, -0.03], [0.99, 0.985]);
+            mesh.paint(Material::Metal);
+            for x in [-0.075_f32, -0.025, 0.025, 0.075] {
+                mesh.moving(motion::RECOIL, [x, 0.04, 0.1], |mesh| {
+                    mesh.beam([x, 0.04, 0.1], [x, 0.36, 0.26], 0.014, 0.014);
+                    mesh.paint(Material::Hull);
+                    mesh.beam([x, 0.32, 0.24], [x, 0.36, 0.26], 0.02, 0.02);
+                    mesh.paint(Material::Metal);
+                });
+            }
+            mesh.flash([0.0, 0.36, 0.26], 0.07);
+            // A black-glass array leaning back behind the guns.
+            mesh.paint(Material::Glass);
+            mesh.cuboid(
+                [Vec3::new(-0.14, -0.2, 0.06), Vec3::new(0.14, -0.2, 0.06), Vec3::new(0.14, -0.16, 0.06), Vec3::new(-0.14, -0.16, 0.06)],
+                [Vec3::new(-0.14, -0.24, 0.28), Vec3::new(0.14, -0.24, 0.28), Vec3::new(0.14, -0.2, 0.28), Vec3::new(-0.14, -0.2, 0.28)],
+            );
+        }
+        Shape::SurveyMissileTruck => {
+            mesh.survey_skirted_slab(0.17, [-0.5, 0.48], 0.08, [-0.46, -0.27]);
+            mesh.paint(Material::Hull);
+            mesh.prism(&rounded_outline(0.14, [0.28, 0.47], 0.06), [-0.27, -0.13], [1.0, 0.9]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.1, 0.455, -0.22], [0.1, 0.475, -0.15]);
+        }
+        Shape::SurveyMissileRack => {
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, -0.1], [-0.27, -0.22], [0.07, 0.06], 8);
+            let (back, front) = ([0.0, -0.4, -0.18], [0.0, 0.2, -0.08]);
+            mesh.paint(Material::Hull);
+            mesh.beam(back, front, 0.1, 0.075);
+            let along = (Vec3::from(front) - Vec3::from(back)).normalize();
+            let up = Vec3::X.cross(along).normalize();
+            // A black-glass lid along its top, and the tubes' mouths dark in its ceramic face.
+            mesh.paint(Material::Glass);
+            let lid = |at: Vec3| at + up * 0.076;
+            mesh.beam(lid(Vec3::from(back) + along * 0.05).to_array(), lid(Vec3::from(front) - along * 0.03).to_array(), 0.07, 0.006);
+            mesh.paint(Material::Metal);
+            for x in [-0.05_f32, 0.0, 0.05] {
+                for lift in [-0.035_f32, 0.035] {
+                    let cap = Vec3::from(front) + Vec3::X * x + up * lift;
+                    mesh.beam(cap.to_array(), (cap + along * 0.02).to_array(), 0.018, 0.022);
+                    mesh.launcher_mouth((cap + along * 0.02).to_array(), 0.025);
+                }
+            }
+        }
+        Shape::SurveyShieldCarrier => {
+            mesh.survey_skirted_slab(0.4, [-0.46, 0.46], 0.16, [-0.46, -0.22]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.22, 0.44, -0.36], [0.22, 0.465, -0.26]);
+        }
+        Shape::SurveyShieldEmitter => {
+            // A ceramic plinth under three stacked rings of light, pulsing, with gold foil round
+            // its foot.
+            mesh.paint(Material::Hull);
+            mesh.prism(&rounded_outline(0.22, [-0.3, 0.14], 0.1), [-0.22, -0.12], [1.0, 0.95]);
+            mesh.paint(Material::Panel);
+            mesh.frustum([0.0, -0.08], [-0.12, -0.1], [0.2, 0.2], 16);
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, -0.08], [-0.1, 0.1], [0.05, 0.04], 8);
+            mesh.paint(Material::Glow);
+            mesh.moving(motion::PULSE, [0.0; 3], |mesh| {
+                for (z, radius) in [(-0.06_f32, 0.3_f32), (0.02, 0.24), (0.09, 0.16)] {
+                    mesh.frustum([0.0, -0.08], [z, z + 0.025], [radius, radius], 16);
+                }
+                mesh.ball([0.0, -0.08, 0.13], 0.04, 8, 4);
+            });
+        }
+        Shape::SurveyCasemateHull => {
+            mesh.survey_skirted_slab(0.27, [-0.48, 0.24], 0.1, [-0.46, -0.16]);
+            mesh.paint(Material::Metal);
+            for x in [-1.0_f32, 1.0] {
+                mesh.beam([x * 0.14, -0.42, -0.36], [x * 0.2, -0.45, -0.45], 0.03, 0.02);
+            }
+        }
+        Shape::SurveyHeavyArtillery => {
+            mesh.paint(Material::Hull);
+            mesh.lens([0.0, -0.16], -0.16, [0.18, 0.26], 0.22);
+            mesh.paint(Material::Panel);
+            mesh.prism(&ellipse([0.0, -0.16], [0.18, 0.26], 20), [-0.12, -0.105], [0.985, 0.98]);
+            mesh.paint(Material::Glass);
+            mesh.block([0.06, 0.06, -0.1], [0.13, 0.085, 0.0]);
+            mesh.paint(Material::Metal);
+            mesh.moving(motion::RECOIL, [0.0, 0.0, -0.02], |mesh| {
+                mesh.beam([0.0, 0.0, -0.02], [0.0, 0.48, 0.16], 0.04, 0.04);
+                for along in [0.25_f32, 0.42, 0.59, 0.76] {
+                    let at = |t: f32| [0.0, 0.48 * t, -0.02 + 0.18 * t];
+                    mesh.beam(at(along), at(along + 0.04), 0.06, 0.06);
+                }
+                mesh.paint(Material::Hull);
+                mesh.beam([0.0, 0.43, 0.141], [0.0, 0.48, 0.16], 0.056, 0.056);
+            });
+            mesh.flash([0.0, 0.48, 0.16], 0.07);
+        }
+        Shape::SurveyGrenadierWalker => {
+            mesh.paint(Material::Hull);
+            mesh.pod([0.0, 0.02], [-0.04, 0.26], [0.3, 0.18]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&ellipse([0.0, 0.02], [0.3, 0.18], 20), [0.06, 0.085], [1.004, 1.004]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.12, 0.17, 0.08], [0.12, 0.2, 0.17]);
+            mesh.paint(Material::Hull);
+            for x in [-0.4_f32, 0.4] {
+                mesh.pod([x, 0.02], [0.0, 0.18], [0.07, 0.12]);
+            }
+            // A smooth ceramic launcher pod over its back, the four tubes' mouths dark in its face.
+            mesh.moving(motion::RECOIL, [0.0, -0.1, 0.3], |mesh| {
+                mesh.paint(Material::Hull);
+                mesh.cuboid(
+                    [Vec3::new(-0.29, -0.32, 0.18), Vec3::new(0.29, -0.32, 0.18), Vec3::new(0.29, 0.1, 0.33), Vec3::new(-0.29, 0.1, 0.33)],
+                    [Vec3::new(-0.27, -0.3, 0.32), Vec3::new(0.27, -0.3, 0.32), Vec3::new(0.27, 0.12, 0.46), Vec3::new(-0.27, 0.12, 0.46)],
+                );
+                mesh.paint(Material::Metal);
+                for x in [-0.21_f32, -0.07, 0.07, 0.21] {
+                    mesh.body(x, &[[0.1, 0.05, 0.05, 0.42], [0.14, 0.05, 0.05, 0.432]], 8);
+                }
+            });
+            for x in [-0.21_f32, -0.07, 0.07, 0.21] {
+                mesh.flash([x, 0.14, 0.44], 0.055);
+            }
+        }
+        Shape::SurveySiegeWalker => {
+            mesh.paint(Material::Hull);
+            mesh.pod([0.0, -0.02], [-0.06, 0.34], [0.3, 0.25]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&ellipse([0.0, -0.02], [0.3, 0.25], 20), [0.1, 0.125], [1.004, 1.004]);
+            mesh.paint(Material::Panel);
+            mesh.prism(&ellipse([0.0, -0.02], [0.3, 0.25], 20), [0.04, 0.055], [0.99, 0.99]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.22, 0.2, 0.14], [0.02, 0.225, 0.24]);
+            mesh.paint(Material::Hull);
+            mesh.body(0.18, &[[-0.2, 0.03, 0.03, 0.38], [-0.12, 0.1, 0.09, 0.38], [0.04, 0.1, 0.09, 0.38], [0.12, 0.07, 0.065, 0.38]], 10);
+            mesh.survey_gun([0.18, 0.1, 0.38], 0.5, 0.06, &[0.2, 0.28, 0.36]);
+        }
+        Shape::SurveyEngineerHull => {
+            mesh.survey_skirted_slab(0.47, [-0.46, 0.44], 0.16, [-0.46, -0.18]);
+            mesh.paint(Material::Panel);
+            mesh.block([-0.2, -0.42, -0.185], [0.2, -0.16, -0.17]);
+        }
+        Shape::SurveyCombatEngineerHull => {
+            mesh.survey_skirted_slab(0.39, [-0.5, 0.36], 0.13, [-0.46, -0.18]);
+            mesh.paint(Material::Metal);
+            for x in [-0.3_f32, 0.3] {
+                mesh.beam([x, 0.2, -0.36], [x, 0.41, -0.42], 0.025, 0.025);
+            }
+            mesh.paint(Material::Hull);
+            mesh.prism(&rounded_outline(0.46, [0.4, 0.49], 0.04), [-0.5, -0.31], [1.0, 1.0]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&rounded_outline(0.462, [0.398, 0.492], 0.04), [-0.36, -0.34], [1.0, 1.0]);
+        }
+        Shape::SurveyLandScout => {
+            mesh.survey_skirted_slab(0.2, [-0.46, 0.46], 0.1, [-0.46, -0.24]);
+            mesh.paint(Material::Hull);
+            mesh.prism(&rounded_outline(0.13, [-0.12, 0.17], 0.07), [-0.24, -0.12], [1.0, 0.9]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.1, 0.16, -0.21], [0.1, 0.175, -0.15]);
+            // A black-glass array on a mast, turning as it scans.
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, -0.3], [-0.24, 0.18], [0.02, 0.016], 6);
+            mesh.moving(motion::SPIN, [0.0, -0.3, 0.0], |mesh| {
+                mesh.paint(Material::Glass);
+                mesh.cuboid(
+                    [Vec3::new(-0.2, -0.32, 0.16), Vec3::new(0.2, -0.32, 0.16), Vec3::new(0.2, -0.29, 0.16), Vec3::new(-0.2, -0.29, 0.16)],
+                    [Vec3::new(-0.2, -0.28, 0.32), Vec3::new(0.2, -0.28, 0.32), Vec3::new(0.2, -0.25, 0.32), Vec3::new(-0.2, -0.25, 0.32)],
+                );
+                mesh.paint(Material::Panel);
+                mesh.block([-0.21, -0.335, 0.15], [0.21, -0.245, 0.165]);
+            });
+        }
+        Shape::SurveyHoverHull => {
+            // A sealed oval: a gunmetal skirt with a ring of light where it meets the water or the
+            // ground, the ceramic deck over it with the team's band, and black-glass vents astern.
+            let outline = rounded_outline(0.36, [-0.5, 0.5], 0.22);
+            mesh.paint(Material::Glow);
+            mesh.prism(&outline, [-0.5, -0.47], [0.9, 0.92]);
+            mesh.paint(Material::Metal);
+            mesh.prism(&outline, [-0.47, -0.36], [0.92, 1.0]);
+            mesh.paint(Material::Hull);
+            mesh.prism(&outline, [-0.36, -0.25], [0.98, 0.98]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&outline, [-0.25, -0.22], [0.985, 0.985]);
+            mesh.paint(Material::Hull);
+            mesh.prism(&outline, [-0.22, -0.1], [0.98, 0.86]);
+            mesh.paint(Material::Glass);
+            for x in [-0.15_f32, 0.15] {
+                mesh.block([x - 0.08, -0.44, -0.2], [x + 0.08, -0.3, -0.105]);
+            }
+            mesh.paint(Material::Panel);
+            mesh.block([-0.2, 0.1, -0.11], [0.2, 0.3, -0.095]);
+        }
+        Shape::SurveyFrigate => {
+            mesh.survey_hull(&side(&[[0.118, -0.5]], [0.118, 0.18], [0.093, 0.41], 4), 0.06);
+            mesh.survey_teardrop(0.075, [-0.27, 0.1], 0.0);
+            mesh.survey_mast(-0.05, -0.02, 0.38, 0.05);
+            // A gold-foiled helipad on the stern.
+            mesh.paint(Material::Panel);
+            mesh.frustum([0.0, -0.345], [-0.2, -0.19], [0.09, 0.09], 16);
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.0, -0.345], [-0.19, -0.186], [0.05, 0.05], 16);
+        }
+        Shape::SurveyDestroyer => {
+            mesh.survey_hull(&side(&[[0.076, -0.5]], [0.076, 0.087], [0.065, 0.348], 5), 0.1);
+            // One long, low sealed deckhouse instead of funnels, rising to the bridge forward.
+            mesh.survey_teardrop(0.058, [-0.32, 0.22], 0.04);
+            mesh.survey_mast(0.08, 0.05, 0.42, 0.04);
+            mesh.paint(Material::Metal);
+            for x in [-0.058_f32, 0.058] {
+                mesh.beam([x, -0.4, -0.17], [x, -0.32, -0.17], 0.013, 0.013);
+            }
+        }
+        Shape::SurveyCruiser => {
+            mesh.survey_hull(&side(&[[0.105, -0.5], [0.125, -0.2]], [0.125, 0.2], [0.09, 0.4], 4), 0.08);
+            mesh.survey_teardrop(0.09, [-0.24, 0.11], 0.0);
+            // Its cruise missile cells, under dark hatches in a gold-foiled deck, forward.
+            for (y0, y1, z) in [(0.12_f32, 0.28_f32, -0.16_f32)] {
+                mesh.paint(Material::Panel);
+                mesh.block([-0.075, y0, z], [0.075, y1, z + 0.03]);
+                mesh.paint(Material::Metal);
+                for x in [-0.04_f32, 0.0, 0.04] {
+                    mesh.block([x - 0.014, y0 + 0.02, z + 0.03], [x + 0.014, y1 - 0.02, z + 0.035]);
+                    mesh.launcher_mouth([x, (y0 + y1) * 0.5, z + 0.035], 0.03);
+                }
+            }
+            mesh.sealed(|mesh| {
+                for foot in missile_defense_mounts(Shape::SurveyCruiser) {
+                    mesh.missile_defense_mount(*foot, MISSILE_DEFENSE_WIDTH / 40.0);
+                }
+            });
+            mesh.survey_teardrop(0.05, [-0.08, 0.08], 0.16);
+            // Sponsons with a black-glass radar dome on each: from above still a cross.
+            mesh.paint(Material::Hull);
+            mesh.block([-0.2, -0.06, -0.26], [0.2, 0.06, -0.21]);
+            for x in [-0.175_f32, 0.175] {
+                mesh.paint(Material::Metal);
+                mesh.frustum([x, 0.0], [-0.21, -0.1], [0.03, 0.025], 6);
+                mesh.paint(Material::Glass);
+                mesh.ball([x, 0.0, -0.04], 0.08, 7, 4);
+            }
+            mesh.survey_mast(-0.12, 0.0, 0.4, 0.06);
+        }
+        Shape::SurveyBattleship => {
+            mesh.survey_hull(&side(&[[0.136, -0.5], [0.163, -0.39]], [0.163, 0.24], [0.152, 0.457], 5), 0.06);
+            // One great sealed citadel amidships, stepped once, clear of the turrets.
+            mesh.survey_teardrop(0.12, [-0.25, 0.06], -0.02);
+            mesh.survey_teardrop(0.08, [-0.2, 0.03], 0.1);
+            mesh.sealed(|mesh| {
+                for foot in missile_defense_mounts(Shape::SurveyBattleship) {
+                    mesh.missile_defense_mount(*foot, MISSILE_DEFENSE_WIDTH / 92.0);
+                }
+            });
+            mesh.survey_mast(-0.06, 0.07, 0.46, 0.06);
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 0.109], [-0.16, -0.11], [0.085, 0.085], 12);
+        }
+        Shape::SurveyBattlecruiser => {
+            mesh.survey_hull(&side(&[[0.077, -0.5]], [0.087, 0.14], [0.07, 0.384], 5), 0.0);
+            // A sealed teardrop tower, swept forward to a point, and no funnels.
+            mesh.survey_teardrop(0.082, [-0.27, 0.1], -0.04);
+            mesh.survey_teardrop(0.06, [-0.19, 0.08], 0.09);
+            mesh.survey_mast(-0.03, 0.08, 0.44, 0.045);
+            mesh.paint(Material::Hull);
+            mesh.block([-0.035, -0.15, -0.06], [0.035, -0.07, 0.03]);
+            mesh.sealed(|mesh| {
+                for foot in missile_defense_mounts(Shape::SurveyBattlecruiser) {
+                    mesh.missile_defense_mount(*foot, MISSILE_DEFENSE_WIDTH / 86.0);
+                }
+            });
+            for x in [-0.105_f32, 0.105] {
+                mesh.paint(Material::Hull);
+                mesh.prism(&rounded_outline(0.035, [-0.1, 0.06], 0.025).iter().map(|[px, py]| [px + x, *py]).collect::<Vec<_>>(), [-0.3, -0.15], [1.0, 0.9]);
+                mesh.paint(Material::Metal);
+                for tube in [-0.014_f32, 0.014] {
+                    mesh.beam([x + tube, -0.02, -0.152], [x + tube, 0.07, -0.152], 0.01, 0.01);
+                }
+            }
+            // The barbettes its turrets stand on.
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, 27.0 / 86.0], [-0.16, -0.15], [0.085, 0.085], 12);
+            mesh.frustum([0.0, -31.0 / 86.0], [-0.2, -0.19], [0.085, 0.085], 12);
+        }
+        Shape::SurveySubmarine => {
+            let outline = rounded_outline(0.09, [-0.5, 0.44], 0.08);
+            mesh.paint(Material::Hull);
+            mesh.prism(&outline, [-0.5, -0.32], [0.55, 1.0]);
+            mesh.prism(&outline, [-0.32, -0.25], [1.0, 0.7]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&outline, [-0.335, -0.322], [0.97, 0.998]);
+            // A smooth black-glass sail.
+            mesh.paint(Material::Glass);
+            mesh.prism(&rounded_outline(0.035, [0.02, 0.21], 0.03), [-0.27, -0.08], [1.0, 0.8]);
+            mesh.paint(Material::Hull);
+            mesh.block([-0.1, 0.1, -0.13], [0.1, 0.14, -0.115]);
+            mesh.block([-0.18, 0.3, -0.34], [0.18, 0.37, -0.325]);
+            mesh.block([-0.15, -0.47, -0.38], [0.15, -0.4, -0.365]);
+            mesh.block([-0.008, -0.47, -0.33], [0.008, -0.39, -0.21]);
+            mesh.paint(Material::Metal);
+            for x in [-0.028_f32, 0.028] {
+                mesh.body(x, &[[0.38, 0.016, 0.016, -0.31], [0.47, 0.016, 0.016, -0.31]], 6);
+                mesh.launcher_mouth([x, 0.47, -0.31], 0.016);
+            }
+        }
+        Shape::SurveyMissileSubmarine => {
+            let outline = rounded_outline(0.084, [-0.5, 0.46], 0.07);
+            mesh.paint(Material::Hull);
+            mesh.prism(&outline, [-0.5, -0.3], [0.55, 1.0]);
+            mesh.prism(&outline, [-0.3, -0.23], [1.0, 0.75]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&outline, [-0.315, -0.302], [0.97, 0.998]);
+            let deck = rounded_outline(0.13, [-0.42, 0.15], 0.06);
+            mesh.paint(Material::Hull);
+            mesh.prism(&deck, [-0.34, -0.21], [0.85, 1.0]);
+            mesh.paint(Material::Panel);
+            mesh.prism(&rounded_outline(0.12, [-0.41, 0.14], 0.055), [-0.21, -0.2], [1.0, 1.0]);
+            mesh.paint(Material::Glass);
+            mesh.prism(&rounded_outline(0.036, [0.16, 0.36], 0.03), [-0.25, -0.04], [1.0, 0.8]);
+            mesh.paint(Material::Hull);
+            mesh.block([-0.095, 0.24, -0.09], [0.095, 0.28, -0.075]);
+            mesh.block([-0.008, -0.47, -0.3], [0.008, -0.4, -0.17]);
+            for y in [-0.35_f32, -0.23, -0.11] {
+                mesh.paint(Material::Metal);
+                mesh.block([-0.075, y - 0.05, -0.2], [0.075, y + 0.05, -0.192]);
+                mesh.paint(Material::Glow);
+                mesh.block([-0.055, y - 0.036, -0.192], [0.055, y + 0.036, -0.186]);
+                mesh.launcher_mouth([0.0, y, -0.186], 0.05);
+            }
+            mesh.paint(Material::Glow);
+            mesh.weapon = 1;
+            for y in [-0.025_f32, 0.035] {
+                for x in [-0.045_f32, 0.045] {
+                    mesh.block([x - 0.024, y - 0.022, -0.2], [x + 0.024, y + 0.022, -0.19]);
+                    mesh.launcher_mouth([x, y, -0.19], 0.024);
+                }
+            }
+        }
+        Shape::SurveyEscortCorvette => {
+            mesh.survey_hull(&side(&[[0.087, -0.5]], [0.087, 0.133], [0.06, 0.383], 4), 0.08);
+            mesh.paint(Material::Hull);
+            for sign in [-1.0_f32, 1.0] {
+                let outrigger = rounded_outline(0.04, [-0.4, 0.23], 0.035).iter().map(|[x, y]| [x + 0.213 * sign, *y]).collect::<Vec<_>>();
+                mesh.prism(&outrigger, [-0.4, -0.24], [0.8, 1.0]);
+            }
+            mesh.paint(Material::Panel);
+            mesh.block([-0.24, -0.3, -0.25], [0.24, 0.033, -0.205]);
+            mesh.survey_teardrop(0.065, [-0.27, 0.15], 0.0);
+            // The shield emitter: rings of light stacked on a tall mast, over the cross deck.
+            mesh.paint(Material::Metal);
+            mesh.frustum([0.0, -0.133], [0.0, 0.3], [0.03, 0.022], 8);
+            mesh.paint(Material::Glow);
+            for (z, radius) in [(0.3_f32, 0.13_f32), (0.37, 0.11), (0.44, 0.08)] {
+                mesh.frustum([0.0, -0.133], [z, z + 0.035], [radius, radius], 16);
+            }
+            mesh.ball([0.0, -0.133, 0.48], 0.02, 6, 3);
+        }
+        Shape::SurveyTorpedoBoat => {
+            mesh.survey_hull(&[[0.208, -0.5], [0.208, -0.167], [0.015, 0.5]], 0.05);
+            mesh.paint(Material::Hull);
+            mesh.prism(&rounded_outline(0.1, [-0.38, -0.14], 0.06), [-0.2, -0.08], [1.0, 0.85]);
+            mesh.paint(Material::Glass);
+            mesh.prism(&rounded_outline(0.07, [-0.3, -0.16], 0.04), [-0.08, -0.04], [1.0, 0.8]);
+            mesh.paint(Material::Metal);
+            for x in [-0.17_f32, 0.17] {
+                mesh.body(x, &[[-0.46, 0.03, 0.03, -0.19], [-0.2, 0.03, 0.03, -0.19]], 6);
+            }
+            mesh.paint(Material::Panel);
+            mesh.prism(&[[-0.1, 0.0], [0.0, 0.1], [0.0, 0.33]], [-0.2, -0.15], [1.0, 1.0]);
+            mesh.prism(&[[0.0, 0.1], [0.1, 0.0], [0.0, 0.33]], [-0.2, -0.15], [1.0, 1.0]);
+            mesh.survey_mast(-0.26, -0.06, 0.2, 0.03);
+        }
+        Shape::SurveyNavalTurret => {
+            mesh.sealed(|mesh| mesh.turret([0.0, 0.0], [0.0, 0.09], 0.095, 2, 0.06, false));
+            mesh.paint(Material::Trim);
+            mesh.frustum([0.0, 0.0], [0.035, 0.05], [0.0905, 0.088], 12);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.05, 0.06, 0.06], [0.05, 0.076, 0.085]);
+        }
+        Shape::SurveyDeckGun => {
+            mesh.sealed(|mesh| mesh.turret([0.0, 0.0], [0.0, 0.15], 0.1, 1, 0.17, false));
+            mesh.paint(Material::Trim);
+            mesh.frustum([0.0, 0.0], [0.06, 0.08], [0.094, 0.09], 12);
+            mesh.paint(Material::Glass);
+            mesh.block([0.02, 0.06, 0.1], [0.07, 0.085, 0.14]);
+        }
+        Shape::SurveyShipAntiAir => mesh.sealed(|mesh| mesh.anti_air_gun([0.0, 0.0, 0.0], SHIP_MOUNT_SHARE)),
+        Shape::SurveyShipSam => mesh.sealed(|mesh| mesh.sam_rack([0.0, 0.0, 0.0], SHIP_MOUNT_SHARE)),
+        Shape::SurveyLaserTurret => {
+            mesh.paint(Material::Hull);
+            mesh.frustum([0.0, 0.0], [0.0, 0.065], [0.08, 0.068], 12);
+            mesh.paint(Material::Trim);
+            mesh.frustum([0.0, 0.0], [0.03, 0.042], [0.0745, 0.072], 12);
+            mesh.paint(Material::Hull);
+            mesh.prism(&rounded_outline(0.045, [-0.065, 0.05], 0.03), [0.065, 0.115], [1.0, 0.9]);
+            mesh.paint(Material::Metal);
+            mesh.beam([0.0, 0.04, 0.09], [0.0, 0.21, 0.09], 0.013, 0.013);
+            for y in [0.08_f32, 0.12, 0.16] {
+                mesh.block([-0.028, y, 0.068], [0.028, y + 0.012, 0.112]);
+            }
+            mesh.paint(Material::Glow);
+            mesh.block([-0.02, LASER_LENS[0] - 0.0125, LASER_LENS[1] - 0.02], [0.02, LASER_LENS[0] + 0.0125, LASER_LENS[1] + 0.02]);
+            mesh.flash([0.0, LASER_LENS[0] + 0.0225, LASER_LENS[1]], 0.035);
+        }
+        Shape::SurveyAircraft => {
+            mesh.survey_wing_body(&[[-0.48, 0.08, 0.035, 0.0], [-0.15, 0.1, 0.05, 0.0], [0.15, 0.07, 0.045, 0.0], [0.38, 0.035, 0.025, -0.005], [0.5, 0.005, 0.005, -0.01]], [0.06, 0.42], [-0.46, 0.12], [-0.46, -0.36], [0.018, 0.004], 0.0, &[[0.08, 0.02, 0.012, 0.04], [0.18, 0.04, 0.025, 0.045], [0.3, 0.008, 0.006, 0.03]]);
+            mesh.paint(Material::Metal);
+            for x in [-0.1_f32, 0.1] {
+                mesh.moving(motion::RECOIL, [x, 0.06, -0.02], |mesh| mesh.beam([x, 0.06, -0.02], [x, 0.3, -0.02], 0.01, 0.01));
+                mesh.flash([x, 0.31, -0.02], 0.025);
+            }
+        }
+        Shape::SurveyScout => {
+            mesh.survey_wing_body(&[[-0.5, 0.03, 0.02, 0.02], [-0.2, 0.05, 0.04, 0.01], [0.15, 0.06, 0.045, 0.0], [0.4, 0.04, 0.03, -0.01], [0.5, 0.008, 0.008, -0.02]], [0.04, 0.5], [-0.06, 0.08], [-0.03, 0.04], [0.012, 0.005], 0.03, &[[0.16, 0.025, 0.018, 0.035], [0.3, 0.02, 0.014, 0.03]]);
+            mesh.paint(Material::Glass);
+            mesh.block([-0.03, -0.1, -0.05], [0.03, 0.1, -0.04]);
+        }
+        Shape::SurveyBomber => {
+            mesh.survey_wing_body(&[[-0.46, 0.1, 0.05, 0.02], [-0.2, 0.14, 0.09, 0.01], [0.1, 0.14, 0.11, 0.0], [0.35, 0.1, 0.08, -0.01], [0.48, 0.04, 0.03, -0.02]], [0.08, 0.48], [-0.42, 0.18], [-0.4, -0.22], [0.035, 0.008], 0.02, &[[0.28, 0.05, 0.025, 0.07], [0.37, 0.06, 0.035, 0.065], [0.45, 0.025, 0.015, 0.035]]);
+            mesh.launcher_mouth([0.0, 0.05, -0.12], 0.06);
+            mesh.paint(Material::Glow);
+            for x in [-0.22_f32, 0.22] {
+                mesh.block([x - 0.05, -0.32, 0.0], [x + 0.05, -0.3, 0.025]);
+            }
+        }
+        Shape::SurveyAirSuperiority => {
+            mesh.survey_wing_body(&[[-0.48, 0.09, 0.035, 0.01], [-0.18, 0.1, 0.05, 0.01], [0.12, 0.06, 0.04, 0.0], [0.38, 0.03, 0.022, -0.01], [0.5, 0.005, 0.005, -0.015]], [0.06, 0.44], [-0.48, 0.2], [-0.48, -0.4], [0.016, 0.004], 0.0, &[[0.2, 0.018, 0.012, 0.03], [0.3, 0.032, 0.02, 0.035], [0.42, 0.005, 0.004, 0.02]]);
+            mesh.paint(Material::Metal);
+            for x in [-0.05_f32, 0.05] {
+                mesh.moving(motion::RECOIL, [x, 0.1, -0.01], |mesh| mesh.beam([x, 0.1, -0.01], [x, 0.3, -0.012], 0.009, 0.009));
+                mesh.flash([x, 0.31, -0.012], 0.022);
+            }
+        }
+        Shape::SurveyFighterBomber => {
+            mesh.survey_wing_body(&[[-0.46, 0.09, 0.04, 0.0], [-0.1, 0.11, 0.055, 0.0], [0.2, 0.07, 0.045, 0.0], [0.4, 0.035, 0.03, -0.01], [0.5, 0.006, 0.006, -0.015]], [0.06, 0.4], [-0.46, 0.18], [-0.44, -0.28], [0.02, 0.005], 0.0, &[[0.14, 0.03, 0.02, 0.045], [0.24, 0.04, 0.03, 0.045], [0.34, 0.02, 0.015, 0.03]]);
+            mesh.paint(Material::Metal);
+            for x in [-0.3_f32, -0.18, 0.18, 0.3] {
+                mesh.body(x, &[[-0.24, 0.008, 0.008, -0.04], [-0.18, 0.024, 0.024, -0.04], [-0.02, 0.024, 0.024, -0.04], [0.04, 0.01, 0.01, -0.04]], 6);
+            }
+            mesh.launcher_mouth([0.0, -0.05, -0.07], 0.04);
+            mesh.weapon = 1;
+            for x in [-0.062_f32, 0.062] {
+                mesh.moving(motion::RECOIL, [x, 0.2, 0.0], |mesh| mesh.beam([x, 0.16, 0.005], [x, 0.4, -0.005], 0.012, 0.012));
+                mesh.flash([x, 0.415, -0.005], 0.025);
+            }
+        }
+        Shape::SurveyTorpedoBomber => {
+            mesh.launcher_mouth([0.0, 0.0, -0.1], 0.04);
+            mesh.survey_wing_body(&[[-0.3, 0.07, 0.04, 0.03], [0.0, 0.09, 0.06, 0.02], [0.3, 0.075, 0.06, 0.01], [0.44, 0.04, 0.03, 0.0], [0.5, 0.012, 0.012, -0.005]], [0.06, 0.5], [-0.2, 0.14], [-0.1, 0.06], [0.026, 0.008], 0.03, &[[0.3, 0.04, 0.025, 0.06], [0.4, 0.045, 0.03, 0.055], [0.46, 0.018, 0.014, 0.03]]);
+            mesh.paint(Material::Metal);
+            mesh.body(0.0, &[[-0.42, 0.006, 0.006, -0.1], [-0.36, 0.038, 0.038, -0.1], [0.16, 0.038, 0.038, -0.1], [0.2, 0.034, 0.034, -0.1]], 6);
+            mesh.paint(Material::Hull);
+            mesh.body(0.0, &[[0.2, 0.034, 0.034, -0.1], [0.28, 0.008, 0.008, -0.1]], 6);
+            mesh.paint(Material::Metal);
+            mesh.beam([0.0, -0.06, -0.06], [0.0, -0.06, -0.02], 0.01, 0.03);
+            mesh.beam([0.0, 0.12, -0.06], [0.0, 0.12, -0.02], 0.01, 0.03);
+        }
+        Shape::SurveyStrategicBomber => {
+            mesh.survey_wing_body(&[[-0.46, 0.12, 0.05, 0.02], [-0.2, 0.15, 0.08, 0.01], [0.1, 0.12, 0.08, 0.0], [0.35, 0.07, 0.05, -0.01], [0.5, 0.01, 0.01, -0.025]], [0.08, 0.5], [-0.46, 0.25], [-0.46, -0.34], [0.04, 0.008], 0.02, &[[0.32, 0.03, 0.015, 0.045], [0.39, 0.04, 0.022, 0.04], [0.45, 0.02, 0.01, 0.02]]);
+            mesh.paint(Material::Glow);
+            for x in [-0.3_f32, -0.16, 0.16, 0.3] {
+                mesh.block([x - 0.04, -0.44, 0.0], [x + 0.04, -0.42, 0.03]);
+            }
+            mesh.paint(Material::Panel);
+            mesh.block([-0.04, -0.2, -0.05], [0.04, 0.16, -0.035]);
+            mesh.launcher_mouth([0.0, -0.02, -0.095], 0.04);
+            mesh.sealed(|mesh| mesh.dorsal_turret([0.0, -0.4, 0.075], 0.03, true, Material::Trim));
+        }
+        Shape::SurveySpyPlane => {
+            mesh.survey_wing_body(&[[-0.5, 0.04, 0.02, 0.0], [-0.2, 0.07, 0.035, 0.0], [0.2, 0.05, 0.03, 0.0], [0.42, 0.025, 0.018, -0.005], [0.5, 0.004, 0.004, -0.01]], [0.04, 0.34], [-0.42, 0.15], [-0.42, -0.28], [0.014, 0.005], 0.0, &[[0.24, 0.02, 0.012, 0.025], [0.32, 0.024, 0.016, 0.025], [0.38, 0.008, 0.006, 0.018]]);
+            mesh.paint(Material::Glass);
+            mesh.wings(0.05, 0.3, [-0.3, 0.05], [-0.38, -0.22], [0.016, 0.006], 0.0);
+        }
+        Shape::SurveyGunship => {
+            mesh.sealed(|mesh| build_shape(Shape::Gunship, mesh));
+            mesh.duct_ring([0.0, 0.0], [0.11, 0.17], 0.49);
+        }
+        Shape::SurveyHeavyGunship => {
+            mesh.sealed(|mesh| build_shape(Shape::HeavyGunship, mesh));
+            for y in [-0.26_f32, 0.24] {
+                mesh.duct_ring([0.0, y], [0.1, 0.16], 0.235);
+            }
+        }
+        Shape::SurveyTransport => {
+            mesh.sealed(|mesh| build_shape(Shape::Transport, mesh));
+            for x in [-0.34_f32, 0.34] {
+                mesh.duct_ring([x, 0.0], [0.08, 0.12], 0.155);
+            }
+        }
+        Shape::SurveyTransportT2 => mesh.sealed(|mesh| build_shape(Shape::TransportT2, mesh)),
+        Shape::SurveyTransportT3 => mesh.sealed(|mesh| build_shape(Shape::TransportT3, mesh)),
+        Shape::SurveyChinTurret => mesh.sealed(|mesh| build_shape(Shape::ChinTurret, mesh)),
+        Shape::SurveyDorsalTurret => mesh.sealed(|mesh| build_shape(Shape::DorsalTurret, mesh)),
+        Shape::SurveyHeavyTank => {
+            // A broad low lens, the gun flowing out of its front, an array face beside it.
+            mesh.paint(Material::Hull);
+            mesh.lens([0.0, -0.08], -0.07, [0.25, 0.27], 0.2);
+            mesh.paint(Material::Panel);
+            mesh.prism(&ellipse([0.0, -0.08], [0.25, 0.27], 20), [-0.035, -0.02], [0.985, 0.98]);
+            mesh.paint(Material::Glass);
+            mesh.block([0.07, 0.13, -0.02], [0.17, 0.165, 0.06]);
+            mesh.paint(Material::Hull);
+            mesh.body(-0.02, &[[0.1, 0.08, 0.06, 0.04], [0.24, 0.05, 0.045, 0.045]], 10);
+            mesh.survey_gun([-0.02, 0.2, 0.045], 0.5, 0.034, &[0.3, 0.37]);
+        }
         Shape::Halo => {
             // A flat ring of light, and a short tick on its rim in the team's color, all of which
             // turn about the middle.
-            const SEGMENTS: usize = 24;
+            const SEGMENTS: usize = 16;
             const INNER: f32 = 0.43;
             let at = |index: usize, radius: f32, z: f32| {
                 let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
@@ -4624,6 +5677,40 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.block([edge, -edge, -0.5], [0.5, edge, 0.5]);
         }
     }
+}
+
+/// An ellipse `radius` across and along about `center`, in `sides` points.
+fn ellipse(center: [f32; 2], radius: [f32; 2], sides: usize) -> Vec<[f32; 2]> {
+    (0..sides)
+        .map(|index| {
+            let angle = index as f32 / sides as f32 * std::f32::consts::TAU;
+            [center[0] + angle.cos() * radius[0], center[1] + angle.sin() * radius[1]]
+        })
+        .collect()
+}
+
+/// A teardrop outline, `half` either side, round at `y[0]` and drawn to a point at `y[1]`.
+fn teardrop(half: f32, y: [f32; 2]) -> Vec<[f32; 2]> {
+    let round = y[0] + half;
+    let mut outline = vec![[0.0, y[1]]];
+    for step in 0..=10 {
+        let angle = -std::f32::consts::PI * step as f32 / 10.0;
+        outline.push([angle.cos() * half, round + angle.sin() * half]);
+    }
+    outline
+}
+
+/// A flat outline `half` either side of the middle and from `y[0]` to `y[1]` along, with its
+/// corners rounded to `corner`: the Survey Directorate's sealed slabs.
+fn rounded_outline(half: f32, y: [f32; 2], corner: f32) -> Vec<[f32; 2]> {
+    let mut outline = Vec::new();
+    for (cx, cy, from) in [(half - corner, y[1] - corner, 0.0_f32), (corner - half, y[1] - corner, 90.0), (corner - half, y[0] + corner, 180.0), (half - corner, y[0] + corner, 270.0)] {
+        for step in 0..=4 {
+            let angle = (from + step as f32 * 22.5).to_radians();
+            outline.push([cx + angle.cos() * corner, cy + angle.sin() * corner]);
+        }
+    }
+    outline
 }
 
 /// Whether a shape is shaded darker where its parts crowd one another (`Some`), and if so
@@ -5030,9 +6117,9 @@ pub(super) const LASER_LENS: [f32; 2] = [0.2125, 0.09];
 /// stops missiles twice as often as a ship with one.
 pub(super) const fn missile_defense_mounts(shape: Shape) -> &'static [[f32; 3]] {
     match shape {
-        Shape::Cruiser => &[[-0.05, -0.165, 0.0], [0.05, -0.165, 0.0]],
-        Shape::Battleship => &[[-0.05, -0.135, 0.08], [0.05, -0.135, 0.08]],
-        Shape::Battlecruiser => &[[0.0, -0.11, 0.03]],
+        Shape::Cruiser | Shape::SurveyCruiser => &[[-0.05, -0.165, 0.0], [0.05, -0.165, 0.0]],
+        Shape::Battleship | Shape::SurveyBattleship => &[[-0.05, -0.135, 0.08], [0.05, -0.135, 0.08]],
+        Shape::Battlecruiser | Shape::SurveyBattlecruiser => &[[0.0, -0.11, 0.03]],
         _ => &[],
     }
 }

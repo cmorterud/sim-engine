@@ -1739,7 +1739,20 @@ pub fn build_unit_instances(
             let working_on = work.get(next_work).filter(|link| link.builder == unit.id);
             // The color its player was given, or with ally colors shared, its team's or the allies'.
             let color = palette.unit(unit.team, unit.owner, unit.ally).trim;
-            let look = looks.get(usize::from(unit.blueprint));
+            // A faction draws its own models in place of the shared ones, where it has them.
+            let shared = looks.get(usize::from(unit.blueprint));
+            let faction_look;
+            let look = if style(unit.faction) == STYLE_SURVEY {
+                faction_look = shared.map(|look| UnitLook {
+                    shape: look.shape.survey_shape(),
+                    base: look.base.map(Shape::survey_shape),
+                    turrets: look.turrets.map(|mount| mount.map(|mount| TurretMount { shape: mount.shape.survey_shape(), ..mount })),
+                    ..*look
+                });
+                faction_look.as_ref()
+            } else {
+                shared
+            };
             let tint = look.and_then(|look| look.tint);
             let hull = hull_color(unit.faction);
             let glow = glowing(tint.unwrap_or(color));
@@ -3122,9 +3135,11 @@ mod tests {
             drawn.faction = faction;
             let mut out = InstanceBatches::default();
             build_unit_instances(&[], &[drawn], 0.0, [0.0; 3], &[], &looks, &[], &Palette::default(), &mut Motion::new(), &mut out);
-            (out, unit_look(key).shape)
+            let shape = unit_look(key).shape;
+            (out, if faction == DIRECTORATE { shape.survey_shape() } else { shape })
         };
         let (survey, shape) = draw("t2_heavy_tank", DIRECTORATE);
+        assert_eq!(shape, Shape::SurveyHeavyTank, "the Directorate draws its own heavy tank");
         let body = survey.shape(shape)[0];
         assert_eq!(body.hull[..3], bytes(SURVEY_CERAMIC)[..3]);
         assert_eq!(body.marks >> MARKS_STYLE_SHIFT & 3, STYLE_SURVEY);
