@@ -267,6 +267,8 @@ impl SimWorld {
 
     /// `in_bay`: spawned in a factory's bay, where it could not otherwise be, to drive out.
     fn spawn_mobile_inner(&mut self, blueprint: BlueprintId, owner: PlayerId, position: Vec2Fp, in_bay: bool) -> SimId {
+        // Each faction fields its own copy of a unit its tempo applies to (`data/factions.toml`).
+        let blueprint = self.blueprints.variant(blueprint, self.faction_of(owner));
         let spawn = self.blueprint_spawn_for(blueprint, owner, position);
         let move_class = self.blueprints.get(blueprint).move_class();
         let id = if in_bay { self.spawn_unit_anywhere(spawn, move_class) } else { self.spawn_unit_as(spawn, move_class) };

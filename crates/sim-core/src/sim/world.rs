@@ -3,7 +3,7 @@ use std::hash::Hasher;
 use std::sync::Arc;
 use twox_hash::XxHash64;
 
-use super::blueprints::{BlueprintDb, Res, UnitClass};
+use super::blueprints::{BlueprintDb, FactionId, Res, UnitClass};
 use super::air::{bomb_lands_on, BOMB_GRAVITY};
 use super::combat::{dome_entry, entry_hit, firing_solution_within, missile_velocity, probe_surface, probe_terrain, shot_is_clear, GRAVITY};
 use super::commands::SimCommand;
@@ -241,7 +241,8 @@ pub struct UnitView {
     pub y: i32,
     pub z: i32,
     pub radius: i32,
-    /// Raw blueprint id, or `u16::MAX` for a unit without one.
+    /// Raw blueprint id, or `u16::MAX` for a unit without one: for a faction's copy, the id of
+    /// the data's unit it was made from (`BlueprintDb::base`).
     pub blueprint: u16,
     pub health_permille: u16,
     /// 1000 once finished.
@@ -1027,6 +1028,10 @@ pub struct SimWorld {
     /// Each player's team, by player: two players, Blue's and Red's, unless `set_players` says
     /// otherwise.
     pub players: Vec<Team>,
+    /// Each player's faction, by player (`data/factions.toml`): the Garrison Corps unless
+    /// `set_faction` says otherwise. A faction builds its own copies of the units its tempo
+    /// applies to (`BlueprintDb::variant`).
+    pub factions: Vec<FactionId>,
     /// By player.
     pub economies: Vec<Economy>,
     /// What each player has destroyed and lost, by player (`PlayerTally`). Not hashed.
@@ -1238,6 +1243,7 @@ impl SimWorld {
             blueprints: Arc::new(BlueprintDb::standard()),
             visibility,
             players: vec![Team::Blue, Team::Red],
+            factions: vec![FactionId::GARRISON; 2],
             economies: vec![Economy::default(), Economy::default()],
             tallies: vec![PlayerTally::default(); 2],
             deposits: Vec::new(),
@@ -1344,12 +1350,25 @@ impl SimWorld {
         assert!(self.units.is_empty(), "players are set before anything is spawned");
         assert!(teams.contains(&Team::Blue) && teams.contains(&Team::Red), "both teams have players");
         self.players = teams.to_vec();
+        self.factions = vec![FactionId::GARRISON; teams.len()];
         self.units_spawned = vec![0; teams.len()];
         self.economies = vec![Economy::default(); teams.len()];
         self.tallies = vec![PlayerTally::default(); teams.len()];
         self.commanders = vec![None; teams.len()];
         self.eliminated = vec![false; teams.len()];
         self.player_starts = vec![Vec2Fp::ZERO; teams.len()];
+    }
+
+    /// Sets a player's faction, before anything of theirs is spawned: the units they build from
+    /// then on are their faction's (`BlueprintDb::variant`).
+    pub fn set_faction(&mut self, player: PlayerId, faction: FactionId) {
+        assert!(faction.index() < self.blueprints.factions().len(), "no faction {faction:?} in the unit data");
+        self.factions[player.index()] = faction;
+    }
+
+    /// A player's faction.
+    pub fn faction_of(&self, player: PlayerId) -> FactionId {
+        self.factions.get(player.index()).copied().unwrap_or_default()
     }
 
     /// Where a player started: their own start in a team match, or their team's in a 1v1.
@@ -5838,7 +5857,9 @@ impl SimWorld {
                     y,
                     z,
                     radius: stats.radius.to_bits(),
-                    blueprint: blueprint.map_or(u16::MAX, |blueprint| blueprint.0 .0),
+                    // A faction's copy shows as the unit it was made from: the screen draws and
+                    // describes units by the data's own (`BlueprintDb::iter`).
+                    blueprint: blueprint.map_or(u16::MAX, |blueprint| self.blueprints.base(blueprint.0).0),
                     health_permille: permille(i64::from(health.current.to_bits()), i64::from(health.max.to_bits())),
                     built_permille: construction.map_or(1000, |construction| {
                         (construction.progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16

@@ -5,7 +5,7 @@
 //! the same way.
 
 pub use sim_core::{ai, ai_strategy, campaign, fuzz, invariants, math, replay, sim};
-pub use sim_balance::{balance, experimentals, fuzz_runs, price_list, set_pieces, soak, stat_sources};
+pub use sim_balance::{balance, experimentals, factions, fuzz_runs, price_list, set_pieces, soak, stat_sources};
 
 pub mod audio;
 pub mod campaign_panel;

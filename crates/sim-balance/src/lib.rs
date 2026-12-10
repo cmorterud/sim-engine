@@ -4,6 +4,7 @@
 
 pub mod balance;
 pub mod experimentals;
+pub mod factions;
 pub mod fuzz_runs;
 pub mod price_list;
 pub mod set_pieces;

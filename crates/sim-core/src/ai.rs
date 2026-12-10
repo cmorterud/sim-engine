@@ -6,7 +6,7 @@
 use crate::math::fp::{fp_int, sqrt_wide, wide_mul, Fp, FpWide, Vec2Fp};
 use crate::ai_strategy::Strategy;
 use crate::math::rng::SimRng;
-use crate::sim::blueprints::{BlueprintId, FactoryKind, Res, Targets, UnitClass};
+use crate::sim::blueprints::{BlueprintId, FactionId, FactoryKind, Res, Targets, UnitClass};
 use crate::sim::commands::SimCommand;
 use crate::sim::components::{PlayerId, Blueprinted, BuildTask, Builder, Combat, Construction, Factory, Launcher, MissileQueue, MoveClass, Order, OrderKind, Position, SimId, Team, UnitStats, Upgrading};
 use crate::sim::config::TERRAIN_CELL_UNITS;
@@ -869,7 +869,8 @@ impl AiBrain {
             if stats.owner != self.player {
                 continue;
             }
-            let Ok(blueprint) = world.ecs.get::<&Blueprinted>(entity).map(|unit| unit.0) else {
+            // The data's unit, for a faction's copy, so that the roster knows it.
+            let Ok(blueprint) = world.ecs.get::<&Blueprinted>(entity).map(|unit| world.blueprints.base(unit.0)) else {
                 continue;
             };
             let position = world.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
@@ -1655,7 +1656,7 @@ impl AiBrain {
             .iter()
             .filter(|&&(_, entity)| {
                 world.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.owner == self.player)
-                    && world.ecs.get::<&Blueprinted>(entity).is_ok_and(|unit| unit.0 == mobile_shield)
+                    && world.ecs.get::<&Blueprinted>(entity).is_ok_and(|unit| world.blueprints.base(unit.0) == mobile_shield)
             })
             .count();
         let shields_affordable = economy.energy >= economy.energy_capacity / 2 && energy_income >= mass_income * 12;
@@ -2859,8 +2860,21 @@ pub fn play_match_on(map: &MapSource, seed: u64, max_ticks: u32, observe: impl F
 }
 
 /// `play_match_on`, with Blue and Red each playing a strategy, both at Normal.
-pub fn play_match_with(map: &MapSource, seed: u64, max_ticks: u32, strategies: [&'static Strategy; 2], mut observe: impl FnMut(&SimWorld)) -> MatchRecord {
+pub fn play_match_with(map: &MapSource, seed: u64, max_ticks: u32, strategies: [&'static Strategy; 2], observe: impl FnMut(&SimWorld)) -> MatchRecord {
+    play_match_as(map, seed, max_ticks, strategies, [FactionId::GARRISON; 2], observe)
+}
+
+/// Sets each player's faction by their team's (`data/factions.toml`).
+fn set_team_factions(world: &mut SimWorld, factions: [FactionId; 2]) {
+    for player in 0..world.players.len() {
+        world.set_faction(PlayerId(player as u8), factions[world.players[player].index()]);
+    }
+}
+
+/// `play_match_with`, with Blue's and Red's players each of a faction, as the soak plays them.
+pub fn play_match_as(map: &MapSource, seed: u64, max_ticks: u32, strategies: [&'static Strategy; 2], factions: [FactionId; 2], mut observe: impl FnMut(&SimWorld)) -> MatchRecord {
     let mut world = map.scenario(seed).world;
+    set_team_factions(&mut world, factions);
     // An AI for every player, each playing its team's strategy.
     let mut brains: Vec<AiBrain> = (0..world.players.len())
         .map(|player| AiBrain::for_player(&world, PlayerId(player as u8), seed, Difficulty::Normal, strategies[world.players[player].index()]))
@@ -2923,7 +2937,13 @@ pub fn replay_match(seed: u64, log: &CommandLog) -> Vec<u64> {
 
 /// Replays a recorded match on a map with no AI, and returns its checksums.
 pub fn replay_match_on(map: &MapSource, seed: u64, log: &CommandLog) -> Vec<u64> {
+    replay_match_as(map, seed, [FactionId::GARRISON; 2], log)
+}
+
+/// `replay_match_on`, for a match played by `play_match_as` with these factions.
+pub fn replay_match_as(map: &MapSource, seed: u64, factions: [FactionId; 2], log: &CommandLog) -> Vec<u64> {
     let mut world = map.scenario(seed).world;
+    set_team_factions(&mut world, factions);
     let mut checksums = Vec::new();
     for commands in log {
         world.advance_tick(commands);
