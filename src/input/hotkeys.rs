@@ -66,7 +66,7 @@ pub const BUILDER_FAMILIES: [(char, &[&str]); 9] = [
     ('Q', &["mass_storage", "energy_storage"]),
     ('D', &["t1_point_defense", "t2_point_defense", "t3_heavy_point_defense", "t1_aa_turret", "t2_flak", "t3_sam", "t1_torpedo_launcher", "t2_torpedo_launcher"]),
     ('A', &["t2_artillery", "t3_artillery", "tactical_missile_launcher", "strategic_missile_launcher"]),
-    ('Z', &["radar", "radar_t2", "deep_scan_array", "t1_sonar", "t2_sonar", "stealth_field_generator"]),
+    ('Z', &["radar", "radar_t2", "deep_scan_array", "t1_sonar", "t2_sonar", "t3_sonar", "stealth_field_generator"]),
     ('C', &["shield_generator", "t3_heavy_shield", "tactical_missile_defense", "strategic_missile_defense"]),
     ('V', &["airfield", "wall"]),
 ];
@@ -522,7 +522,7 @@ mod tests {
             }
         };
         same(&["land_factory_t1", "air_factory", "naval_factory", "land_factory_t2_support", "naval_factory_t3_support"], 'W');
-        same(&["radar", "t1_sonar", "radar_t2", "t2_sonar", "deep_scan_array"], 'Z');
+        same(&["radar", "t1_sonar", "radar_t2", "t2_sonar", "deep_scan_array", "t3_sonar"], 'Z');
         same(&["t1_point_defense", "t1_aa_turret", "t2_point_defense", "t2_flak", "t3_heavy_point_defense", "t3_sam"], 'D');
         same(&["mass_extractor", "mass_fabricator"], 'E');
         same(&["power_generator", "geothermal_plant"], 'S');
@@ -563,7 +563,7 @@ mod tests {
             &["land_factory_t1", "land_factory_t2_support", "land_factory_t3_support"],
             &["air_factory", "air_factory_t2_support", "air_factory_t3_support"],
             &["naval_factory", "naval_factory_t2_support", "naval_factory_t3_support"],
-            &["t1_sonar", "t2_sonar"],
+            &["t1_sonar", "t2_sonar", "t3_sonar"],
             &["t1_torpedo_launcher", "t2_torpedo_launcher"],
             &["t1_frigate", "t2_destroyer", "t3_battleship"],
             &["t2_cruiser", "t3_battlecruiser"],

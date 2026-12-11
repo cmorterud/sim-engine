@@ -255,6 +255,9 @@ pub enum Shape {
     RadarT2,
     /// The T2 sonar: a float with three outrigger pontoons on booms, and a taller mast.
     SonarT2,
+    /// The T3 sonar: a broad octagonal float with four outrigger pontoons, a ring of hydrophone
+    /// booms, and twin masts with pulsing rings either side of a central dome.
+    SonarT3,
     /// The T2 point defense's turret: wider, with armored cheeks and two barrels.
     PointDefenseT2,
     /// The T3 artillery's gun, on its emplacement's turntable: a sloped casemate between braces,
@@ -510,7 +513,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Self; 234] = [
+    pub const ALL: [Self; 235] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -632,6 +635,7 @@ impl Shape {
         Self::FieldRigLegs,
         Self::RadarT2,
         Self::SonarT2,
+        Self::SonarT3,
         Self::PointDefenseT2,
         Self::ArtilleryGunT3,
         Self::ShieldGeneratorT3,
@@ -4909,6 +4913,45 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             });
             mesh.paint(Material::Trim);
             mesh.ball([0.0, 0.0, 0.41], 0.08, 8, 4);
+        }
+        Shape::SonarT3 => {
+            let float = [[-0.13, -0.32], [0.13, -0.32], [0.32, -0.13], [0.32, 0.13], [0.13, 0.32], [-0.13, 0.32], [-0.32, 0.13], [-0.32, -0.13]];
+            mesh.paint(Material::Hull);
+            mesh.prism(&float, [-0.5, -0.3], [0.85, 1.0]);
+            mesh.paint(Material::Trim);
+            mesh.prism(&float, [-0.3, -0.26], [0.98, 0.9]);
+            // Four outrigger pontoons on booms, each with a team-colored cap.
+            for index in 0..4 {
+                let angle = std::f32::consts::FRAC_PI_4 + index as f32 / 4.0 * std::f32::consts::TAU;
+                let (x, y) = (angle.cos() * 0.4, angle.sin() * 0.4);
+                mesh.paint(Material::Metal);
+                mesh.beam([angle.cos() * 0.24, angle.sin() * 0.24, -0.36], [x, y, -0.36], 0.025, 0.02);
+                mesh.paint(Material::Hull);
+                mesh.frustum([x, y], [-0.5, -0.32], [0.1, 0.085], 8);
+                mesh.paint(Material::Trim);
+                mesh.frustum([x, y], [-0.32, -0.29], [0.085, 0.075], 8);
+            }
+            // Hydrophone booms between the pontoons, leaning out over the water.
+            mesh.paint(Material::Metal);
+            for index in 0..4 {
+                let angle = index as f32 / 4.0 * std::f32::consts::TAU;
+                mesh.beam([angle.cos() * 0.26, angle.sin() * 0.26, -0.27], [angle.cos() * 0.44, angle.sin() * 0.44, -0.42], 0.015, 0.012);
+            }
+            // Twin masts, each with its stack of pulsing rings, either side of a central dome.
+            for x in [-0.15_f32, 0.15] {
+                mesh.paint(Material::Metal);
+                mesh.frustum([x, 0.0], [-0.26, 0.3], [0.04, 0.03], 6);
+                mesh.paint(Material::Glow);
+                mesh.moving(motion::PULSE, [x, 0.0, 0.0], |mesh| {
+                    for z in [-0.04_f32, 0.1] {
+                        mesh.frustum([x, 0.0], [z, z + 0.035], [0.1, 0.1], 10);
+                    }
+                });
+                mesh.paint(Material::Trim);
+                mesh.ball([x, 0.0, 0.34], 0.055, 8, 4);
+            }
+            mesh.paint(Material::Hull);
+            mesh.ball([0.0, 0.0, -0.22], 0.12, 10, 5);
         }
         Shape::PointDefenseT2 => {
             mesh.prism(&[[-0.26, -0.26], [0.26, -0.26], [0.3, -0.02], [0.2, 0.18], [-0.2, 0.18], [-0.3, -0.02]], [-0.05, 0.26], [1.0, 0.85]);

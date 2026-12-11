@@ -341,7 +341,7 @@ impl Icon {
             "strategic_missile_launcher" => Self::StrategicLauncher,
             "strategic_missile_defense" => Self::StrategicDefense,
             "radar" | "radar_t2" | "deep_scan_array" => Self::Radar,
-            "t1_sonar" | "t2_sonar" => Self::Sonar,
+            "t1_sonar" | "t2_sonar" | "t3_sonar" => Self::Sonar,
             "stealth_field_generator" => Self::Stealth,
             "wall" => Self::Wall,
             "tactical_missile" => Self::TacticalMissile,

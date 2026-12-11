@@ -386,6 +386,26 @@ fn sonar_and_torpedo_launchers_go_on_the_water() {
     }
 }
 
+/// The sonar's upgrade queue climbs to a T3 Sonar and stops there, as the radar's does (the
+/// design owner's ask, 2026-12-11): each level drives its own upgrade.
+#[test]
+fn a_sonar_upgrades_in_place_to_a_t2_sonar_and_then_a_t3_sonar() {
+    let mut world = lake_world();
+    let sonar = world.spawn_finished_structure(world.blueprints.id("t1_sonar"), Team::Blue, 90, 30).expect("on the water");
+    let key = |world: &SimWorld| world.blueprints.get(world.ecs.get::<&Blueprinted>(world.unit_entity(sonar).unwrap()).unwrap().0).key.clone();
+    let run = |world: &mut SimWorld, ticks: u32| (0..ticks).for_each(|_| world.advance_tick(&[]));
+    world.advance_tick(&[SimCommand::Upgrade { units: vec![sonar] }]);
+    // 1,417 build time at its own 13 build power is 109 seconds.
+    run(&mut world, 1_100);
+    assert_eq!(key(&world), "t2_sonar");
+    world.advance_tick(&[SimCommand::Upgrade { units: vec![sonar] }]);
+    // 4,604 at the T2 Sonar's 20 is 230 seconds.
+    run(&mut world, 2_320);
+    assert_eq!(key(&world), "t3_sonar");
+    let t3 = world.blueprints.get(world.blueprints.id("t3_sonar"));
+    assert!(t3.upgrades_to.is_none(), "T3 is the sonar's last level");
+}
+
 #[test]
 fn an_engineer_floats_out_on_the_water_and_builds_a_naval_factory_far_from_shore() {
     let mut world = lake_world();

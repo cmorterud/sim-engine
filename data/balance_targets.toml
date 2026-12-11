@@ -99,13 +99,13 @@ fabricator_income_t2 = 1
 fabricator_tier_multiple = 16
 # Sensors' upkeep (Pass 7, 2026-11-29): the T1 Radar's 10 and the T1 Sonar's 20 are the anchors,
 # and each line up its own multiple a tier, through its top tier's: the Radar, the T2 Radar and
-# the Deep Scan Array 10, 141 (from 150) and 2,000; the sonars 20 and 100. The Stealth Field
+# the Deep Scan Array 10, 141 (from 150) and 2,000; the sonars 20, 100 and 500. The Stealth Field
 # Generator, the one there is, at T2, is its own anchor.
 sensor_upkeep_t1 = { radar = 10, sonar = 20 }
 sensor_upkeep_tier_multiple = { radar = 14.142, sonar = 5 }
 stealth_field_upkeep_t2 = 25
 # A sensor's build power drives its upgrade: the T1 Radar's and T1 Sonar's 13 is the anchor, and
-# it goes up the multiple through the T2 Radar's 20, the top tier that upgrades.
+# it goes up the multiple through the T2 Radar's and T2 Sonar's 20, the top tier that upgrades.
 sensor_build_power_t1 = 13
 sensor_build_power_tier_multiple = 1.538
 # Energy a shot for the artillery installations (Pass 7): the T2 Artillery Installation's 1,000 is
@@ -191,7 +191,7 @@ rig = { t1 = "command_rig", t3 = "field_rig" }
 # so every radar costs 15% more an area and every sonar 22% less.
 warning_seconds = 30
 warns_against = { radar = "t1_medium_tank", t1_sonar = "t1_frigate" }
-tier_multiples = { radar_t2 = { of = "radar", times = 1.7241 }, deep_scan_array = { of = "radar", times = 5.1724 }, t2_sonar = { of = "t1_sonar", times = 1.8 } }
+tier_multiples = { radar_t2 = { of = "radar", times = 1.7241 }, deep_scan_array = { of = "radar", times = 5.1724 }, t2_sonar = { of = "t1_sonar", times = 1.8 }, t3_sonar = { of = "t1_sonar", times = 3.24 } }
 
 [builders]
 # The rigs and builders (2026-12-04, the plan for the last stats, PR 3). An engineer's build
@@ -609,6 +609,7 @@ t3_heavy_walker.strategic_missile_launcher = 57
 t3_heavy_walker.strategic_missile_defense = 54
 t3_heavy_walker.land_factory_t3 = 227
 t3_heavy_walker.deep_scan_array = 2
+t3_heavy_walker.t3_sonar = 21
 t3_heavy_walker.rig_yard = 142
 t3_heavy_walker.mass_extractor_t3 = 100
 t3_heavy_walker.mass_fabricator_t3 = 85
