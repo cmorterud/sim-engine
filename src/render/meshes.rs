@@ -504,10 +504,13 @@ pub enum Shape {
     SurveyGeneratorT2,
     /// The Directorate's T3 generator: the thickest, tallest column in four wide rings.
     SurveyGeneratorT3,
+    /// A Directorate structure being raised: a flat ring of light round it, with four ceramic
+    /// emitters on its rim that turn about it. Its sites have no scaffolding.
+    SurveyRaiseRing,
 }
 
 impl Shape {
-    pub const ALL: [Self; 233] = [
+    pub const ALL: [Self; 234] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -741,6 +744,7 @@ impl Shape {
         Self::SurveyGenerator,
         Self::SurveyGeneratorT2,
         Self::SurveyGeneratorT3,
+        Self::SurveyRaiseRing,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -781,6 +785,7 @@ impl Shape {
                 | Self::Gull
                 | Self::Flare
                 | Self::Halo
+                | Self::SurveyRaiseRing
                 | Self::Apron
                 | Self::Beam
                 | Self::Cable
@@ -800,6 +805,7 @@ impl Shape {
             | Self::Tree
             | Self::Rock
             | Self::Scaffold
+            | Self::SurveyRaiseRing
             | Self::Fireball
             | Self::Smoke
             | Self::Wake
@@ -927,6 +933,8 @@ impl Shape {
             // A Directorate extractor's spindle bores steadily; a generator's rings turn slowly.
             Self::SurveyExtractor | Self::SurveyExtractorT2 | Self::SurveyExtractorT3 => Some(0.4),
             Self::SurveyGenerator | Self::SurveyGeneratorT2 | Self::SurveyGeneratorT3 => Some(0.15),
+            // The emitters round a rising Directorate structure circle it (`RAISE_RING_TURNS`).
+            Self::SurveyRaiseRing => Some(0.2),
             _ => None,
         }
     }
@@ -6066,6 +6074,27 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             for x in [-0.38_f32, 0.38] {
                 mesh.survey_station([x, x.signum() * 0.405], -0.32, 0.06, 0.18);
             }
+        }
+        Shape::SurveyRaiseRing => {
+            const SEGMENTS: usize = 20;
+            let at = |index: usize, radius: f32, z: f32| {
+                let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+                Vec3::new(angle.cos() * radius, angle.sin() * radius, z)
+            };
+            mesh.paint(Material::Glow);
+            for index in 0..SEGMENTS {
+                let next = (index + 1) % SEGMENTS;
+                let corners = |z: f32| [at(index, 0.45, z), at(next, 0.45, z), at(next, 0.49, z), at(index, 0.49, z)];
+                mesh.cuboid(corners(-0.5), corners(0.5));
+            }
+            mesh.moving(motion::SPIN, [0.0; 3], |mesh| {
+                for step in 0..4 {
+                    let angle = (step as f32 + 0.5) / 4.0 * std::f32::consts::TAU;
+                    let (x, y) = (angle.cos() * 0.47, angle.sin() * 0.47);
+                    mesh.paint(Material::Hull);
+                    mesh.block([x - 0.03, y - 0.03, -0.5], [x + 0.03, y + 0.03, 0.5]);
+                }
+            });
         }
         Shape::SurveyExtractor => mesh.survey_extractor(0),
         Shape::SurveyExtractorT2 => mesh.survey_extractor(1),

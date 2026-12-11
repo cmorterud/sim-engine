@@ -92,6 +92,13 @@ const GHOST_VALID: [f32; 3] = [0.35, 0.95, 0.45];
 const GHOST_INVALID: [f32; 3] = [0.95, 0.25, 0.20];
 /// How much of its footprint a structure covers, either way. Walls cover all of theirs.
 pub(super) const STRUCTURE_SHARE: f32 = 0.9;
+/// How much of a Directorate structure shows above the ground as it is begun: the rest rises
+/// out of the ground as it is built.
+const RAISE_FROM: f32 = 0.12;
+/// How deep a Directorate structure's raising rings are drawn, in world units.
+const RAISE_RING_DEPTH: f32 = 1.6;
+/// How many turns a second the ring over a rising Directorate structure makes.
+const RAISE_RING_TURNS: f64 = 0.2;
 /// How much wider a structure's foundation is than its footprint, and how thick it is, in
 /// world units, half of it below the ground so that it sits flush on a slope.
 const APRON_WIDTH: f32 = 1.1;
@@ -1949,8 +1956,14 @@ pub fn build_unit_instances(
                 // A structure rises from the ground as it is built, and looks unfinished until then.
                 let built = f32::from(unit.built_permille) / 1000.0;
                 let height_share = look.map_or(0.6, |look| look.height_share);
-                let height = size * height_share * (0.25 + 0.75 * built);
+                // The Directorate's is not built up but raised whole out of the ground, through a
+                // ring of light, rather than in scaffolding (Cody, 2026-12-11): drawn its full
+                // height, sunk by what is still to come.
+                let surveyed = style(unit.faction) == STYLE_SURVEY;
+                let raised = surveyed && unit.built_permille < 1000;
+                let height = if raised { size * height_share } else { size * height_share * (0.25 + 0.75 * built) };
                 center[2] += f64::from(height - footprint) * 0.5;
+                let sunk = if raised { f64::from(height * (1.0 - (RAISE_FROM + (1.0 - RAISE_FROM) * built))) } else { 0.0 };
                 if let (Some(floor), true) = (shape.bay_floor(), unit.built_permille >= 1000) {
                     let ground = center[2] - f64::from(height) * 0.5;
                     motion.bays.push(Bay { at: [center[0], center[1]], reach: f64::from(footprint) * 0.5, floor: ground + f64::from(height * floor) });
@@ -1994,7 +2007,7 @@ pub fn build_unit_instances(
                 };
                 // A gun drawn taller than its box still stands on the same ground.
                 let [along, up] = look.map_or([1.0, 1.0], |look| look.gun_reach);
-                let gun_center = [center[0], center[1], center[2] + f64::from(height * (up - 1.0)) * 0.5];
+                let gun_center = [center[0], center[1], center[2] + f64::from(height * (up - 1.0)) * 0.5 - sunk];
                 let mut body = animated(
                     painted(
                         gun_center,
@@ -2016,7 +2029,7 @@ pub fn build_unit_instances(
                             base,
                             animated(
                                 painted(
-                                    center,
+                                    [center[0], center[1], center[2] - sunk],
                                     [size, size, height],
                                     NORTH,
                                     trim,
@@ -2083,8 +2096,20 @@ pub fn build_unit_instances(
                         ),
                     );
                 }
+                // The Directorate's rises through a ring of light on the ground, under a thin ring
+                // turning where its top will be.
+                if raised {
+                    let ground = center[2] - f64::from(height) * 0.5;
+                    let light = glowing(color);
+                    let turn = byte(((time * RAISE_RING_TURNS + f64::from(unit.id.0) * 0.618) % 1.0) as f32);
+                    let ring = |at: f64, width: f32, depth: f32, light: [f32; 3], turn: u8| {
+                        animated(painted([center[0], center[1], at], [width, width, depth], NORTH, color, hull_color(unit.faction), light, NO_ICON, eye), turn)
+                    };
+                    out.push(Shape::SurveyRaiseRing, ring(ground + f64::from(RAISE_RING_DEPTH) * 0.5, size * 1.12, RAISE_RING_DEPTH, light, 0));
+                    out.push(Shape::SurveyRaiseRing, ring(ground + f64::from(height), size * 0.9, RAISE_RING_DEPTH * 0.5, light.map(|channel| channel * 0.7), turn));
+                }
                 // Scaffolding stands around the whole of what it will be until it is finished.
-                if unit.built_permille < 1000 {
+                if unit.built_permille < 1000 && !raised {
                     let full = size * height_share;
                     let ground = center[2] - f64::from(height) * 0.5;
                     let frame = [center[0], center[1], ground + f64::from(full) * 0.5];
@@ -2145,19 +2170,23 @@ pub fn build_unit_instances(
                             ),
                         );
                         let frame = [center[0], center[1], ground + f64::from(full) * 0.5];
-                        out.push(
-                            Shape::Scaffold,
-                            painted(
-                                frame,
-                                [size * 1.06, size * 1.06, full],
-                                NORTH,
-                                color,
-                                hull,
-                                hull,
-                                NO_ICON,
-                                eye,
-                            ),
-                        );
+                        if surveyed {
+                            out.push(Shape::SurveyRaiseRing, painted([center[0], center[1], ground + f64::from(RAISE_RING_DEPTH) * 0.5], [size * 1.12, size * 1.12, RAISE_RING_DEPTH], NORTH, color, hull, glowing(color), NO_ICON, eye));
+                        } else {
+                            out.push(
+                                Shape::Scaffold,
+                                painted(
+                                    frame,
+                                    [size * 1.06, size * 1.06, full],
+                                    NORTH,
+                                    color,
+                                    hull,
+                                    hull,
+                                    NO_ICON,
+                                    eye,
+                                ),
+                            );
+                        }
                     }
                 }
                 // What a factory is building stands in its bay, rising from the floor as it is built,
@@ -3542,6 +3571,35 @@ mod tests {
         assert_eq!(frames.len(), 1);
         let site_height = out.shape(Shape::Generator)[0].model_matrix[2][2];
         assert!(frames[0].model_matrix[2][2] > site_height, "the scaffold is as tall as the finished building");
+    }
+
+    /// A Directorate structure has no scaffolding: it is drawn whole, its full height, rising out
+    /// of the ground as it is built, through a ring of light, under a ring where its top will be
+    /// (Cody, 2026-12-11).
+    #[test]
+    fn a_directorate_structure_rises_whole_through_a_ring_of_light() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let raised = |built_permille: u16| {
+            let mut site = unit(1, 0);
+            site.blueprint = db.id("power_generator").0;
+            site.is_structure = true;
+            site.faction = DIRECTORATE;
+            site.radius = 20 << 12;
+            site.built_permille = built_permille;
+            let mut out = InstanceBatches::default();
+            build_unit_instances(&[], &[site], 0.0, [0.0, -300.0, 300.0], &[], &looks, &[], &Palette::default(), &mut Motion::new(), &mut out);
+            let body = out.shape(Shape::SurveyGenerator)[0];
+            (body.model_matrix[2][2], body.model_matrix[3][2], out.shape(Shape::SurveyRaiseRing).len(), out.shape(Shape::Scaffold).len())
+        };
+        let (early_height, early_middle, early_rings, scaffolds) = raised(100);
+        let (late_height, late_middle, _, _) = raised(900);
+        let (_, _, finished_rings, _) = raised(1000);
+        assert_eq!(scaffolds, 0, "no scaffolding");
+        assert_eq!(early_rings, 2, "a ring on the ground and one where its top will be");
+        assert_eq!(finished_rings, 0, "no rings once it is finished");
+        assert!((early_height - late_height).abs() < 1e-3, "drawn whole, not grown: {early_height} {late_height}");
+        assert!(late_middle > early_middle + early_height * 0.5, "it rises as it is built: {early_middle} then {late_middle}");
     }
 
     /// A structure's upgrade shows the next tier rising through it as the upgrade goes on.
