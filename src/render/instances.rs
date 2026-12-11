@@ -418,6 +418,43 @@ pub struct Motion {
     /// Where each builder at work was drawn with its tools this frame, in the world, by id: the
     /// points its build beams leave from, one for each arm that carries a tool.
     tool_tips: BTreeMap<SimId, Vec<[f64; 3]>>,
+    /// The bays of the finished factories drawn this frame, for an aircraft just made in one
+    /// to lift off from.
+    bays: Vec<Bay>,
+    /// Aircraft lifting off from the bays they were made in, by id.
+    lifts: BTreeMap<SimId, Lift>,
+}
+
+/// A factory's bay as drawn this frame: its middle, how far out it reaches, and the height of
+/// its floor.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Bay {
+    at: [f64; 2],
+    reach: f64,
+    floor: f64,
+}
+
+/// An aircraft lifting off from its factory's bay: where it stood there, and when it began.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Lift {
+    from: [f64; 3],
+    start: f64,
+}
+
+/// How long a new aircraft takes to lift off its factory's bay and join where the simulation
+/// has it, in seconds. The simulation makes it at its flying height and speed over the bay; it
+/// is drawn rising off the floor where it was built, first nearly straight up, then pulling
+/// away, until it is where the simulation says.
+pub const LIFT_OFF_SECONDS: f64 = 3.0;
+
+/// Where an aircraft lifting off is drawn, `share` of the way through its lift-off from `from`
+/// to where the simulation has it, `to`: it eases up off the floor and climbs, and only then
+/// pulls away along the ground.
+fn lifting(from: [f64; 3], to: [f64; 3], share: f64) -> [f64; 3] {
+    let share = share.clamp(0.0, 1.0);
+    let up = share * share * (3.0 - 2.0 * share);
+    let out = share * share * share;
+    [from[0] + (to[0] - from[0]) * out, from[1] + (to[1] - from[1]) * out, from[2] + (to[2] - from[2]) * up]
 }
 
 impl Motion {
@@ -458,6 +495,7 @@ impl Motion {
         self.guns.retain(|(id, _), _| keep(id));
         self.raises.retain(|(id, _), _| keep(id));
         self.swings.retain(|(id, _), _| keep(id));
+        self.lifts.retain(|id, _| keep(id));
     }
 
     /// Notes which laser turrets fired in the latest tick, from their beams, which are never
@@ -1722,6 +1760,7 @@ pub fn build_unit_instances(
     let mut next_selected = 0;
     let mut next_work = 0;
     motion.tool_tips.clear();
+    motion.bays.clear();
     merge_by_id(
         previous,
         current,
@@ -1759,6 +1798,23 @@ pub fn build_unit_instances(
             let shape = look.map_or(Shape::Cube, |look| look.shape);
             let size = (f64::from(unit.radius) * RAW_TO_WORLD * 2.0) as f32;
             let mut center = interpolate(from, now, alpha);
+            // An aircraft just made lifts off its factory's bay floor, rather than appearing over it.
+            if look.is_some_and(|look| matches!(look.moves, Moves::Flies | Moves::Hangs)) {
+                if before.is_none() && !motion.lifts.contains_key(&unit.id) {
+                    if let Some(bay) = motion.bays.iter().find(|bay| (center[0] - bay.at[0]).hypot(center[1] - bay.at[1]) <= bay.reach) {
+                        let from = [bay.at[0], bay.at[1], bay.floor + f64::from(size) * 0.25];
+                        motion.lifts.insert(unit.id, Lift { from, start: time });
+                    }
+                }
+                if let Some(lift) = motion.lifts.get(&unit.id).copied() {
+                    let share = (time - lift.start) / LIFT_OFF_SECONDS;
+                    if share >= 1.0 {
+                        motion.lifts.remove(&unit.id);
+                    } else {
+                        center = lifting(lift.from, center, share);
+                    }
+                }
+            }
             // Guns kick back as they fire, and working lights pulse.
             let pulse = if unit.working {
                 (1.0 - WORK_DIP * (0.5 + 0.5 * (time * WORK_PULSES * std::f64::consts::TAU).sin()))
@@ -1830,6 +1886,10 @@ pub fn build_unit_instances(
                 let height_share = look.map_or(0.6, |look| look.height_share);
                 let height = size * height_share * (0.25 + 0.75 * built);
                 center[2] += f64::from(height - footprint) * 0.5;
+                if let (Some(floor), true) = (shape.bay_floor(), unit.built_permille >= 1000) {
+                    let ground = center[2] - f64::from(height) * 0.5;
+                    motion.bays.push(Bay { at: [center[0], center[1]], reach: f64::from(footprint) * 0.5, floor: ground + f64::from(height * floor) });
+                }
                 let shade = 0.55 + 0.45 * built;
                 let (trim, hull) = (
                     color.map(|channel| channel * shade),
@@ -3396,6 +3456,46 @@ mod tests {
         assert_eq!((early.len(), late.len()), (1, 1), "the bot stands in the bay");
         assert!(late[0] > early[0], "it rises as it is built: {early:?} then {late:?}");
         assert!(draw(UnitView { assembling: Some((bot, 500, 0)), built_permille: 500, ..factory }).is_empty(), "not while the factory is unfinished");
+    }
+
+    /// An aircraft just made lifts off its factory's bay floor, nearly straight up at first, and
+    /// is drawn where the simulation has it once the lift-off is over (Cody, 2026-12-11).
+    #[test]
+    fn a_new_aircraft_lifts_off_its_factorys_bay() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let mut factory = unit(1, 0);
+        factory.blueprint = db.id("air_factory_t3").0;
+        factory.is_structure = true;
+        factory.radius = 40 << 12;
+        let mut plane = unit(2, 0);
+        plane.blueprint = db.id("t3_air_superiority").0;
+        plane.radius = 12 << 12;
+        plane.facing = [4096, 0];
+        let high = 60.0;
+        let mut motion = Motion::new();
+        let mut draw = |time: f64, plane: UnitView, before: &[UnitView]| {
+            motion.time = time;
+            let mut out = InstanceBatches::default();
+            build_unit_instances(before, &[factory, plane], 1.0, [0.0, -200.0, 150.0], &[], &looks, &[], &Palette::default(), &mut motion, &mut out);
+            let drawn = out.shape(Shape::AirSuperiority)[0].model_matrix[3];
+            [drawn[0], drawn[2] + 150.0]
+        };
+        let at = |x: f64| UnitView { x: (x * 4096.0) as i32, z: (high * 4096.0) as i32, ..plane };
+        let [x0, z0] = draw(0.0, at(0.0), &[factory]);
+        assert!(z0 < 20.0, "it starts on the bay floor, not at its flying height: {z0}");
+        assert!(x0.abs() < 1.0);
+        let [x1, z1] = draw(LIFT_OFF_SECONDS * 0.4, at(40.0), &[factory, at(36.0)]);
+        assert!(z1 > z0 + 20.0 && z1 < high as f32, "it climbs: {z1}");
+        assert!(x1 < 10.0, "mostly straight up at first: {x1} of 40");
+        let [x2, z2] = draw(LIFT_OFF_SECONDS + 0.1, at(120.0), &[factory, at(116.0)]);
+        assert!((x2 - 120.0).abs() < 0.5 && (z2 - high as f32).abs() < 0.5, "then it is where the simulation says: {x2} {z2}");
+        // One that simply flies over a factory, seen before, is drawn where it is.
+        let mut motion = Motion::new();
+        motion.time = 0.0;
+        let mut out = InstanceBatches::default();
+        build_unit_instances(&[factory, at(-4.0)], &[factory, at(0.0)], 1.0, [0.0, -200.0, 150.0], &[], &looks, &[], &Palette::default(), &mut motion, &mut out);
+        assert!((out.shape(Shape::AirSuperiority)[0].model_matrix[3][2] + 150.0 - high as f32).abs() < 0.5);
     }
 
     /// Working lights shine while a unit works, and dim when it stops.
