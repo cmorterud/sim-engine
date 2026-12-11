@@ -182,6 +182,7 @@ const SOUTH: [f32; 2] = [0.0, -1.0];
 /// south.
 fn is_dock(shape: Shape) -> bool {
     matches!(shape, Shape::NavalFactory | Shape::NavalFactoryT2 | Shape::NavalFactoryT3 | Shape::NavalFactoryT2Support | Shape::NavalFactoryT3Support)
+        || matches!(shape, Shape::SurveyNavalFactory | Shape::SurveyNavalFactoryT2 | Shape::SurveyNavalFactoryT3 | Shape::SurveyNavalFactoryT2Support | Shape::SurveyNavalFactoryT3Support)
 }
 
 fn instance(center: [f64; 3], size: [f32; 3], heading: [f32; 2], color: [f32; 3], icon_px: f32, eye: [f64; 3]) -> UnitInstanceRaw {
@@ -1989,7 +1990,7 @@ pub fn build_unit_instances(
                     );
                     // The soil around a land factory follows the map, outside its level slab.
                     // Portraits have no map ground. Both exits use the factory's fixed east-west axis.
-                    if slab.is_some() && matches!(shape, Shape::Factory | Shape::FactoryT2 | Shape::FactoryT3 | Shape::FactoryT2Support | Shape::FactoryT3Support) {
+                    if slab.is_some() && matches!(shape, Shape::Factory | Shape::FactoryT2 | Shape::FactoryT3 | Shape::FactoryT2Support | Shape::FactoryT3Support | Shape::SurveyFactory | Shape::SurveyFactoryT2 | Shape::SurveyFactoryT3 | Shape::SurveyFactoryT2Support | Shape::SurveyFactoryT3Support) {
                         let width = footprint * APRON_WIDTH;
                         let yard = [-1.0, 0.3 + 0.7 * built, 0.0];
                         out.push(Shape::Scar, instance([center[0], center[1], ground], [2.0 * width, 1.4 * width, 1.0], NORTH, yard, NO_ICON, eye));
@@ -2105,7 +2106,15 @@ pub fn build_unit_instances(
                         ];
                         let dim = 0.55 + 0.45 * progress;
                         let made_trim = color.map(|channel| channel * dim);
-                        let made_hull = FACTION_HULL.map(|channel| channel * dim);
+                        let made_hull = hull_color(unit.faction).map(|channel| channel * dim);
+                        // The factory's faction's own model of it.
+                        let made_look;
+                        let made = if style(unit.faction) == STYLE_SURVEY {
+                            made_look = UnitLook { shape: made.shape.survey_shape(), base: made.base.map(Shape::survey_shape), turrets: made.turrets.map(|mount| mount.map(|mount| TurretMount { shape: mount.shape.survey_shape(), ..mount })), ..*made };
+                            &made_look
+                        } else {
+                            made
+                        };
                         let extent = [made.size, made.size, rise];
                         // It faces the way it will leave.
                         let way = [EAST, NORTH, WEST, SOUTH][usize::from(heading % 4)];
@@ -3248,6 +3257,15 @@ mod tests {
         let (garrison, shape) = draw("t2_heavy_tank", FactionId::GARRISON);
         assert_eq!(garrison.shape(shape)[0].marks >> MARKS_STYLE_SHIFT, 0);
         assert!(garrison.shape(Shape::Halo).is_empty());
+        // Its factories are its own, and so is what they are making.
+        let (factory, shape) = draw("land_factory_t1", DIRECTORATE);
+        assert_eq!(shape, Shape::SurveyFactory, "the Directorate draws its own factories");
+        assert_eq!(factory.shape(shape).len(), 1);
+        for key in ["land_factory_t1", "land_factory_t2", "land_factory_t3", "air_factory", "air_factory_t2", "air_factory_t3", "naval_factory", "naval_factory_t2", "naval_factory_t3", "land_factory_t2_support", "land_factory_t3_support", "air_factory_t2_support", "air_factory_t3_support", "naval_factory_t2_support", "naval_factory_t3_support"] {
+            let shared = unit_look(key).shape;
+            assert_ne!(shared.survey_shape(), shared, "{key} has a Directorate model");
+            assert_eq!(shared.survey_shape().bay_floor(), shared.bay_floor(), "{key} builds on the same floor");
+        }
         let (base, shape) = draw("power_generator", DIRECTORATE);
         assert_eq!(base.shape(shape)[0].hull[..3], bytes(SURVEY_CERAMIC)[..3]);
         assert!(base.shape(Shape::Halo).is_empty(), "structures carry no halo");

@@ -460,10 +460,40 @@ pub enum Shape {
     SurveyChinTurret,
     /// The Directorate's DorsalTurret, sealed in ceramic where the shared one wears the team's color.
     SurveyDorsalTurret,
+    /// The Directorate's land factory: a floating ceramic disc under one great ring gate.
+    SurveyFactory,
+    /// The Directorate's T2 land factory: an oval disc under two ring gates and an array mast.
+    SurveyFactoryT2,
+    /// The Directorate's T3 land factory: a disc under three graduated ring gates.
+    SurveyFactoryT3,
+    /// The Directorate's T2 land support factory: a disc under one leaning ring gate and a lens pod.
+    SurveyFactoryT2Support,
+    /// The Directorate's T3 land support factory: a disc under two ring gates and two lens pods.
+    SurveyFactoryT3Support,
+    /// The Directorate's air factory: a floating disc under a lift ring held up on three pylons.
+    SurveyAirFactory,
+    /// The Directorate's T2 air factory: a lift ring over its pad, a second ring above, and a lens hangar.
+    SurveyAirFactoryT2,
+    /// The Directorate's T3 air factory: three stacked lift rings and an array mast.
+    SurveyAirFactoryT3,
+    /// The Directorate's T2 air support factory: a disc under a low lift ring and a lens pod.
+    SurveyAirFactoryT2Support,
+    /// The Directorate's T3 air support factory: a disc under a lift ring and four lens pods.
+    SurveyAirFactoryT3Support,
+    /// The Directorate's dock: two sealed arms either side of the slip, under one ring gate.
+    SurveyNavalFactory,
+    /// The Directorate's T2 dock: sealed arms under two ring gates and an array mast.
+    SurveyNavalFactoryT2,
+    /// The Directorate's T3 dock: sealed arms under three graduated ring gates.
+    SurveyNavalFactoryT3,
+    /// The Directorate's T2 naval support dock: sealed arms under one ring gate and a lens pod.
+    SurveyNavalFactoryT2Support,
+    /// The Directorate's T3 naval support dock: sealed arms under two ring gates and two lens pods.
+    SurveyNavalFactoryT3Support,
 }
 
 impl Shape {
-    pub const ALL: [Self; 212] = [
+    pub const ALL: [Self; 227] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -676,6 +706,21 @@ impl Shape {
         Self::SurveyTransportT3,
         Self::SurveyChinTurret,
         Self::SurveyDorsalTurret,
+        Self::SurveyFactory,
+        Self::SurveyFactoryT2,
+        Self::SurveyFactoryT3,
+        Self::SurveyFactoryT2Support,
+        Self::SurveyFactoryT3Support,
+        Self::SurveyAirFactory,
+        Self::SurveyAirFactoryT2,
+        Self::SurveyAirFactoryT3,
+        Self::SurveyAirFactoryT2Support,
+        Self::SurveyAirFactoryT3Support,
+        Self::SurveyNavalFactory,
+        Self::SurveyNavalFactoryT2,
+        Self::SurveyNavalFactoryT3,
+        Self::SurveyNavalFactoryT2Support,
+        Self::SurveyNavalFactoryT3Support,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -868,8 +913,11 @@ impl Shape {
     pub const fn bay_floor(self) -> Option<f32> {
         match self {
             Self::Factory | Self::FactoryT2 | Self::FactoryT3 | Self::FactoryT2Support | Self::FactoryT3Support => Some(0.06),
+            Self::SurveyFactory | Self::SurveyFactoryT2 | Self::SurveyFactoryT3 | Self::SurveyFactoryT2Support | Self::SurveyFactoryT3Support => Some(0.06),
             Self::AirFactory | Self::AirFactoryT2 | Self::AirFactoryT3 | Self::AirFactoryT2Support | Self::AirFactoryT3Support => Some(0.07),
+            Self::SurveyAirFactory | Self::SurveyAirFactoryT2 | Self::SurveyAirFactoryT3 | Self::SurveyAirFactoryT2Support | Self::SurveyAirFactoryT3Support => Some(0.07),
             Self::NavalFactory | Self::NavalFactoryT2 | Self::NavalFactoryT3 | Self::NavalFactoryT2Support | Self::NavalFactoryT3Support => Some(0.0),
+            Self::SurveyNavalFactory | Self::SurveyNavalFactoryT2 | Self::SurveyNavalFactoryT3 | Self::SurveyNavalFactoryT2Support | Self::SurveyNavalFactoryT3Support => Some(0.0),
             _ => None,
         }
     }
@@ -963,6 +1011,21 @@ impl Shape {
             Self::TransportT3 => Self::SurveyTransportT3,
             Self::ChinTurret => Self::SurveyChinTurret,
             Self::DorsalTurret => Self::SurveyDorsalTurret,
+            Self::Factory => Self::SurveyFactory,
+            Self::FactoryT2 => Self::SurveyFactoryT2,
+            Self::FactoryT3 => Self::SurveyFactoryT3,
+            Self::FactoryT2Support => Self::SurveyFactoryT2Support,
+            Self::FactoryT3Support => Self::SurveyFactoryT3Support,
+            Self::AirFactory => Self::SurveyAirFactory,
+            Self::AirFactoryT2 => Self::SurveyAirFactoryT2,
+            Self::AirFactoryT3 => Self::SurveyAirFactoryT3,
+            Self::AirFactoryT2Support => Self::SurveyAirFactoryT2Support,
+            Self::AirFactoryT3Support => Self::SurveyAirFactoryT3Support,
+            Self::NavalFactory => Self::SurveyNavalFactory,
+            Self::NavalFactoryT2 => Self::SurveyNavalFactoryT2,
+            Self::NavalFactoryT3 => Self::SurveyNavalFactoryT3,
+            Self::NavalFactoryT2Support => Self::SurveyNavalFactoryT2Support,
+            Self::NavalFactoryT3Support => Self::SurveyNavalFactoryT3Support,
             other => other,
         }
     }
@@ -2118,6 +2181,131 @@ impl MeshBuilder {
                 self.cuboid(ring(z[0]), ring(z[1]));
             }
         }
+    }
+
+    /// A Survey Directorate factory's floor: a sealed ceramic disc `radius` across and along,
+    /// floating over a ring of light, never seen to touch the ground, its top at `top`, with the
+    /// team's band round its rim, a black-glass bay ringed in gold foil, and guide lights round
+    /// the bay, lit while it builds.
+    fn survey_plinth(&mut self, radius: [f32; 2], top: f32) {
+        let outline = ellipse([0.0, 0.0], radius, 20);
+        self.paint(Material::Glow);
+        self.prism(&outline, [-0.5, -0.475], [0.86, 0.94]);
+        self.paint(Material::Hull);
+        self.prism(&outline, [-0.475, top - 0.012], [0.96, 1.0]);
+        self.prism(&outline, [top - 0.012, top], [1.0, 0.975]);
+        self.paint(Material::Trim);
+        self.prism(&outline, [top - 0.04, top - 0.016], [1.006, 1.006]);
+        self.paint(Material::Panel);
+        self.prism(&ellipse([0.0, 0.0], [radius[0] * 0.7, radius[1] * 0.7], 20), [top, top + 0.003], [1.0, 1.0]);
+        self.paint(Material::Glass);
+        self.prism(&ellipse([0.0, 0.0], [radius[0] * 0.64, radius[1] * 0.64], 20), [top + 0.003, top + 0.006], [1.0, 1.0]);
+        self.paint(Material::Glow);
+        self.moving(motion::PULSE, [0.0; 3], |mesh| {
+            for step in 0..6 {
+                let angle = (step as f32 + 0.5) / 6.0 * std::f32::consts::TAU;
+                let (x, y) = (angle.cos() * radius[0] * 0.67, angle.sin() * radius[1] * 0.67);
+                mesh.block([x - 0.012, y - 0.012, top + 0.003], [x + 0.012, y + 0.012, top + 0.012]);
+            }
+        });
+    }
+
+    /// A Survey Directorate ring gate: a ceramic arch standing across the bay at `x`, from the
+    /// floor at `z` either side `half` out to `rise` above it, `thick` through along X, with a
+    /// lip of light round its inside and a black-glass array at its crown. What the factory
+    /// makes takes shape inside its rings, which are what tells its factories from the
+    /// Garrison's sheds and cranes from any distance.
+    fn survey_gate(&mut self, x: f32, half: f32, z: f32, rise: f32, thick: f32) {
+        const SEGMENTS: usize = 8;
+        let band = half * 0.13;
+        let at = |index: usize, inset: f32, along: f32| {
+            let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::PI;
+            Vec3::new(along, angle.cos() * (half - inset), z + angle.sin() * (rise - inset))
+        };
+        for (material, from, to) in [(Material::Hull, 0.0, band * 0.75), (Material::Glow, band * 0.75, band)] {
+            self.paint(material);
+            let width = if material == Material::Glow { thick * 0.6 } else { thick };
+            for index in 0..SEGMENTS {
+                let side = |along: f32| [at(index, to, along), at(index + 1, to, along), at(index + 1, from, along), at(index, from, along)];
+                self.cuboid(side(x - width * 0.5), side(x + width * 0.5));
+            }
+        }
+        // Feet that flow down into the floor, and the array at its crown.
+        self.paint(Material::Hull);
+        for side in [-1.0_f32, 1.0] {
+            let y = side * (half - band * 0.4);
+            self.frustum([x, y], [z - 0.02, z + 0.05], [band * 0.95, band * 0.5], 6);
+        }
+        self.paint(Material::Glass);
+        self.block([x - thick * 0.55, -band * 1.6, z + rise - band * 0.2], [x + thick * 0.55, band * 1.6, z + rise + 0.012]);
+        self.paint(Material::Trim);
+        self.block([x - thick * 0.45, -band * 1.2, z + rise + 0.012], [x + thick * 0.45, band * 1.2, z + rise + 0.03]);
+    }
+
+    /// A Survey Directorate lift ring: a flat ring of ceramic `radius` about the middle,
+    /// floating at `z`, its inside lit, held up on three slender curved pylons from the floor
+    /// at `floor`, over which an aircraft is made and lifts away.
+    fn survey_lift_ring(&mut self, radius: f32, z: f32, floor: f32, pylons: bool) {
+        const SEGMENTS: usize = 10;
+        let at = |index: usize, reach: f32, height: f32| {
+            let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+            Vec3::new(angle.cos() * reach, angle.sin() * reach, height)
+        };
+        for (material, inner, outer) in [(Material::Hull, 0.88, 1.0), (Material::Glow, 0.85, 0.88)] {
+            self.paint(material);
+            for index in 0..SEGMENTS {
+                let next = (index + 1) % SEGMENTS;
+                let ring = |height: f32| [at(index, radius * inner, height), at(next, radius * inner, height), at(next, radius * outer, height), at(index, radius * outer, height)];
+                self.cuboid(ring(z), ring(z + 0.035));
+            }
+        }
+        if pylons {
+            self.paint(Material::Hull);
+            for step in 0..3 {
+                let angle = (step as f32 / 3.0 + 0.08) * std::f32::consts::TAU;
+                let (x, y) = (angle.cos(), angle.sin());
+                let foot = [x * radius * 1.12, y * radius * 1.12, floor];
+                let knee = [x * radius * 1.1, y * radius * 1.1, (floor + z) * 0.5];
+                let head = [x * radius * 0.97, y * radius * 0.97, z + 0.01];
+                self.beam(foot, knee, 0.022, 0.022);
+                self.beam(knee, head, 0.018, 0.018);
+                self.frustum([foot[0], foot[1]], [floor - 0.01, floor + 0.03], [0.05, 0.03], 10);
+            }
+        }
+    }
+
+    /// A Survey Directorate dock's arms: two long, low sealed ceramic hulls down the north and
+    /// south sides, rounded at both ends, each with a lit waterline and the team's band, the
+    /// open slip between them.
+    fn survey_dock_arms(&mut self) {
+        for side in [-1.0_f32, 1.0] {
+            let middle = side * 0.405;
+            let outline: Vec<[f32; 2]> = rounded_outline(0.09, [-0.495, 0.495], 0.085).into_iter().map(|[across, along]| [along, middle + across]).collect();
+            self.paint(Material::Glow);
+            self.prism(&outline, [-0.5, -0.47], [0.9, 0.94]);
+            self.paint(Material::Hull);
+            self.prism(&outline, [-0.47, -0.32], [0.94, 0.85]);
+            self.paint(Material::Trim);
+            self.prism(&outline, [-0.4, -0.38], [0.9, 0.9]);
+            self.paint(Material::Glow);
+            self.moving(motion::PULSE, [0.0; 3], |mesh| {
+                for x in [-0.47_f32, 0.47] {
+                    mesh.block([x - 0.015, middle - 0.015, -0.33], [x + 0.015, middle + 0.015, -0.3]);
+                }
+            });
+        }
+    }
+
+    /// A Survey Directorate lens pod standing at `center` on the floor at `z`: a gold-foiled
+    /// collar under a sealed lens with a black-glass face.
+    fn survey_station(&mut self, center: [f32; 2], z: f32, radius: f32, height: f32) {
+        let at = |share: f32| z + height * share;
+        self.paint(Material::Panel);
+        self.frustum(center, [at(0.0), at(0.25)], [radius * 0.8, radius], 8);
+        self.paint(Material::Hull);
+        self.frustum(center, [at(0.25), at(0.8)], [radius, radius * 0.7], 8);
+        self.paint(Material::Glass);
+        self.frustum(center, [at(0.8), at(1.0)], [radius * 0.7, radius * 0.2], 8);
     }
 
     fn frustum(&mut self, center: [f32; 2], z: [f32; 2], radius: [f32; 2], sides: usize) {
@@ -5636,6 +5824,106 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         Shape::SurveyTransportT3 => mesh.sealed(|mesh| build_shape(Shape::TransportT3, mesh)),
         Shape::SurveyChinTurret => mesh.sealed(|mesh| build_shape(Shape::ChinTurret, mesh)),
         Shape::SurveyDorsalTurret => mesh.sealed(|mesh| build_shape(Shape::DorsalTurret, mesh)),
+        // The Directorate's factories: whatever they make takes shape inside rings of light.
+        Shape::SurveyFactory => {
+            mesh.survey_plinth([0.48, 0.46], -0.44);
+            mesh.survey_gate(0.0, 0.44, -0.44, 0.78, 0.07);
+            mesh.survey_station([-0.36, 0.33], -0.44, 0.07, 0.14);
+        }
+        Shape::SurveyFactoryT2 => {
+            mesh.survey_plinth([0.49, 0.47], -0.44);
+            for x in [-0.2_f32, 0.2] {
+                mesh.survey_gate(x, 0.44, -0.44, 0.8, 0.06);
+            }
+            mesh.survey_mast(0.42, -0.44, 0.42, 0.05);
+            for x in [-0.4_f32, 0.4] {
+                mesh.survey_station([x, -0.3], -0.44, 0.06, 0.13);
+            }
+        }
+        Shape::SurveyFactoryT3 => {
+            mesh.survey_plinth([0.49, 0.48], -0.44);
+            for (x, rise) in [(-0.3_f32, 0.7), (0.0, 0.88), (0.3, 0.7)] {
+                mesh.survey_gate(x, 0.45, -0.44, rise, 0.055);
+            }
+        }
+        Shape::SurveyFactoryT2Support => {
+            mesh.survey_plinth([0.48, 0.46], -0.44);
+            mesh.survey_gate(0.12, 0.42, -0.44, 0.62, 0.06);
+            mesh.survey_station([-0.3, 0.0], -0.44, 0.12, 0.3);
+        }
+        Shape::SurveyFactoryT3Support => {
+            mesh.survey_plinth([0.49, 0.47], -0.44);
+            for x in [-0.14_f32, 0.14] {
+                mesh.survey_gate(x, 0.42, -0.44, 0.68, 0.055);
+            }
+            for (x, y) in [(-0.37_f32, -0.3_f32), (0.37, 0.3)] {
+                mesh.survey_station([x, y], -0.44, 0.09, 0.24);
+            }
+        }
+        Shape::SurveyAirFactory => {
+            mesh.survey_plinth([0.48, 0.48], -0.43);
+            mesh.survey_lift_ring(0.34, 0.05, -0.43, true);
+            mesh.survey_station([0.36, -0.36], -0.43, 0.07, 0.2);
+        }
+        Shape::SurveyAirFactoryT2 => {
+            mesh.survey_plinth([0.49, 0.49], -0.43);
+            mesh.survey_lift_ring(0.34, 0.0, -0.43, true);
+            mesh.survey_lift_ring(0.24, 0.22, -0.43, false);
+            mesh.paint(Material::Hull);
+            mesh.lens([0.0, 0.43], -0.43, [0.22, 0.07], 0.22);
+        }
+        Shape::SurveyAirFactoryT3 => {
+            mesh.survey_plinth([0.49, 0.49], -0.43);
+            mesh.survey_lift_ring(0.36, -0.05, -0.43, true);
+            mesh.survey_lift_ring(0.27, 0.16, -0.43, false);
+            mesh.survey_lift_ring(0.18, 0.34, -0.43, false);
+            mesh.survey_mast(-0.44, -0.43, 0.48, 0.05);
+        }
+        Shape::SurveyAirFactoryT2Support => {
+            mesh.survey_plinth([0.48, 0.48], -0.43);
+            mesh.survey_lift_ring(0.32, -0.12, -0.43, true);
+            mesh.survey_station([-0.38, 0.0], -0.43, 0.09, 0.26);
+        }
+        Shape::SurveyAirFactoryT3Support => {
+            mesh.survey_plinth([0.49, 0.49], -0.43);
+            mesh.survey_lift_ring(0.32, -0.05, -0.43, true);
+            for x in [-0.38_f32, 0.38] {
+                for y in [-0.38_f32, 0.38] {
+                    mesh.survey_station([x, y], -0.43, 0.07, 0.2);
+                }
+            }
+        }
+        Shape::SurveyNavalFactory => {
+            mesh.survey_dock_arms();
+            mesh.survey_gate(0.0, 0.43, -0.36, 0.7, 0.07);
+        }
+        Shape::SurveyNavalFactoryT2 => {
+            mesh.survey_dock_arms();
+            for x in [-0.22_f32, 0.22] {
+                mesh.survey_gate(x, 0.43, -0.36, 0.74, 0.06);
+            }
+            mesh.survey_mast(0.41, -0.32, 0.45, 0.05);
+        }
+        Shape::SurveyNavalFactoryT3 => {
+            mesh.survey_dock_arms();
+            for (x, rise) in [(-0.3_f32, 0.62), (0.0, 0.8), (0.3, 0.62)] {
+                mesh.survey_gate(x, 0.43, -0.36, rise, 0.055);
+            }
+        }
+        Shape::SurveyNavalFactoryT2Support => {
+            mesh.survey_dock_arms();
+            mesh.survey_gate(0.15, 0.43, -0.36, 0.6, 0.06);
+            mesh.survey_station([-0.3, 0.41], -0.32, 0.08, 0.22);
+        }
+        Shape::SurveyNavalFactoryT3Support => {
+            mesh.survey_dock_arms();
+            for x in [-0.12_f32, 0.12] {
+                mesh.survey_gate(x, 0.43, -0.36, 0.64, 0.055);
+            }
+            for x in [-0.38_f32, 0.38] {
+                mesh.survey_station([x, x.signum() * 0.405], -0.32, 0.06, 0.18);
+            }
+        }
         Shape::SurveyHeavyTank => {
             // A broad low lens, the gun flowing out of its front, an array face beside it.
             mesh.paint(Material::Hull);
