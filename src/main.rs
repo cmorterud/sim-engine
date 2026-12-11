@@ -2465,6 +2465,9 @@ struct PolishView {
     /// clockwise from looking north, and degrees down from the horizontal (optional; the usual
     /// view otherwise).
     orbit: Option<[f64; 2]>,
+    /// Blue's and Red's factions, by their keys in data/factions.toml (optional; the Garrison
+    /// Corps for both otherwise).
+    factions: Option<[String; 2]>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2516,7 +2519,11 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
         };
         let seed = view.seed.unwrap_or(DEFAULT_SEED);
         let scripted = view.scenario.is_some();
-        let scenario = make_scenario(seed, false, &source, false);
+        let factions = match resolve_factions(view.factions.as_ref()) {
+            Ok(factions) => factions,
+            Err(message) => return cannot_start(&format!("polish view {}: {message}", view.name)),
+        };
+        let scenario = make_scenario(seed, false, &source, false).with_team_factions(factions);
         let map = read_map(&scenario);
         let opening = scenario.opening_commands;
         let mut world = scenario.world;
