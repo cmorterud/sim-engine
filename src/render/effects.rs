@@ -461,6 +461,16 @@ const MAX_DRIFTS: usize = 3_000;
 const MUZZLE_HOT: [f32; 3] = [1.0, 0.86, 0.52];
 const ROCKET_FIRE: [f32; 3] = [1.0, 0.62, 0.22];
 const DISCHARGE_FLASH: [f32; 3] = [0.7, 0.9, 1.0];
+/// A Survey Directorate gun's flash: blue-white, a lance this many times as long as a
+/// Garrison gun's flash is for its width, cooling to a cold blue; the thin haze it leaves; its
+/// rounds' sparks; and the blue-white pop where its rounds strike, as wide as this share of
+/// the blast.
+const SURVEY_FLASH: [f32; 3] = [0.80, 0.92, 1.0];
+const SURVEY_GLOW: [f32; 3] = [0.35, 0.60, 1.0];
+const SURVEY_LANCE: f32 = 1.3;
+const SURVEY_HAZE: [f32; 3] = [0.84, 0.88, 0.93];
+const SURVEY_SPARK: [f32; 3] = [0.72, 0.88, 1.0];
+const SURVEY_POP: f32 = 1.4;
 /// Gunsmoke: pale grey from a gun, near white from a rocket, dark from flak.
 const GUNSMOKE: [f32; 3] = [0.62, 0.61, 0.58];
 const GUNSMOKE_OLD: [f32; 3] = [0.70, 0.70, 0.68];
@@ -550,6 +560,17 @@ impl Effects {
                     // An artillery installation's long gun goes off far bigger than its bore.
                     let installation = launch.blast.map_or(0.0, |(strength, _)| strength);
                     let flash = flash * (1.0 + 0.35 * installation);
+                    if style.survey {
+                        // A Directorate gun fires clean: a long, thin lance of blue-white light,
+                        // a bright point at the muzzle, and only a breath of haze after.
+                        self.add_flash(Flash { at, direction, length: bore * flash * SURVEY_LANCE, width: bore * flash * 0.3, born: time, life: flash_life * 0.8, color: SURVEY_FLASH });
+                        self.add(Puff { shape: Shape::Flare, at, rise: 0.0, born: time, life: flash_life * 1.5, size: bore * flash * 0.7, growth: 0.6, height_share: 1.0, color: SURVEY_FLASH, fade_to: SURVEY_GLOW, dense: false });
+                        if let Some((strength, foot)) = launch.blast {
+                            self.muzzle_blast(at, along, bore, strength * 0.6, foot, time, seed);
+                        }
+                        self.add_drift(Drift { at, velocity: along.map(|axis| axis * f64::from(bore) * 4.0), rise: f64::from(bore) * 0.8, born: time, life: life * 0.6, size: bore * smoke * 0.7, growth: 1.8, color: SURVEY_HAZE, fade_to: SURVEY_HAZE, opacity: 0.2 });
+                        continue;
+                    }
                     self.add_flash(Flash {
                         at,
                         direction,
@@ -909,6 +930,16 @@ impl Effects {
     /// heaviest with a ring of dust; a battleship's round is an artillery round with less of a
     /// bang; flak bursts into black smoke; a torpedo throws up a column of water.
     fn burst(&mut self, at: [f64; 3], style: ShotStyle, size: f32, on_water: bool, time: f64, seed: u64) {
+        // A Directorate round goes off in a blue-white pop of light first, wider than its fire,
+        // and one with no blast is that pop alone, with no fire.
+        if style.survey && style.look != ShotLook::Torpedo {
+            self.add(Puff { shape: Shape::Flare, at, rise: 0.0, born: time, life: BLAST_FLASH_LIFE * 1.6, size: size * BLAST_FLASH * SURVEY_POP, growth: 0.5, height_share: 1.0, color: SURVEY_FLASH, fade_to: SURVEY_GLOW, dense: false });
+            if style.look == ShotLook::Tracer {
+                self.add(Puff { shape: Shape::Fireball, at, rise: 0.0, born: time, life: 0.18, size: size / FIREBALL_PEAK * 0.8, growth: FIREBALL_GROWTH, height_share: 1.0, color: SURVEY_FLASH, fade_to: SURVEY_GLOW, dense: false });
+                self.kick_up(at, size, on_water, time);
+                return;
+            }
+        }
         match style.look {
             ShotLook::Tracer => {
                 self.fireball(at, size, time, seed);
@@ -961,7 +992,7 @@ impl Effects {
 
     /// Sparks off armor where a shell traveling along `travel` struck at `at`: a few short,
     /// bright streaks thrown back and out from the hit, gone in a moment, bigger for a bigger gun.
-    pub(super) fn sparks(&mut self, at: [f64; 3], travel: glam::Vec3, scale: f32, time: f64, seed: u64) {
+    pub(super) fn sparks(&mut self, at: [f64; 3], travel: glam::Vec3, scale: f32, survey: bool, time: f64, seed: u64) {
         let back = -travel;
         let side = back.any_orthonormal_vector();
         let up = back.cross(side);
@@ -977,7 +1008,7 @@ impl Effects {
                 width: 0.8 * scale.max(0.6),
                 born: time,
                 life: 0.15 + 0.15 * noise(seed ^ 0x4),
-                color: SPARK,
+                color: if survey { SURVEY_SPARK } else { SPARK },
             });
         }
     }
@@ -1066,9 +1097,11 @@ impl Effects {
             if projectile.kind != ProjectileKind::Shell || self.shots.binary_search_by_key(&projectile.id, |shot| shot.0).is_ok() || fresh.iter().any(|shot| shot.0 == projectile.id) {
                 continue;
             }
-            let shooter = current.units.binary_search_by_key(&projectile.source, |unit| unit.id).ok().and_then(|index| looks.get(usize::from(current.units[index].blueprint)));
+            let unit = current.units.binary_search_by_key(&projectile.source, |unit| unit.id).ok().map(|index| &current.units[index]);
+            let shooter = unit.and_then(|unit| looks.get(usize::from(unit.blueprint)));
             let under_water = water.is_some_and(|water| f64::from(projectile.z) * RAW_TO_WORLD < water);
-            fresh.push((projectile.id, ShotStyle::resolve(projectile, shooter, under_water)));
+            let style = ShotStyle::resolve(projectile, shooter, under_water);
+            fresh.push((projectile.id, unit.map_or(style, |unit| style.of_faction(unit.faction))));
         }
         if !fresh.is_empty() {
             self.shots.extend(fresh);
@@ -1172,7 +1205,7 @@ impl Effects {
                 if struck_unit {
                     let before = raw_point(last_seen.x, last_seen.y, last_seen.z);
                     let travel = glam::Vec3::from(std::array::from_fn(|axis| (at[axis] - before[axis]) as f32)).try_normalize().unwrap_or(glam::Vec3::NEG_Z);
-                    self.sparks(at, travel, style.scale, time, seed);
+                    self.sparks(at, travel, style.scale, style.survey, time, seed);
                 }
             }
             match projectile.kind {
@@ -2563,7 +2596,7 @@ mod tests {
         effects.trail(&before, &after, 1.0, &[], None, 0.05);
         assert!(count(&mut effects, 0.05, Shape::Fireball) > 0, "a flame at its tail");
         let mut effects = land("t2_artillery", None);
-        effects.shots = vec![(SimId(7), ShotStyle { look: ShotLook::Artillery, scale: 1.0 })];
+        effects.shots = vec![(SimId(7), ShotStyle { look: ShotLook::Artillery, scale: 1.0, survey: false })];
         let (mut before, mut after) = (snapshot(1), snapshot(2));
         before.projectiles = vec![shell(7, ProjectileKind::Shell)];
         let mut moved = shell(7, ProjectileKind::Shell);
@@ -2583,6 +2616,36 @@ mod tests {
         assert!(size(0.99).expect("alive") < size(0.5).expect("alive"));
         assert_eq!(size(1.0), None);
         assert_eq!(puff.at_time(0.5).expect("alive").0[2], 0.5, "it rises");
+    }
+
+    /// A Directorate gun fires clean: a blue-white flash rather than a white-hot one, and less
+    /// smoke than a Garrison gun's; and its round strikes in a blue-white pop of light.
+    #[test]
+    fn a_directorate_gun_flashes_blue_white_and_its_rounds_pop() {
+        let fire = |survey: bool| {
+            let mut effects = Effects::new();
+            let shot = launch(ProjectileKind::Shell, 4096 * 3);
+            effects.shots.push((shot.projectile.id, ShotStyle { look: ShotLook::Cannon, scale: 1.0, survey }));
+            effects.muzzle(&[shot], 1.0, None);
+            let mut out = InstanceBatches::default();
+            effects.build(1.0, [0.0; 3], &mut out);
+            let flash = out.shape(Shape::MuzzleFlash).first().copied().expect("a flash as it fires");
+            let smoke: f32 = effects.drifts.iter().map(|drift| drift.opacity * drift.size).sum();
+            (flash.hull, smoke)
+        };
+        let (garrison, garrison_smoke) = fire(false);
+        let (survey, survey_smoke) = fire(true);
+        assert!(survey[2] > survey[0] && garrison[0] > garrison[2], "blue-white against white-hot: {survey:?} {garrison:?}");
+        assert!(survey_smoke < garrison_smoke * 0.5, "far less smoke: {survey_smoke} against {garrison_smoke}");
+        let pops = |survey: bool| {
+            let mut effects = Effects::new();
+            effects.burst([0.0, 0.0, 5.0], ShotStyle { look: ShotLook::Tracer, scale: 1.0, survey }, 3.0, false, 1.0, 7);
+            let mut out = InstanceBatches::default();
+            effects.build(1.02, [0.0; 3], &mut out);
+            out.shape(Shape::Fireball).iter().map(|puff| puff.hull).collect::<Vec<_>>()
+        };
+        assert!(pops(true).iter().all(|color| color[2] >= color[0]), "a Directorate round strikes blue-white");
+        assert!(pops(false).iter().any(|color| color[0] > color[2]), "a Garrison round strikes in fire");
     }
 
     fn launch(kind: ProjectileKind, splash: i32) -> Launch {
@@ -2658,6 +2721,7 @@ mod tests {
             ShotStyle {
                 look: ShotLook::Bomb,
                 scale: 1.0,
+                survey: false,
             },
         ));
         bomb.bore = 0.0;

@@ -2064,6 +2064,7 @@ fn sound_check() {
         ("a fleet under way", audio::Bed::Sailing, audio::BedLevel::new(0.85, 0.0, 0.0)),
         ("tanks moving", audio::Bed::Engines, audio::BedLevel::new(0.75, 0.0, 0.0)),
         ("aircraft passing", audio::Bed::Aircraft, audio::BedLevel::new(0.75, 0.0, 0.0)),
+        ("Directorate vehicles gliding", audio::Bed::Glide, audio::BedLevel::new(0.75, 0.0, 0.0)),
     ];
     for (name, bed, level) in sounds {
         println!("{name}");
@@ -2084,6 +2085,8 @@ fn sound_check() {
         ("a T2 artillery installation firing", audio::OneShot::Artillery { size: 0.55, far: 0.0 }),
         ("a T3 artillery installation firing", audio::OneShot::Artillery { size: 1.0, far: 0.0 }),
         ("a T3 artillery installation firing, far off", audio::OneShot::Artillery { size: 1.0, far: 0.6 }),
+        ("a Directorate light gun", audio::OneShot::SurveyGun(0.1)),
+        ("a Directorate heavy gun", audio::OneShot::SurveyGun(0.9)),
         ("a shell striking", audio::OneShot::Impact(0.2)),
         ("a heavy blast", audio::OneShot::Impact(0.9)),
         ("a tank destroyed", audio::OneShot::Destroyed(0.3)),

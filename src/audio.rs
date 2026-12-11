@@ -63,6 +63,7 @@ const OCEAN_GAIN: f32 = 0.027;
 const SAILING_GAIN: f32 = 0.028;
 const ENGINE_GAIN: f32 = 0.024;
 const AIRCRAFT_GAIN: f32 = 0.018;
+const GLIDE_GAIN: f32 = 0.038;
 const ALARM_GAIN: f32 = 0.4;
 
 /// The band of a builder's beam fizz, in Hz, and a factory's, lower.
@@ -96,12 +97,15 @@ pub enum Bed {
     Engines,
     /// Aircraft passing.
     Aircraft,
+    /// Survey Directorate vehicles and walkers moving: the hum of their fields in place of
+    /// engines.
+    Glide,
 }
 
-pub const BEDS: usize = 6;
+pub const BEDS: usize = 7;
 
 impl Bed {
-    pub const ALL: [Self; BEDS] = [Self::Build, Self::Factory, Self::Ocean, Self::Sailing, Self::Engines, Self::Aircraft];
+    pub const ALL: [Self; BEDS] = [Self::Build, Self::Factory, Self::Ocean, Self::Sailing, Self::Engines, Self::Aircraft, Self::Glide];
 }
 
 /// One continuous sound: how loud, from 0 to 1, where across the screen, from -1 at the left
@@ -313,6 +317,35 @@ impl Aircraft {
     }
 }
 
+/// The Survey Directorate's vehicles gliding: no rumble, but a smooth, low hum of two tones a
+/// fifth apart, each a little out of tune with a twin so that they beat slowly, wandering a
+/// touch in pitch, over a faint airy shimmer where the field meets the ground.
+#[derive(Clone, Debug)]
+struct Glide {
+    tones: [f32; 4],
+    wander: f32,
+    shimmer: Band,
+    breath: f32,
+}
+
+/// The hum's lower tone, in Hz, and how far its twin is out of tune, a share.
+const GLIDE_PITCH: f32 = 92.0;
+const GLIDE_DETUNE: f32 = 0.008;
+
+impl Glide {
+    fn new(rate: f32) -> Self {
+        Self { tones: [0.0, 0.25, 0.5, 0.75], wander: 0.0, shimmer: Band::new(280.0, 650.0, rate), breath: 0.0 }
+    }
+
+    fn voice(&mut self, noise: &mut Noise, rate: f32) -> f32 {
+        let pitch = GLIDE_PITCH * (1.0 + 0.012 * sine(advance(&mut self.wander, 0.13, rate)));
+        let [low, low_twin, fifth, fifth_twin] = &mut self.tones;
+        let hum = sine(advance(low, pitch, rate)) + sine(advance(low_twin, pitch * (1.0 + GLIDE_DETUNE), rate)) + 0.45 * (sine(advance(fifth, pitch * 1.5, rate)) + sine(advance(fifth_twin, pitch * 1.5 * (1.0 - GLIDE_DETUNE), rate)));
+        let breath = 0.75 + 0.25 * swell(advance(&mut self.breath, 0.19, rate));
+        (0.32 * hum + 5.0 * self.shimmer.run(noise.next())) * breath
+    }
+}
+
 /// A building beam: a soft, steady fizz of energy, noise between two pitches with no tone in it at
 /// all, chosen by ear from four candidates (2026-11-24). Tones were tried first, and failed:
 /// chimes did not sound like building; a laser of pure tones stacked into a chord, with a gentle
@@ -353,6 +386,7 @@ pub struct Synth {
     wash: Wash,
     engines: Engines,
     aircraft: Aircraft,
+    glide: Glide,
     alarm_phase: f32,
     alarm_elapsed: Option<f32>,
     alarm_serial: u32,
@@ -384,6 +418,7 @@ impl Synth {
             wash: Wash::new(rate),
             engines: Engines::new(rate),
             aircraft: Aircraft::new(rate),
+            glide: Glide::new(rate),
             alarm_phase: 0.0,
             alarm_elapsed: None,
             alarm_serial: 0,
@@ -498,6 +533,7 @@ impl Synth {
                 Bed::Sailing => self.wash.voice(noise, rate) * SAILING_GAIN,
                 Bed::Engines => self.engines.voice(noise, rate) * ENGINE_GAIN,
                 Bed::Aircraft => self.aircraft.voice(noise, rate) * AIRCRAFT_GAIN,
+                Bed::Glide => self.glide.voice(noise, rate) * GLIDE_GAIN,
             } * level;
             let (to_left, to_right) = pan_gains(pan);
             left += sound * to_left;
@@ -815,7 +851,7 @@ pub fn scene_levels(snapshot: &SimSnapshot, movement: &Movement, blueprints: &Bl
     beds[Bed::Build as usize] = BedLevel { level: if builders.count > 0.0 { near } else { 0.0 }, ..builders.bed(1.0) };
     beds[Bed::Factory as usize] = BedLevel { level: if factories.count > 0.0 { near } else { 0.0 }, ..factories.bed(1.0) };
 
-    let (mut ships, mut engines, mut aircraft) = (Crowd::default(), Crowd::default(), Crowd::default());
+    let (mut ships, mut engines, mut aircraft, mut glide) = (Crowd::default(), Crowd::default(), Crowd::default(), Crowd::default());
     if near > 0.0 {
         for unit in snapshot.units.iter().filter(|unit| !unit.is_structure && !unit.remembered && unit.blueprint != u16::MAX) {
             let speed = movement.speed(unit.id);
@@ -828,6 +864,8 @@ pub fn scene_levels(snapshot: &SimSnapshot, movement: &Movement, blueprints: &Bl
             let share = if top > 0.0 { (speed / top).min(1.0) } else { 1.0 };
             match blueprint.move_class() {
                 MoveClass::Naval | MoveClass::Submarine => ships.add(share, at),
+                // The Directorate's hum in place of engines.
+                MoveClass::Land | MoveClass::Hover | MoveClass::Seabed if unit.faction == crate::render::instances::DIRECTORATE => glide.add(share, at),
                 MoveClass::Land | MoveClass::Hover | MoveClass::Seabed => engines.add(share, at),
                 MoveClass::Air => aircraft.add(share, at),
             }
@@ -836,6 +874,7 @@ pub fn scene_levels(snapshot: &SimSnapshot, movement: &Movement, blueprints: &Bl
     beds[Bed::Sailing as usize] = ships.bed(near);
     beds[Bed::Engines as usize] = engines.bed(near);
     beds[Bed::Aircraft as usize] = aircraft.bed(near);
+    beds[Bed::Glide as usize] = glide.bed(near);
 
     let water = listener.water;
     if water.share > 0.0 {
