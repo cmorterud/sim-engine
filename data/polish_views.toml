@@ -207,3 +207,12 @@ tick = 140
 frames = 40
 every = 1
 look_at = [2560, 2560, 110]
+
+# A Survey Directorate base at the same moment as `base`, its commander, engineers and
+# structures in the Directorate's ceramic.
+[[view]]
+name = "directorate_base"
+map = "highland"
+factions = ["directorate", "garrison"]
+tick = 4000
+look_at = [2870, 8090, 450]
