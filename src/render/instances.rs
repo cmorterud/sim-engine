@@ -3184,7 +3184,7 @@ mod tests {
         tank.blueprint = blueprint.id.0;
         let draw = |tank: &UnitView, motion: &mut Motion| {
             let mut out = InstanceBatches::default();
-            build_unit_instances(&[tank.clone()], &[tank.clone()], 0.0, [0.0; 3], &[], &looks, &[], &Palette::default(), motion, &mut out);
+            build_unit_instances(std::slice::from_ref(tank), std::slice::from_ref(tank), 0.0, [0.0; 3], &[], &looks, &[], &Palette::default(), motion, &mut out);
             out
         };
         let garrison = draw(&tank, &mut Motion::new());
@@ -3201,7 +3201,7 @@ mod tests {
         // Standing, then going, for the same while.
         let turned = |speed: i32| {
             let mut motion = Motion::new();
-            let mut tank = tank.clone();
+            let mut tank = tank;
             let start = motion.halo_turn(tank.id, [0.0; 3], 10.0);
             let mut total = 0.0;
             let mut last = start;
