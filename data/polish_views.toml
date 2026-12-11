@@ -216,3 +216,15 @@ map = "highland"
 factions = ["directorate", "garrison"]
 tick = 4000
 look_at = [2870, 8090, 450]
+
+# `army_close`'s fight with both sides the Survey Directorate, as a strip: its guns' flashes,
+# its rounds in flight, and where they strike.
+[[view]]
+name = "directorate_fight"
+scenario = "t3_combined_arms"
+factions = ["directorate", "directorate"]
+tick = 280
+frames = 20
+every = 1
+look_at = [1780, 2560, 190]
+
