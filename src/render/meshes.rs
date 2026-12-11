@@ -493,10 +493,27 @@ pub enum Shape {
     SurveyNavalFactoryT2Support,
     /// The Directorate's T3 naval support dock: sealed arms under two ring gates and two lens pods.
     SurveyNavalFactoryT3Support,
+    /// The Directorate's extractor: a low open collar round a glowing bore, a tripod over it
+    /// holding a gold spindle that turns down into the deposit. Low, open, and turning.
+    SurveyExtractor,
+    /// The Directorate's T2 extractor: a wider collar, and a ring floating round the spindle.
+    SurveyExtractorT2,
+    /// The Directorate's T3 extractor: four legs, and two rings floating round the spindle.
+    SurveyExtractorT3,
+    /// The Directorate's generator: a tall caged column of light wrapped in a stack of floating
+    /// rings that taper toward its crown. Tall, closed, and lit from inside.
+    SurveyGenerator,
+    /// The Directorate's T2 generator: a thicker column and four rings.
+    SurveyGeneratorT2,
+    /// The Directorate's T3 generator: the thickest, tallest column in four wide rings.
+    SurveyGeneratorT3,
+    /// A Directorate structure being raised: a flat ring of light round it, with four ceramic
+    /// emitters on its rim that turn about it. Its sites have no scaffolding.
+    SurveyRaiseRing,
 }
 
 impl Shape {
-    pub const ALL: [Self; 228] = [
+    pub const ALL: [Self; 235] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -725,6 +742,13 @@ impl Shape {
         Self::SurveyNavalFactoryT3,
         Self::SurveyNavalFactoryT2Support,
         Self::SurveyNavalFactoryT3Support,
+        Self::SurveyExtractor,
+        Self::SurveyExtractorT2,
+        Self::SurveyExtractorT3,
+        Self::SurveyGenerator,
+        Self::SurveyGeneratorT2,
+        Self::SurveyGeneratorT3,
+        Self::SurveyRaiseRing,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -765,6 +789,7 @@ impl Shape {
                 | Self::Gull
                 | Self::Flare
                 | Self::Halo
+                | Self::SurveyRaiseRing
                 | Self::Apron
                 | Self::Beam
                 | Self::Cable
@@ -784,6 +809,7 @@ impl Shape {
             | Self::Tree
             | Self::Rock
             | Self::Scaffold
+            | Self::SurveyRaiseRing
             | Self::Fireball
             | Self::Smoke
             | Self::Wake
@@ -908,6 +934,11 @@ impl Shape {
             Self::Extractor => Some(0.35),
             // A Directorate halo sweeps round once in eight seconds, as an instrument scanning.
             Self::Halo => Some(0.125),
+            // A Directorate extractor's spindle bores steadily; a generator's rings turn slowly.
+            Self::SurveyExtractor | Self::SurveyExtractorT2 | Self::SurveyExtractorT3 => Some(0.4),
+            Self::SurveyGenerator | Self::SurveyGeneratorT2 | Self::SurveyGeneratorT3 => Some(0.15),
+            // The emitters round a rising Directorate structure circle it (`RAISE_RING_TURNS`).
+            Self::SurveyRaiseRing => Some(0.2),
             _ => None,
         }
     }
@@ -1030,6 +1061,12 @@ impl Shape {
             Self::NavalFactoryT3 => Self::SurveyNavalFactoryT3,
             Self::NavalFactoryT2Support => Self::SurveyNavalFactoryT2Support,
             Self::NavalFactoryT3Support => Self::SurveyNavalFactoryT3Support,
+            Self::Extractor => Self::SurveyExtractor,
+            Self::ExtractorT2 => Self::SurveyExtractorT2,
+            Self::ExtractorT3 => Self::SurveyExtractorT3,
+            Self::Generator => Self::SurveyGenerator,
+            Self::GeneratorT2 => Self::SurveyGeneratorT2,
+            Self::GeneratorT3 => Self::SurveyGeneratorT3,
             other => other,
         }
     }
@@ -2310,6 +2347,120 @@ impl MeshBuilder {
         self.frustum(center, [at(0.25), at(0.8)], [radius, radius * 0.7], 8);
         self.paint(Material::Glass);
         self.frustum(center, [at(0.8), at(1.0)], [radius * 0.7, radius * 0.2], 8);
+    }
+
+    /// A Survey Directorate flat ring: a ceramic annulus from `inner` to `outer` about `center`,
+    /// from `z[0]` to `z[1]`, in `segments`, its inner edge lit if `lit`.
+    fn survey_ring(&mut self, center: [f32; 2], z: [f32; 2], inner: f32, outer: f32, segments: usize, lit: bool) {
+        let at = |index: usize, reach: f32, height: f32| {
+            let angle = 0.3 + index as f32 / segments as f32 * std::f32::consts::TAU;
+            Vec3::new(center[0] + angle.cos() * reach, center[1] + angle.sin() * reach, height)
+        };
+        let lip = if lit { inner + (outer - inner) * 0.2 } else { inner };
+        let parts: &[(Material, f32, f32)] = if lit { &[(Material::Hull, lip, outer), (Material::Glow, inner, lip)] } else { &[(Material::Hull, inner, outer)] };
+        for &(material, from, to) in parts {
+            self.paint(material);
+            for index in 0..segments {
+                let next = (index + 1) % segments;
+                let ring = |height: f32| [at(index, from, height), at(next, from, height), at(next, to, height), at(index, to, height)];
+                self.cuboid(ring(z[0]), ring(z[1]));
+            }
+        }
+    }
+
+    /// A Survey Directorate extractor of `tier` (0 to 2): a low collar floating over a ring of
+    /// light, open over a glowing bore, with legs curving up to a hub over it, from which a gold
+    /// spindle turns down into the deposit. Nothing about it stands tall or closed: it reads as a
+    /// drill from any distance, where the generator reads as a tower.
+    fn survey_extractor(&mut self, tier: usize) {
+        let collar = [0.42_f32, 0.46, 0.48][tier];
+        let hub = [0.16_f32, 0.24, 0.32][tier];
+        let outline = ellipse([0.0, 0.0], [collar, collar], 16);
+        self.paint(Material::Glow);
+        self.prism(&outline, [-0.5, -0.47], [0.84, 0.92]);
+        self.survey_ring([0.0, 0.0], [-0.47, -0.32], 0.21, collar, 12, true);
+        self.paint(Material::Trim);
+        self.prism(&outline, [-0.41, -0.38], [1.01, 1.01]);
+        self.paint(Material::Glass);
+        self.frustum([0.0, 0.0], [-0.47, -0.45], [0.215, 0.215], 12);
+        self.paint(Material::Glow);
+        self.frustum([0.0, 0.0], [-0.45, -0.43], [0.15, 0.11], 12);
+        let legs = if tier == 2 { 4 } else { 3 };
+        self.paint(Material::Hull);
+        for step in 0..legs {
+            let angle = (step as f32 / legs as f32 + 1.0 / 12.0) * std::f32::consts::TAU;
+            let (x, y) = (angle.cos(), angle.sin());
+            let foot = [x * collar * 0.78, y * collar * 0.78, -0.33];
+            let knee = [x * collar * 0.66, y * collar * 0.66, hub - 0.14];
+            let head = [x * 0.08, y * 0.08, hub - 0.02];
+            self.beam(foot, knee, 0.03, 0.026);
+            self.beam(knee, head, 0.026, 0.022);
+        }
+        self.frustum([0.0, 0.0], [hub - 0.06, hub + 0.04], [0.1, 0.085], 10);
+        self.paint(Material::Trim);
+        self.frustum([0.0, 0.0], [hub + 0.04, hub + 0.075], [0.085, 0.05], 10);
+        for ring in 0..tier {
+            let z = -0.24 + (hub + 0.2) * (ring as f32 + 1.0) / (tier as f32 + 1.5);
+            self.survey_ring([0.0, 0.0], [z, z + 0.025], 0.11, 0.2 - 0.03 * ring as f32, 10, true);
+        }
+        self.moving(motion::SPIN, [0.0; 3], |mesh| {
+            mesh.paint(Material::Panel);
+            mesh.frustum([0.0, 0.0], [-0.4, hub - 0.06], [0.025, 0.055], 8);
+            for vane in 0..3 {
+                let angle = vane as f32 / 3.0 * std::f32::consts::TAU;
+                let (x, y) = (angle.cos(), angle.sin());
+                mesh.beam([x * 0.03, y * 0.03, -0.34], [x * 0.12 - y * 0.05, y * 0.12 + x * 0.05, -0.12], 0.012, 0.028);
+            }
+            mesh.paint(Material::Glow);
+            mesh.frustum([0.0, 0.0], [-0.44, -0.4], [0.004, 0.025], 8);
+        });
+    }
+
+    /// A Survey Directorate generator of `tier` (0 to 2): a sealed disc floating over a ring of
+    /// light, and on it a tall column of light caged in ceramic ribs, wrapped in a stack of
+    /// floating rings that narrow toward its glowing crown and turn slowly, each with a gold node,
+    /// the nodes set round in a spiral.
+    fn survey_generator(&mut self, tier: usize) {
+        let base = [0.4_f32, 0.44, 0.47][tier];
+        let core = [0.1_f32, 0.12, 0.15][tier];
+        let top = [0.36_f32, 0.39, 0.41][tier];
+        let outline = ellipse([0.0, 0.0], [base, base], 16);
+        self.paint(Material::Glow);
+        self.prism(&outline, [-0.5, -0.47], [0.84, 0.92]);
+        self.paint(Material::Hull);
+        self.prism(&outline, [-0.47, -0.37], [0.96, 1.0]);
+        self.prism(&outline, [-0.37, -0.35], [1.0, 0.9]);
+        self.paint(Material::Trim);
+        self.prism(&outline, [-0.43, -0.41], [1.008, 1.008]);
+        self.paint(Material::Panel);
+        self.frustum([0.0, 0.0], [-0.35, -0.34], [core * 2.2, core * 2.0], 12);
+        self.paint(Material::Glow);
+        self.frustum([0.0, 0.0], [-0.34, top], [core * 0.8, core * 0.8], 10);
+        self.paint(Material::Hull);
+        for rib in 0..6 {
+            let angle = rib as f32 / 6.0 * std::f32::consts::TAU;
+            self.frustum([angle.cos() * core, angle.sin() * core], [-0.34, top], [0.022, 0.022], 4);
+        }
+        self.frustum([0.0, 0.0], [top, top + 0.05], [core * 1.35, core * 1.1], 10);
+        self.paint(Material::Trim);
+        self.frustum([0.0, 0.0], [top - 0.035, top], [core * 1.3, core * 1.3], 10);
+        self.paint(Material::Glow);
+        self.frustum([0.0, 0.0], [top + 0.05, top + 0.09], [core * 1.1, core * 0.45], 10);
+        let rings = [3, 4, 4][tier];
+        let widest = base * [0.86_f32, 0.78, 0.68][tier];
+        let narrowest = core * 2.1;
+        for ring in 0..rings {
+            let share = ring as f32 / (rings - 1) as f32;
+            let z = -0.24 + (top - 0.14 + 0.24) * share;
+            let outer = widest + (narrowest - widest) * share;
+            self.moving(motion::SPIN, [0.0; 3], |mesh| {
+                mesh.survey_ring([0.0, 0.0], [z, z + 0.03], outer * 0.76, outer, 8, ring == 0);
+                mesh.paint(Material::Panel);
+                let angle = ring as f32 * 1.1;
+                let (x, y) = (angle.cos() * outer, angle.sin() * outer);
+                mesh.block([x - 0.025, y - 0.025, z - 0.01], [x + 0.025, y + 0.025, z + 0.04]);
+            });
+        }
     }
 
     fn frustum(&mut self, center: [f32; 2], z: [f32; 2], radius: [f32; 2], sides: usize) {
@@ -5967,6 +6118,33 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 mesh.survey_station([x, x.signum() * 0.405], -0.32, 0.06, 0.18);
             }
         }
+        Shape::SurveyRaiseRing => {
+            const SEGMENTS: usize = 20;
+            let at = |index: usize, radius: f32, z: f32| {
+                let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+                Vec3::new(angle.cos() * radius, angle.sin() * radius, z)
+            };
+            mesh.paint(Material::Glow);
+            for index in 0..SEGMENTS {
+                let next = (index + 1) % SEGMENTS;
+                let corners = |z: f32| [at(index, 0.45, z), at(next, 0.45, z), at(next, 0.49, z), at(index, 0.49, z)];
+                mesh.cuboid(corners(-0.5), corners(0.5));
+            }
+            mesh.moving(motion::SPIN, [0.0; 3], |mesh| {
+                for step in 0..4 {
+                    let angle = (step as f32 + 0.5) / 4.0 * std::f32::consts::TAU;
+                    let (x, y) = (angle.cos() * 0.47, angle.sin() * 0.47);
+                    mesh.paint(Material::Hull);
+                    mesh.block([x - 0.03, y - 0.03, -0.5], [x + 0.03, y + 0.03, 0.5]);
+                }
+            });
+        }
+        Shape::SurveyExtractor => mesh.survey_extractor(0),
+        Shape::SurveyExtractorT2 => mesh.survey_extractor(1),
+        Shape::SurveyExtractorT3 => mesh.survey_extractor(2),
+        Shape::SurveyGenerator => mesh.survey_generator(0),
+        Shape::SurveyGeneratorT2 => mesh.survey_generator(1),
+        Shape::SurveyGeneratorT3 => mesh.survey_generator(2),
         Shape::SurveyHeavyTank => {
             // A broad low lens, the gun flowing out of its front, an array face beside it.
             mesh.paint(Material::Hull);
@@ -6618,6 +6796,28 @@ pub(super) mod tests {
             .iter()
             .map(|&index| set.vertices[index as usize])
             .collect()
+    }
+
+    /// A Directorate generator and extractor of the same tier never look alike: the generator's
+    /// light rises to a crown high over its disc, and the extractor's stays low, in its bore and
+    /// the rings round its spindle (Cody, 2026-12-11).
+    #[test]
+    fn directorate_generators_glow_high_and_extractors_low() {
+        let set = MeshSet::build();
+        let highest_glow = |shape: Shape| {
+            shape_vertices(&set, shape as usize).iter().filter(|vertex| vertex.material & 0xff == Material::Glow as u32).map(|vertex| vertex.position[2]).fold(f32::MIN, f32::max)
+        };
+        for (extractor, generator) in [
+            (Shape::SurveyExtractor, Shape::SurveyGenerator),
+            (Shape::SurveyExtractorT2, Shape::SurveyGeneratorT2),
+            (Shape::SurveyExtractorT3, Shape::SurveyGeneratorT3),
+        ] {
+            assert!(highest_glow(generator) > 0.4, "{generator:?}'s crown is lit");
+            assert!(highest_glow(extractor) < 0.15, "{extractor:?}'s light stays low");
+        }
+        for (shared, own) in [(Shape::Extractor, Shape::SurveyExtractor), (Shape::GeneratorT3, Shape::SurveyGeneratorT3)] {
+            assert_eq!(shared.survey_shape(), own);
+        }
     }
 
     #[test]

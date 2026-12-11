@@ -92,6 +92,13 @@ const GHOST_VALID: [f32; 3] = [0.35, 0.95, 0.45];
 const GHOST_INVALID: [f32; 3] = [0.95, 0.25, 0.20];
 /// How much of its footprint a structure covers, either way. Walls cover all of theirs.
 pub(super) const STRUCTURE_SHARE: f32 = 0.9;
+/// How much of a Directorate structure shows above the ground as it is begun: the rest rises
+/// out of the ground as it is built.
+const RAISE_FROM: f32 = 0.12;
+/// How deep a Directorate structure's raising rings are drawn, in world units.
+const RAISE_RING_DEPTH: f32 = 1.6;
+/// How many turns a second the ring over a rising Directorate structure makes.
+const RAISE_RING_TURNS: f64 = 0.2;
 /// How much wider a structure's foundation is than its footprint, and how thick it is, in
 /// world units, half of it below the ground so that it sits flush on a slope.
 const APRON_WIDTH: f32 = 1.1;
@@ -434,6 +441,11 @@ pub struct Motion {
     /// How far round each Directorate unit's halo has turned, from 0 to 1, where the unit was,
     /// and when: a halo turns faster as its unit goes.
     halos: BTreeMap<SimId, Halo>,
+    /// The bays of the finished factories drawn this frame, for an aircraft just made in one
+    /// to lift off from.
+    bays: Vec<Bay>,
+    /// Aircraft lifting off from the bays they were made in, by id.
+    lifts: BTreeMap<SimId, Lift>,
 }
 
 /// How a Directorate unit's halo is turning, kept from frame to frame.
@@ -444,6 +456,38 @@ struct Halo {
     time: f64,
     /// Smoothed speed, in its own drawn lengths a second.
     speed: f64,
+}
+
+/// A factory's bay as drawn this frame: its middle, how far out it reaches, and the height of
+/// its floor.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Bay {
+    at: [f64; 2],
+    reach: f64,
+    floor: f64,
+}
+
+/// An aircraft lifting off from its factory's bay: where it stood there, and when it began.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Lift {
+    from: [f64; 3],
+    start: f64,
+}
+
+/// How long a new aircraft takes to lift off its factory's bay and join where the simulation
+/// has it, in seconds. The simulation makes it at its flying height and speed over the bay; it
+/// is drawn rising off the floor where it was built, first nearly straight up, then pulling
+/// away, until it is where the simulation says.
+pub const LIFT_OFF_SECONDS: f64 = 3.0;
+
+/// Where an aircraft lifting off is drawn, `share` of the way through its lift-off from `from`
+/// to where the simulation has it, `to`: it eases up off the floor and climbs, and only then
+/// pulls away along the ground.
+fn lifting(from: [f64; 3], to: [f64; 3], share: f64) -> [f64; 3] {
+    let share = share.clamp(0.0, 1.0);
+    let up = share * share * (3.0 - 2.0 * share);
+    let out = share * share * share;
+    [from[0] + (to[0] - from[0]) * out, from[1] + (to[1] - from[1]) * out, from[2] + (to[2] - from[2]) * up]
 }
 
 impl Motion {
@@ -485,6 +529,7 @@ impl Motion {
         self.guns.retain(|(id, _), _| keep(id));
         self.raises.retain(|(id, _), _| keep(id));
         self.swings.retain(|(id, _), _| keep(id));
+        self.lifts.retain(|id, _| keep(id));
     }
 
     /// Notes which laser turrets fired in the latest tick, from their beams, which are never
@@ -1788,6 +1833,7 @@ pub fn build_unit_instances(
     let mut next_selected = 0;
     let mut next_work = 0;
     motion.tool_tips.clear();
+    motion.bays.clear();
     merge_by_id(
         previous,
         current,
@@ -1825,6 +1871,23 @@ pub fn build_unit_instances(
             let shape = look.map_or(Shape::Cube, |look| look.shape);
             let size = (f64::from(unit.radius) * RAW_TO_WORLD * 2.0) as f32;
             let mut center = interpolate(from, now, alpha);
+            // An aircraft just made lifts off its factory's bay floor, rather than appearing over it.
+            if look.is_some_and(|look| matches!(look.moves, Moves::Flies | Moves::Hangs)) {
+                if before.is_none() && !motion.lifts.contains_key(&unit.id) {
+                    if let Some(bay) = motion.bays.iter().find(|bay| (center[0] - bay.at[0]).hypot(center[1] - bay.at[1]) <= bay.reach) {
+                        let from = [bay.at[0], bay.at[1], bay.floor + f64::from(size) * 0.25];
+                        motion.lifts.insert(unit.id, Lift { from, start: time });
+                    }
+                }
+                if let Some(lift) = motion.lifts.get(&unit.id).copied() {
+                    let share = (time - lift.start) / LIFT_OFF_SECONDS;
+                    if share >= 1.0 {
+                        motion.lifts.remove(&unit.id);
+                    } else {
+                        center = lifting(lift.from, center, share);
+                    }
+                }
+            }
             // Guns kick back as they fire, and working lights pulse.
             let pulse = if unit.working {
                 (1.0 - WORK_DIP * (0.5 + 0.5 * (time * WORK_PULSES * std::f64::consts::TAU).sin()))
@@ -1894,8 +1957,18 @@ pub fn build_unit_instances(
                 // A structure rises from the ground as it is built, and looks unfinished until then.
                 let built = f32::from(unit.built_permille) / 1000.0;
                 let height_share = look.map_or(0.6, |look| look.height_share);
-                let height = size * height_share * (0.25 + 0.75 * built);
+                // The Directorate's is not built up but raised whole out of the ground, through a
+                // ring of light, rather than in scaffolding (Cody, 2026-12-11): drawn its full
+                // height, sunk by what is still to come.
+                let surveyed = style(unit.faction) == STYLE_SURVEY;
+                let raised = surveyed && unit.built_permille < 1000;
+                let height = if raised { size * height_share } else { size * height_share * (0.25 + 0.75 * built) };
                 center[2] += f64::from(height - footprint) * 0.5;
+                let sunk = if raised { f64::from(height * (1.0 - (RAISE_FROM + (1.0 - RAISE_FROM) * built))) } else { 0.0 };
+                if let (Some(floor), true) = (shape.bay_floor(), unit.built_permille >= 1000) {
+                    let ground = center[2] - f64::from(height) * 0.5;
+                    motion.bays.push(Bay { at: [center[0], center[1]], reach: f64::from(footprint) * 0.5, floor: ground + f64::from(height * floor) });
+                }
                 let shade = 0.55 + 0.45 * built;
                 let (trim, hull) = (
                     color.map(|channel| channel * shade),
@@ -1935,7 +2008,7 @@ pub fn build_unit_instances(
                 };
                 // A gun drawn taller than its box still stands on the same ground.
                 let [along, up] = look.map_or([1.0, 1.0], |look| look.gun_reach);
-                let gun_center = [center[0], center[1], center[2] + f64::from(height * (up - 1.0)) * 0.5];
+                let gun_center = [center[0], center[1], center[2] + f64::from(height * (up - 1.0)) * 0.5 - sunk];
                 let mut body = animated(
                     painted(
                         gun_center,
@@ -1957,7 +2030,7 @@ pub fn build_unit_instances(
                             base,
                             animated(
                                 painted(
-                                    center,
+                                    [center[0], center[1], center[2] - sunk],
                                     [size, size, height],
                                     NORTH,
                                     trim,
@@ -2024,8 +2097,20 @@ pub fn build_unit_instances(
                         ),
                     );
                 }
+                // The Directorate's rises through a ring of light on the ground, under a thin ring
+                // turning where its top will be.
+                if raised {
+                    let ground = center[2] - f64::from(height) * 0.5;
+                    let light = glowing(color);
+                    let turn = byte(((time * RAISE_RING_TURNS + f64::from(unit.id.0) * 0.618) % 1.0) as f32);
+                    let ring = |at: f64, width: f32, depth: f32, light: [f32; 3], turn: u8| {
+                        animated(painted([center[0], center[1], at], [width, width, depth], NORTH, color, hull_color(unit.faction), light, NO_ICON, eye), turn)
+                    };
+                    out.push(Shape::SurveyRaiseRing, ring(ground + f64::from(RAISE_RING_DEPTH) * 0.5, size * 1.12, RAISE_RING_DEPTH, light, 0));
+                    out.push(Shape::SurveyRaiseRing, ring(ground + f64::from(height), size * 0.9, RAISE_RING_DEPTH * 0.5, light.map(|channel| channel * 0.7), turn));
+                }
                 // Scaffolding stands around the whole of what it will be until it is finished.
-                if unit.built_permille < 1000 {
+                if unit.built_permille < 1000 && !raised {
                     let full = size * height_share;
                     let ground = center[2] - f64::from(height) * 0.5;
                     let frame = [center[0], center[1], ground + f64::from(full) * 0.5];
@@ -2086,19 +2171,23 @@ pub fn build_unit_instances(
                             ),
                         );
                         let frame = [center[0], center[1], ground + f64::from(full) * 0.5];
-                        out.push(
-                            Shape::Scaffold,
-                            painted(
-                                frame,
-                                [size * 1.06, size * 1.06, full],
-                                NORTH,
-                                color,
-                                hull,
-                                hull,
-                                NO_ICON,
-                                eye,
-                            ),
-                        );
+                        if surveyed {
+                            out.push(Shape::SurveyRaiseRing, painted([center[0], center[1], ground + f64::from(RAISE_RING_DEPTH) * 0.5], [size * 1.12, size * 1.12, RAISE_RING_DEPTH], NORTH, color, hull, glowing(color), NO_ICON, eye));
+                        } else {
+                            out.push(
+                                Shape::Scaffold,
+                                painted(
+                                    frame,
+                                    [size * 1.06, size * 1.06, full],
+                                    NORTH,
+                                    color,
+                                    hull,
+                                    hull,
+                                    NO_ICON,
+                                    eye,
+                                ),
+                            );
+                        }
                     }
                 }
                 // What a factory is building stands in its bay, rising from the floor as it is built,
@@ -3485,6 +3574,35 @@ mod tests {
         assert!(frames[0].model_matrix[2][2] > site_height, "the scaffold is as tall as the finished building");
     }
 
+    /// A Directorate structure has no scaffolding: it is drawn whole, its full height, rising out
+    /// of the ground as it is built, through a ring of light, under a ring where its top will be
+    /// (Cody, 2026-12-11).
+    #[test]
+    fn a_directorate_structure_rises_whole_through_a_ring_of_light() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let raised = |built_permille: u16| {
+            let mut site = unit(1, 0);
+            site.blueprint = db.id("power_generator").0;
+            site.is_structure = true;
+            site.faction = DIRECTORATE;
+            site.radius = 20 << 12;
+            site.built_permille = built_permille;
+            let mut out = InstanceBatches::default();
+            build_unit_instances(&[], &[site], 0.0, [0.0, -300.0, 300.0], &[], &looks, &[], &Palette::default(), &mut Motion::new(), &mut out);
+            let body = out.shape(Shape::SurveyGenerator)[0];
+            (body.model_matrix[2][2], body.model_matrix[3][2], out.shape(Shape::SurveyRaiseRing).len(), out.shape(Shape::Scaffold).len())
+        };
+        let (early_height, early_middle, early_rings, scaffolds) = raised(100);
+        let (late_height, late_middle, _, _) = raised(900);
+        let (_, _, finished_rings, _) = raised(1000);
+        assert_eq!(scaffolds, 0, "no scaffolding");
+        assert_eq!(early_rings, 2, "a ring on the ground and one where its top will be");
+        assert_eq!(finished_rings, 0, "no rings once it is finished");
+        assert!((early_height - late_height).abs() < 1e-3, "drawn whole, not grown: {early_height} {late_height}");
+        assert!(late_middle > early_middle + early_height * 0.5, "it rises as it is built: {early_middle} then {late_middle}");
+    }
+
     /// A structure's upgrade shows the next tier rising through it as the upgrade goes on.
     #[test]
     fn an_upgrade_shows_the_next_tier_rising_through_the_structure() {
@@ -3529,6 +3647,46 @@ mod tests {
         assert_eq!((early.len(), late.len()), (1, 1), "the bot stands in the bay");
         assert!(late[0] > early[0], "it rises as it is built: {early:?} then {late:?}");
         assert!(draw(UnitView { assembling: Some((bot, 500, 0)), built_permille: 500, ..factory }).is_empty(), "not while the factory is unfinished");
+    }
+
+    /// An aircraft just made lifts off its factory's bay floor, nearly straight up at first, and
+    /// is drawn where the simulation has it once the lift-off is over (Cody, 2026-12-11).
+    #[test]
+    fn a_new_aircraft_lifts_off_its_factorys_bay() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let mut factory = unit(1, 0);
+        factory.blueprint = db.id("air_factory_t3").0;
+        factory.is_structure = true;
+        factory.radius = 40 << 12;
+        let mut plane = unit(2, 0);
+        plane.blueprint = db.id("t3_air_superiority").0;
+        plane.radius = 12 << 12;
+        plane.facing = [4096, 0];
+        let high = 60.0;
+        let mut motion = Motion::new();
+        let mut draw = |time: f64, plane: UnitView, before: &[UnitView]| {
+            motion.time = time;
+            let mut out = InstanceBatches::default();
+            build_unit_instances(before, &[factory, plane], 1.0, [0.0, -200.0, 150.0], &[], &looks, &[], &Palette::default(), &mut motion, &mut out);
+            let drawn = out.shape(Shape::AirSuperiority)[0].model_matrix[3];
+            [drawn[0], drawn[2] + 150.0]
+        };
+        let at = |x: f64| UnitView { x: (x * 4096.0) as i32, z: (high * 4096.0) as i32, ..plane };
+        let [x0, z0] = draw(0.0, at(0.0), &[factory]);
+        assert!(z0 < 20.0, "it starts on the bay floor, not at its flying height: {z0}");
+        assert!(x0.abs() < 1.0);
+        let [x1, z1] = draw(LIFT_OFF_SECONDS * 0.4, at(40.0), &[factory, at(36.0)]);
+        assert!(z1 > z0 + 20.0 && z1 < high as f32, "it climbs: {z1}");
+        assert!(x1 < 10.0, "mostly straight up at first: {x1} of 40");
+        let [x2, z2] = draw(LIFT_OFF_SECONDS + 0.1, at(120.0), &[factory, at(116.0)]);
+        assert!((x2 - 120.0).abs() < 0.5 && (z2 - high as f32).abs() < 0.5, "then it is where the simulation says: {x2} {z2}");
+        // One that simply flies over a factory, seen before, is drawn where it is.
+        let mut motion = Motion::new();
+        motion.time = 0.0;
+        let mut out = InstanceBatches::default();
+        build_unit_instances(&[factory, at(-4.0)], &[factory, at(0.0)], 1.0, [0.0, -200.0, 150.0], &[], &looks, &[], &Palette::default(), &mut motion, &mut out);
+        assert!((out.shape(Shape::AirSuperiority)[0].model_matrix[3][2] + 150.0 - high as f32).abs() < 0.5);
     }
 
     /// Working lights shine while a unit works, and dim when it stops.
