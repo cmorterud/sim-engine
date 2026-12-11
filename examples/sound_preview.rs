@@ -74,7 +74,7 @@ fn main() {
     std::fs::create_dir_all(&out).expect("output folder can be made");
     let quiet = SoundTargets { volume: sim_engine::settings::Settings::default().master_gain(), ..SoundTargets::default() };
     let one = |bed: Bed, level: BedLevel| quiet.with(bed, level);
-    let sounds: [(&str, Vec<(f32, SoundTargets)>); 10] = [
+    let sounds: [(&str, Vec<(f32, SoundTargets)>); 12] = [
         ("1-one-builder", vec![(10.0, one(Bed::Build, BedLevel::new(1.0, 0.0, 0.33)))]),
         ("2-ten-builders", vec![(10.0, one(Bed::Build, BedLevel::new(1.0, 0.0, 0.83)))]),
         // A builder starting work, stopping, and starting again: its beam powers on and off.
@@ -85,6 +85,9 @@ fn main() {
         ("5-one-ship-then-a-fleet", vec![(6.0, one(Bed::Sailing, BedLevel::new(0.5, 0.0, 0.0))), (6.0, one(Bed::Sailing, BedLevel::new(0.85, 0.0, 0.0)))]),
         ("6-land-units-moving", vec![(8.0, one(Bed::Engines, BedLevel::new(0.75, 0.0, 0.0)))]),
         ("7-aircraft-passing", vec![(8.0, one(Bed::Aircraft, BedLevel::new(0.75, 0.0, 0.0)))]),
+        // The Survey Directorate's vehicles gliding, then a Garrison army's engines, to compare.
+        ("22-directorate-vehicles-gliding", vec![(8.0, one(Bed::Glide, BedLevel::new(0.75, 0.0, 0.0)))]),
+        ("23-garrison-engines-then-directorate-glide", vec![(5.0, one(Bed::Engines, BedLevel::new(0.75, 0.0, 0.0))), (5.0, one(Bed::Glide, BedLevel::new(0.75, 0.0, 0.0)))]),
         // A coast while building: the sea on the left, ships under way, builders at work.
         ("8-a-coast-while-building", {
             let mut beds = [BedLevel::default(); BEDS];
@@ -110,8 +113,11 @@ fn main() {
     let shot = |sound: OneShot, pan: f32| SoundEvent { sound, gain: 1.0, pan };
     let apart = |sounds: &[OneShot]| sounds.iter().enumerate().map(|(index, &sound)| (0.4 + 1.1 * index as f32, shot(sound, 0.0))).collect::<Vec<_>>();
     let report = |size: f32, far: f32| OneShot::Artillery { size, far };
-    let once: [Preview; 6] = [
+    let once: [Preview; 8] = [
         ("10-guns-light-to-heavy", apart(&[OneShot::Gun(0.1), OneShot::Gun(0.5), OneShot::Gun(0.9)]), 4.0),
+        ("24-directorate-guns-light-to-heavy", apart(&[OneShot::SurveyGun(0.1), OneShot::SurveyGun(0.5), OneShot::SurveyGun(0.9)]), 4.0),
+        // A Garrison gun, then a Directorate one, each light, middling, and heavy, in turn.
+        ("25-garrison-then-directorate-guns", apart(&[OneShot::Gun(0.1), OneShot::SurveyGun(0.1), OneShot::Gun(0.5), OneShot::SurveyGun(0.5), OneShot::Gun(0.9), OneShot::SurveyGun(0.9)]), 7.5),
         ("11-lasers-then-a-missile", apart(&[OneShot::Laser, OneShot::Laser, OneShot::Missile]), 4.5),
         ("12-shells-striking-small-to-large", apart(&[OneShot::Impact(0.1), OneShot::Impact(0.5), OneShot::Impact(0.9)]), 5.0),
         ("13-units-destroyed-small-to-large", apart(&[OneShot::Destroyed(0.2), OneShot::Destroyed(0.5), OneShot::Destroyed(0.9)]), 6.0),
@@ -154,6 +160,11 @@ fn main() {
     let mut armies = [BedLevel::default(); BEDS];
     armies[Bed::Engines as usize] = BedLevel::new(0.8, 0.0, 0.0);
     save(&out.join("14-a-battle.wav"), &render_events(SoundTargets { beds: armies, ..quiet }, &battle, 12.0));
+    // The same battle fought by the Survey Directorate: its guns, and its vehicles' hum.
+    let survey_battle: Vec<_> = battle.iter().map(|&(time, event)| (time, match event.sound { OneShot::Gun(size) => SoundEvent { sound: OneShot::SurveyGun(size), ..event }, _ => event })).collect();
+    let mut gliding = [BedLevel::default(); BEDS];
+    gliding[Bed::Glide as usize] = BedLevel::new(0.8, 0.0, 0.0);
+    save(&out.join("26-a-directorate-battle.wav"), &render_events(SoundTargets { beds: gliding, ..quiet }, &survey_battle, 12.0));
     // The same battle with a Heavy Artillery Installation firing beside it every 8 seconds, as a
     // ringed one does, to judge it against the rest of the fighting.
     let mut shelled = battle.clone();
