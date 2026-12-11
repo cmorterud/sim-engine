@@ -52,7 +52,7 @@ fn keep(mut events: Vec<SoundEvent>, most: usize, size: impl Fn(&SoundEvent) -> 
 
 fn size_of(event: &SoundEvent) -> f32 {
     match event.sound {
-        OneShot::Gun(size) | OneShot::Impact(size) | OneShot::Destroyed(size) | OneShot::Artillery { size, .. } => size,
+        OneShot::Gun(size) | OneShot::SurveyGun(size) | OneShot::Impact(size) | OneShot::Destroyed(size) | OneShot::Artillery { size, .. } => size,
         _ => 0.5,
     }
 }
@@ -105,11 +105,21 @@ pub fn scene_events(previous: &SimSnapshot, current: &SimSnapshot, blueprints: &
         }
         let Some(across) = in_view(x, y, Some(z)) else { continue };
         let sound = match projectile.kind {
-            ProjectileKind::Shell => {
-                let tier = find(&current.units, projectile.source).filter(|unit| unit.blueprint != u16::MAX).map_or(1, |unit| blueprints.get(BlueprintId(unit.blueprint)).tier);
-                OneShot::Gun((0.15 + 0.22 * f32::from(tier.saturating_sub(1)) + units_of(projectile.splash) / 200.0).clamp(0.0, 1.0))
+            ProjectileKind::Shell | ProjectileKind::Discharge => {
+                let shooter = find(&current.units, projectile.source);
+                let size = if projectile.kind == ProjectileKind::Discharge {
+                    0.9
+                } else {
+                    let tier = shooter.filter(|unit| unit.blueprint != u16::MAX).map_or(1, |unit| blueprints.get(BlueprintId(unit.blueprint)).tier);
+                    (0.15 + 0.22 * f32::from(tier.saturating_sub(1)) + units_of(projectile.splash) / 200.0).clamp(0.0, 1.0)
+                };
+                // A Directorate gun is heard as its own.
+                if shooter.is_some_and(|unit| unit.faction == crate::render::instances::DIRECTORATE) {
+                    OneShot::SurveyGun(size)
+                } else {
+                    OneShot::Gun(size)
+                }
             }
-            ProjectileKind::Discharge => OneShot::Gun(0.9),
             ProjectileKind::TacticalMissile | ProjectileKind::Interceptor => OneShot::Missile,
             // A strategic launch is heard everywhere as a warning, below.
             ProjectileKind::StrategicMissile | ProjectileKind::Beam => continue,

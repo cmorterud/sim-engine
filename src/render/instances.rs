@@ -118,6 +118,13 @@ const HALO_MOST: f32 = 12.0;
 const HALO_THICKNESS: f32 = 0.08;
 const HALO_LIFT: f32 = 0.9;
 const HALO_LIFT_LENGTH: f32 = 0.3;
+/// How much faster a halo turns as its unit goes: turns a second more for each of its own drawn
+/// lengths it goes a second, at most `HALO_FASTEST_TURNS`, smoothed over this many seconds.
+const HALO_TURNS_PER_LENGTH: f64 = 0.35;
+const HALO_FASTEST_TURNS: f64 = 0.6;
+const HALO_SMOOTHING_SECONDS: f64 = 0.5;
+/// A halo flares towards full white as its unit fires, by this share at the shot.
+const HALO_FLARE: f32 = 0.8;
 /// How far glowing parts are lifted towards white.
 const GLOW_WHITEN: f32 = 0.25;
 /// How far a unit must have moved in a tick, in raw squared units, to count as heading somewhere.
@@ -175,6 +182,7 @@ const SOUTH: [f32; 2] = [0.0, -1.0];
 /// south.
 fn is_dock(shape: Shape) -> bool {
     matches!(shape, Shape::NavalFactory | Shape::NavalFactoryT2 | Shape::NavalFactoryT3 | Shape::NavalFactoryT2Support | Shape::NavalFactoryT3Support)
+        || matches!(shape, Shape::SurveyNavalFactory | Shape::SurveyNavalFactoryT2 | Shape::SurveyNavalFactoryT3 | Shape::SurveyNavalFactoryT2Support | Shape::SurveyNavalFactoryT3Support)
 }
 
 fn instance(center: [f64; 3], size: [f32; 3], heading: [f32; 2], color: [f32; 3], icon_px: f32, eye: [f64; 3]) -> UnitInstanceRaw {
@@ -418,11 +426,24 @@ pub struct Motion {
     /// Where each builder at work was drawn with its tools this frame, in the world, by id: the
     /// points its build beams leave from, one for each arm that carries a tool.
     tool_tips: BTreeMap<SimId, Vec<[f64; 3]>>,
+    /// How far round each Directorate unit's halo has turned, from 0 to 1, where the unit was,
+    /// and when: a halo turns faster as its unit goes.
+    halos: BTreeMap<SimId, Halo>,
     /// The bays of the finished factories drawn this frame, for an aircraft just made in one
     /// to lift off from.
     bays: Vec<Bay>,
     /// Aircraft lifting off from the bays they were made in, by id.
     lifts: BTreeMap<SimId, Lift>,
+}
+
+/// How a Directorate unit's halo is turning, kept from frame to frame.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Halo {
+    turn: f64,
+    at: [f64; 2],
+    time: f64,
+    /// Smoothed speed, in its own drawn lengths a second.
+    speed: f64,
 }
 
 /// A factory's bay as drawn this frame: its middle, how far out it reaches, and the height of
@@ -489,6 +510,7 @@ impl Motion {
         self.headings.retain(|id, _| keep(id));
         self.strides.retain(|id, _| keep(id));
         self.rides.retain(|id, _| keep(id));
+        self.halos.retain(|id, _| keep(id));
         self.flights.retain(|id, _| keep(id));
         self.shots.retain(|id, _| keep(id));
         self.beam_shots.retain(|(id, _), _| keep(id));
@@ -838,6 +860,24 @@ impl Motion {
     }
 
     /// How hard a unit's guns are kicking back, from 1 as it fires to 0.
+    /// How far round a Directorate unit's halo has turned this frame, from 0 to 1, at `at`,
+    /// drawn `length` long: slowly at rest, each a little apart from the next, and faster the
+    /// faster it goes, up to `HALO_FASTEST_TURNS` more a second.
+    fn halo_turn(&mut self, id: SimId, at: [f64; 3], length: f32) -> f32 {
+        let time = self.time;
+        let rest = f64::from(Shape::Halo.spin_rate().unwrap_or(0.0));
+        let halo = self.halos.entry(id).or_insert(Halo { turn: f64::from(id.0) * 0.618, at: [at[0], at[1]], time, speed: 0.0 });
+        let seconds = (time - halo.time).clamp(0.0, 0.1);
+        let moved = (at[0] - halo.at[0]).hypot(at[1] - halo.at[1]) / f64::from(length.max(1.0));
+        halo.at = [at[0], at[1]];
+        halo.time = time;
+        if seconds > 0.0 && moved < 4.0 {
+            halo.speed += (moved / seconds - halo.speed) * (seconds / HALO_SMOOTHING_SECONDS).min(1.0);
+        }
+        halo.turn = (halo.turn + seconds * (rest + (halo.speed * HALO_TURNS_PER_LENGTH).min(HALO_FASTEST_TURNS))).rem_euclid(1.0);
+        halo.turn as f32
+    }
+
     fn recoil(&self, id: SimId) -> f32 {
         self.shots.get(&id).map_or(0.0, |shot| (1.0 - (self.time - shot.at) / RECOIL_SECONDS).clamp(0.0, 1.0) as f32)
     }
@@ -896,6 +936,8 @@ impl Motion {
         // A ship rides the swell, as the water draws it, while it is at the surface, and so
         // does a hovercraft over the water.
         let hovers = look.moves == Moves::Hovers;
+        // A Directorate vehicle glides on its skirt rather than driving on tracks or wheels.
+        let glides = look.moves == Moves::Drives && style(unit.faction) == STYLE_SURVEY;
         let over_water = self.water.is_some_and(|water| center[2] - f64::from(length) * 0.5 <= water + 2.0);
         let afloat = matches!(look.moves, Moves::Sails | Moves::Dives) || hovers && over_water;
         let ground = if afloat {
@@ -904,7 +946,7 @@ impl Motion {
         } else {
             ground
         };
-        let footing = Footing { at: center, heading, length, ground, bottom, shot, afloat, hovers };
+        let footing = Footing { at: center, heading, length, ground, bottom, shot, afloat, hovers: hovers || glides };
         let time = self.time;
         let seat = self.rides.entry(unit.id).or_insert_with(|| Ride::new(&footing, time)).update(&footing, time);
         let pivot = if afloat { center } else { [center[0], center[1], bottom] };
@@ -918,6 +960,16 @@ impl Motion {
         if hovers {
             // And bobbing on its cushion, each a little apart from the next.
             tilt.lift += ride::HOVER_BOB * (std::f64::consts::TAU * (self.time * ride::HOVER_BOB_HZ + f64::from(unit.id.0) * 0.37)).sin();
+        }
+        if glides {
+            // A Directorate vehicle floats clear of the ground on its field, never touching it:
+            // lifted a little, bobbing slowly, and drifting about level, each apart from the next.
+            let phase = f64::from(unit.id.0) * 0.37;
+            let wave = |hz: f64, offset: f64| (std::f64::consts::TAU * (self.time * hz + phase + offset)).sin();
+            let length = f64::from(length);
+            tilt.lift += length * (ride::GLIDE_LIFT + ride::GLIDE_BOB * wave(ride::GLIDE_BOB_HZ, 0.0));
+            let drift = |hz: f64, offset: f64| (ride::GLIDE_DRIFT * wave(hz, offset)) as f32;
+            tilt = tilt.then(&Tilt::about(pivot, [y, -x, 0.0], drift(ride::GLIDE_DRIFT_HZ[0], 0.25))).then(&Tilt::about(pivot, [x, y, 0.0], drift(ride::GLIDE_DRIFT_HZ[1], 0.6)));
         }
         (tilt, seat.treads)
     }
@@ -1998,7 +2050,7 @@ pub fn build_unit_instances(
                     );
                     // The soil around a land factory follows the map, outside its level slab.
                     // Portraits have no map ground. Both exits use the factory's fixed east-west axis.
-                    if slab.is_some() && matches!(shape, Shape::Factory | Shape::FactoryT2 | Shape::FactoryT3 | Shape::FactoryT2Support | Shape::FactoryT3Support) {
+                    if slab.is_some() && matches!(shape, Shape::Factory | Shape::FactoryT2 | Shape::FactoryT3 | Shape::FactoryT2Support | Shape::FactoryT3Support | Shape::SurveyFactory | Shape::SurveyFactoryT2 | Shape::SurveyFactoryT3 | Shape::SurveyFactoryT2Support | Shape::SurveyFactoryT3Support) {
                         let width = footprint * APRON_WIDTH;
                         let yard = [-1.0, 0.3 + 0.7 * built, 0.0];
                         out.push(Shape::Scar, instance([center[0], center[1], ground], [2.0 * width, 1.4 * width, 1.0], NORTH, yard, NO_ICON, eye));
@@ -2114,7 +2166,15 @@ pub fn build_unit_instances(
                         ];
                         let dim = 0.55 + 0.45 * progress;
                         let made_trim = color.map(|channel| channel * dim);
-                        let made_hull = FACTION_HULL.map(|channel| channel * dim);
+                        let made_hull = hull_color(unit.faction).map(|channel| channel * dim);
+                        // The factory's faction's own model of it.
+                        let made_look;
+                        let made = if style(unit.faction) == STYLE_SURVEY {
+                            made_look = UnitLook { shape: made.shape.survey_shape(), base: made.base.map(Shape::survey_shape), turrets: made.turrets.map(|mount| mount.map(|mount| TurretMount { shape: mount.shape.survey_shape(), ..mount })), ..*made };
+                            &made_look
+                        } else {
+                            made
+                        };
                         let extent = [made.size, made.size, rise];
                         // It faces the way it will leave.
                         let way = [EAST, NORTH, WEST, SOUTH][usize::from(heading % 4)];
@@ -2250,9 +2310,11 @@ pub fn build_unit_instances(
                     if style(unit.faction) == STYLE_SURVEY && look.is_some() {
                         let width = (size.min(drawn) * HALO_WIDTH).min(HALO_MOST);
                         let at = [center[0], center[1], center[2] + f64::from((width * HALO_LIFT).max(drawn * HALO_LIFT_LENGTH))];
-                        let mut halo = painted(at, [width, width, width * HALO_THICKNESS], NORTH, color, hull, SURVEY_WHITE, NO_ICON, eye);
-                        let turn = Shape::Halo.spin_rate().unwrap_or(0.0);
-                        halo.hull[3] = byte(((time * f64::from(turn) + f64::from(unit.id.0) * 0.618) % 1.0) as f32);
+                        // It flares as its unit fires, rides with its hull, and turns faster as it goes.
+                        let flare = motion.recoil(unit.id) * HALO_FLARE;
+                        let light = SURVEY_WHITE.map(|channel| channel + (1.0 - channel) * flare);
+                        let mut halo = tilted(painted(at, [width, width, width * HALO_THICKNESS], NORTH, color, hull, light, NO_ICON, eye));
+                        halo.hull[3] = byte(motion.halo_turn(unit.id, center, drawn));
                         out.push(Shape::Halo, halo);
                     }
                     if let Some(base) = look.and_then(|look| look.base) {
@@ -3180,6 +3242,52 @@ mod tests {
         assert!(blue > green && green > red && red >= 0.7, "the hull is a pale blue: {FACTION_HULL:?}");
     }
 
+    /// A Directorate vehicle floats clear of the ground where a Garrison one sits on it, and
+    /// its halo turns faster while it goes than while it stands.
+    #[test]
+    fn directorate_vehicles_float_and_their_halos_turn_faster_on_the_move() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let blueprint = db.get(db.id("t2_heavy_tank"));
+        let mut tank = unit(1, 0);
+        tank.blueprint = blueprint.id.0;
+        let draw = |tank: &UnitView, motion: &mut Motion| {
+            let mut out = InstanceBatches::default();
+            build_unit_instances(std::slice::from_ref(tank), std::slice::from_ref(tank), 0.0, [0.0; 3], &[], &looks, &[], &Palette::default(), motion, &mut out);
+            out
+        };
+        let garrison = draw(&tank, &mut Motion::new());
+        let sits = translation(&garrison.shape(Shape::HeavyTank)[0])[2];
+        tank.faction = DIRECTORATE;
+        let mut lowest = f32::MAX;
+        let mut motion = Motion::new();
+        for frame in 0..60 {
+            motion.time = f64::from(frame) * 0.1;
+            let survey = draw(&tank, &mut motion);
+            lowest = lowest.min(translation(&survey.shape(Shape::SurveyHeavyTank)[0])[2]);
+        }
+        assert!(lowest > sits + 0.05, "it never comes down onto the ground: {lowest} against {sits}");
+        // Standing, then going, for the same while.
+        let turned = |speed: i32| {
+            let mut motion = Motion::new();
+            let mut tank = tank;
+            let start = motion.halo_turn(tank.id, [0.0; 3], 10.0);
+            let mut total = 0.0;
+            let mut last = start;
+            for frame in 1..=20 {
+                motion.time = f64::from(frame) * 0.05;
+                tank.x += speed;
+                let turn = motion.halo_turn(tank.id, [f64::from(tank.x) * RAW_TO_WORLD, 0.0, 0.0], 10.0);
+                total += (turn - last).rem_euclid(1.0);
+                last = turn;
+            }
+            total
+        };
+        let (standing, going) = (turned(0), turned(2048));
+        assert!(standing > 0.0, "a halo turns even at rest");
+        assert!(going > standing * 1.5, "faster on the move: {going} against {standing}");
+    }
+
     /// A Survey Directorate unit is drawn in its ceramic with its style in its marks, and a
     /// mobile one carries a halo over it; a Garrison unit, a structure of either, carries none.
     #[test]
@@ -3209,6 +3317,15 @@ mod tests {
         let (garrison, shape) = draw("t2_heavy_tank", FactionId::GARRISON);
         assert_eq!(garrison.shape(shape)[0].marks >> MARKS_STYLE_SHIFT, 0);
         assert!(garrison.shape(Shape::Halo).is_empty());
+        // Its factories are its own, and so is what they are making.
+        let (factory, shape) = draw("land_factory_t1", DIRECTORATE);
+        assert_eq!(shape, Shape::SurveyFactory, "the Directorate draws its own factories");
+        assert_eq!(factory.shape(shape).len(), 1);
+        for key in ["land_factory_t1", "land_factory_t2", "land_factory_t3", "air_factory", "air_factory_t2", "air_factory_t3", "naval_factory", "naval_factory_t2", "naval_factory_t3", "land_factory_t2_support", "land_factory_t3_support", "air_factory_t2_support", "air_factory_t3_support", "naval_factory_t2_support", "naval_factory_t3_support"] {
+            let shared = unit_look(key).shape;
+            assert_ne!(shared.survey_shape(), shared, "{key} has a Directorate model");
+            assert_eq!(shared.survey_shape().bay_floor(), shared.bay_floor(), "{key} builds on the same floor");
+        }
         let (base, shape) = draw("power_generator", DIRECTORATE);
         assert_eq!(base.shape(shape)[0].hull[..3], bytes(SURVEY_CERAMIC)[..3]);
         assert!(base.shape(Shape::Halo).is_empty(), "structures carry no halo");

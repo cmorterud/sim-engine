@@ -2064,6 +2064,7 @@ fn sound_check() {
         ("a fleet under way", audio::Bed::Sailing, audio::BedLevel::new(0.85, 0.0, 0.0)),
         ("tanks moving", audio::Bed::Engines, audio::BedLevel::new(0.75, 0.0, 0.0)),
         ("aircraft passing", audio::Bed::Aircraft, audio::BedLevel::new(0.75, 0.0, 0.0)),
+        ("Directorate vehicles gliding", audio::Bed::Glide, audio::BedLevel::new(0.75, 0.0, 0.0)),
     ];
     for (name, bed, level) in sounds {
         println!("{name}");
@@ -2084,6 +2085,8 @@ fn sound_check() {
         ("a T2 artillery installation firing", audio::OneShot::Artillery { size: 0.55, far: 0.0 }),
         ("a T3 artillery installation firing", audio::OneShot::Artillery { size: 1.0, far: 0.0 }),
         ("a T3 artillery installation firing, far off", audio::OneShot::Artillery { size: 1.0, far: 0.6 }),
+        ("a Directorate light gun", audio::OneShot::SurveyGun(0.1)),
+        ("a Directorate heavy gun", audio::OneShot::SurveyGun(0.9)),
         ("a shell striking", audio::OneShot::Impact(0.2)),
         ("a heavy blast", audio::OneShot::Impact(0.9)),
         ("a tank destroyed", audio::OneShot::Destroyed(0.3)),
@@ -2465,6 +2468,9 @@ struct PolishView {
     /// clockwise from looking north, and degrees down from the horizontal (optional; the usual
     /// view otherwise).
     orbit: Option<[f64; 2]>,
+    /// Blue's and Red's factions, by their keys in data/factions.toml (optional; the Garrison
+    /// Corps for both otherwise).
+    factions: Option<[String; 2]>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2516,7 +2522,11 @@ fn run_polish(options: &Options, directory: &std::path::Path) {
         };
         let seed = view.seed.unwrap_or(DEFAULT_SEED);
         let scripted = view.scenario.is_some();
-        let scenario = make_scenario(seed, false, &source, false);
+        let factions = match resolve_factions(view.factions.as_ref()) {
+            Ok(factions) => factions,
+            Err(message) => return cannot_start(&format!("polish view {}: {message}", view.name)),
+        };
+        let scenario = make_scenario(seed, false, &source, false).with_team_factions(factions);
         let map = read_map(&scenario);
         let opening = scenario.opening_commands;
         let mut world = scenario.world;

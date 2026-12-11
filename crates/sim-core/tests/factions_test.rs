@@ -168,5 +168,8 @@ fn commanders_and_engineers_are_the_same_for_every_faction() {
         let id = world.blueprints.id(key);
         let unit = world.spawn_mobile(id, Team::Blue, point(1_000, 1_000));
         assert_eq!(blueprint_of(&world, unit), id, "{key}");
+        // Still drawn as their owner's faction.
+        let view = world.snapshot().units.into_iter().find(|view| view.id == unit).expect("seen");
+        assert_eq!(view.faction, world.faction_of(PlayerId(0)), "{key} is drawn as its owner's faction");
     }
 }

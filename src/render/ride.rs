@@ -55,6 +55,14 @@ const HOVER_LEAN: f32 = 1.5;
 /// How far a hovercraft bobs on its cushion, in world units either way, and how often, a second.
 pub const HOVER_BOB: f64 = 0.5;
 pub const HOVER_BOB_HZ: f64 = 0.8;
+/// How a Directorate vehicle floats on its field (`Motion::ride`): lifted clear of the ground
+/// and bobbing about that, as shares of its drawn length, how often it bobs, a second, and how
+/// far it drifts off level, in radians either way, nose and side each at its own slow beat.
+pub const GLIDE_LIFT: f64 = 0.05;
+pub const GLIDE_BOB: f64 = 0.025;
+pub const GLIDE_BOB_HZ: f64 = 0.45;
+pub const GLIDE_DRIFT: f64 = 0.02;
+pub const GLIDE_DRIFT_HZ: [f64; 2] = [0.23, 0.17];
 /// How far a submarine tips its nose to dive or surface, at most, in radians.
 const MOST_DIVE: f64 = 0.3;
 
