@@ -2200,12 +2200,26 @@ pub fn build_unit_instances(
                     {
                         let ground = center[2] - f64::from(height) * 0.5;
                         let progress = f32::from(permille) / 1000.0;
-                        let rise = made.size * (0.2 + 0.8 * progress);
+                        // The Directorate's is not built up but raised whole through its bay's
+                        // floor, in a ring of light, as its structures are out of the ground.
+                        let bay_raised = surveyed;
+                        let rise = if bay_raised { made.size } else { made.size * (0.2 + 0.8 * progress) };
+                        let sunk = if bay_raised { made.size * (1.0 - (RAISE_FROM + (1.0 - RAISE_FROM) * progress)) } else { 0.0 };
+                        let bay_floor = ground + f64::from(height * floor);
                         let at = [
                             center[0],
                             center[1],
-                            ground + f64::from(height * floor + rise * 0.5),
+                            bay_floor + f64::from(rise * 0.5 - sunk),
                         ];
+                        if bay_raised {
+                            let light = glowing(color);
+                            let turn = byte(((time * RAISE_RING_TURNS + f64::from(unit.id.0) * 0.618) % 1.0) as f32);
+                            let ring = |at: f64, width: f32, depth: f32, light: [f32; 3], turn: u8| {
+                                animated(painted([center[0], center[1], at], [width, width, depth], NORTH, color, hull_color(unit.faction), light, NO_ICON, eye), turn)
+                            };
+                            out.push(Shape::SurveyRaiseRing, ring(bay_floor + f64::from(RAISE_RING_DEPTH) * 0.5, made.size * 1.15, RAISE_RING_DEPTH, light, 0));
+                            out.push(Shape::SurveyRaiseRing, ring(bay_floor + f64::from(made.size), made.size * 0.95, RAISE_RING_DEPTH * 0.5, light.map(|channel| channel * 0.7), turn));
+                        }
                         let dim = 0.55 + 0.45 * progress;
                         let made_trim = color.map(|channel| channel * dim);
                         let made_hull = hull_color(unit.faction).map(|channel| channel * dim);
@@ -3646,6 +3660,31 @@ mod tests {
         assert_eq!((early.len(), late.len()), (1, 1), "the bot stands in the bay");
         assert!(late[0] > early[0], "it rises as it is built: {early:?} then {late:?}");
         assert!(draw(UnitView { assembling: Some((bot, 500, 0)), built_permille: 500, ..factory }).is_empty(), "not while the factory is unfinished");
+    }
+
+    /// A Directorate factory raises what it makes whole through its bay's floor, in a ring of
+    /// light, as the Directorate's structures rise out of the ground (Cody, 2026-12-11).
+    #[test]
+    fn a_directorate_factory_raises_what_it_makes_through_its_bay_floor() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let mut factory = unit(1, 0);
+        factory.blueprint = db.id("land_factory_t1").0;
+        factory.is_structure = true;
+        factory.faction = DIRECTORATE;
+        factory.radius = 30 << 12;
+        let bot = db.id("t1_light_walker").0;
+        let draw = |permille: u16| {
+            let mut out = InstanceBatches::default();
+            build_unit_instances(&[], &[UnitView { assembling: Some((bot, permille, 0)), ..factory }], 0.0, [0.0; 3], &[], &looks, &[], &Palette::default(), &mut Motion::new(), &mut out);
+            let body = out.shape(Shape::Bot.survey_shape())[0];
+            (body.model_matrix[2][2], body.model_matrix[3][2], out.shape(Shape::SurveyRaiseRing).len())
+        };
+        let (early_height, early_middle, rings) = draw(100);
+        let (late_height, late_middle, _) = draw(900);
+        assert_eq!(rings, 2, "a ring on the bay floor and one where its top will be");
+        assert!((early_height - late_height).abs() < 1e-3, "drawn whole, not grown: {early_height} {late_height}");
+        assert!(late_middle > early_middle + early_height * 0.5, "it rises as it is built: {early_middle} then {late_middle}");
     }
 
     /// An aircraft just made lifts off its factory's bay floor, nearly straight up at first, and
