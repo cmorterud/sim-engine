@@ -5864,7 +5864,9 @@ impl SimWorld {
                     // A faction's copy shows as the unit it was made from: the screen draws and
                     // describes units by the data's own (`BlueprintDb::iter`).
                     blueprint: blueprint.map_or(u16::MAX, |blueprint| self.blueprints.base(blueprint.0).0),
-                    faction: blueprint.map_or(FactionId::GARRISON, |blueprint| self.blueprints.get(blueprint.0).faction),
+                    // Drawn as its owner's faction, including units every faction shares, such as
+                    // commanders and engineers, and units placed before the faction was chosen.
+                    faction: self.faction_of(stats.owner),
                     health_permille: permille(i64::from(health.current.to_bits()), i64::from(health.max.to_bits())),
                     built_permille: construction.map_or(1000, |construction| {
                         (construction.progress.to_bits() * 1000 / Res::ONE.to_bits()).clamp(0, 1000) as u16

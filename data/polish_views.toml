@@ -16,6 +16,8 @@
 #   look_at   where the camera looks, and from how high: [x, y, altitude] in world units
 #   orbit     turns and tilts the camera round that point, as orbiting does: [degrees clockwise
 #             from north, degrees down from the horizontal] (optional; the usual view otherwise)
+#   factions  Blue's and Red's factions, by their keys in data/factions.toml (optional; the
+#             Garrison Corps for both otherwise)
 #
 # Pictures are named by tick, `tick_00290.bmp`, in `<dir>/<name>/`.
 
@@ -194,3 +196,14 @@ frames = 12
 every = 2
 look_at = [610, 2330, 55]
 orbit = [320, 28]
+
+# The Survey Directorate's tanks gliding in to attack a Garrison line, close, as a strip for
+# judging their motion: hulls floating and leaning into turns, halos turning.
+[[view]]
+name = "directorate_glide"
+scenario = "t3_combined_arms"
+factions = ["garrison", "directorate"]
+tick = 140
+frames = 40
+every = 1
+look_at = [2560, 2560, 110]
