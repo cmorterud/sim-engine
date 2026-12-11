@@ -10,6 +10,9 @@ use super::{advance, sine, LowPass, Noise};
 pub enum OneShot {
     /// A gun firing, from 0, the lightest, to 1, the heaviest.
     Gun(f32),
+    /// A Survey Directorate gun firing, by size as `Gun`: a clean electric snap, a quick falling
+    /// chirp off its field, and a tight thump, with no puff of powder.
+    SurveyGun(f32),
     /// A laser's beam striking.
     Laser,
     /// A cruise missile leaving its launcher.
@@ -51,6 +54,7 @@ impl OneShot {
     pub fn seconds(self) -> f32 {
         match self {
             Self::Gun(size) => 0.22 + 0.3 * size,
+            Self::SurveyGun(size) => 0.25 + 0.3 * size,
             Self::Laser => 0.3,
             Self::Missile => 1.0,
             Self::Artillery { size, .. } => 1.7 + 1.1 * size,
@@ -78,7 +82,7 @@ impl OneShot {
     /// How loud it is struck: heavier guns, bigger blasts, and bigger units a little louder.
     fn gain(self) -> f32 {
         match self {
-            Self::Gun(size) => 0.075 * (0.8 + 0.4 * size),
+            Self::Gun(size) | Self::SurveyGun(size) => 0.075 * (0.8 + 0.4 * size),
             Self::Laser => 0.06,
             Self::Missile => 0.07,
             // Above a gun's, below a great explosion's; dulled with distance, struck softer.
@@ -177,6 +181,19 @@ impl Voice {
                 let thump = sine(advance(tone, pitch, rate));
                 let puff = rush(1_300.0 - 700.0 * size) * 4.0;
                 envelope(age, 0.003, 0.04 + 0.07 * size, length) * (0.65 * thump + 0.9 * puff)
+            }
+            // A crack of bright noise gone at once, a chirp falling fast through the middle of the
+            // range, ringing a little on an off-key partial, and a tight low thump under it, lower
+            // and longer for heavier guns. No rush of powder smoke after it.
+            OneShot::SurveyGun(size) => {
+                let crack = (rush(3_200.0) - moving(deep, 1_200.0, white, rate)) * 3.0 * envelope(age, 0.004, 0.01, length);
+                let fall = (-age / (0.035 + 0.03 * size)).exp();
+                let chirp_pitch = (560.0 - 260.0 * size) * (0.4 + 1.3 * fall) * (0.95 + 0.1 * vary);
+                let chirp = (sine(advance(tone, chirp_pitch, rate)) + 0.25 * sine(advance(other, chirp_pitch * 2.71, rate)) * fall) * envelope(age, 0.004, 0.04 + 0.04 * size, length);
+                // The field ringing down after it, low, longer for heavier guns.
+                let ring_pitch = (130.0 - 75.0 * size) * (0.8 + 0.2 * fall);
+                let ring = (ring_pitch * age * std::f32::consts::TAU).sin() * envelope(age, 0.006, 0.03 + 0.12 * size, length);
+                0.5 * crack + 0.75 * chirp + 0.6 * ring
             }
             // A soft, falling "fsss": noise whose brightness falls away at once. No tone in it.
             OneShot::Laser => {
