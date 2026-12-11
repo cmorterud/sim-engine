@@ -1465,7 +1465,9 @@ impl Effects {
                 continue;
             }
             let Some(look) = looks.get(usize::from(unit.blueprint)) else { continue };
-            let vents = look.shape.vents();
+            // The Directorate's own models are sealed: its generators let off no steam.
+            let shape = if unit.faction == super::instances::DIRECTORATE { look.shape.survey_shape() } else { look.shape };
+            let vents = shape.vents();
             if vents.is_empty() {
                 continue;
             }
@@ -2050,22 +2052,24 @@ mod tests {
     }
 
     /// A power plant's cooling tower steams all the time; a factory's stacks smoke only while it
-    /// builds; nothing comes from one still going up.
+    /// builds; nothing comes from one still going up, nor from the Directorate's sealed models.
     #[test]
     fn cooling_towers_steam_and_factory_stacks_smoke_while_building() {
         use crate::sim::blueprints::BlueprintDb;
         let db = BlueprintDb::standard();
         let looks = crate::render::instances::unit_looks(&db);
-        let puffs = |key: &str, working: bool, built_permille: u16| {
+        let puffs_of = |key: &str, working: bool, built_permille: u16, faction: crate::sim::blueprints::FactionId| {
             let mut effects = Effects::new();
             let mut state = snapshot(1);
-            state.units.push(UnitView { blueprint: db.id(key).0, is_structure: true, working, built_permille, ..unit(4) });
+            state.units.push(UnitView { blueprint: db.id(key).0, is_structure: true, working, built_permille, faction, ..unit(4) });
             for step in 0..30 {
                 effects.vent_smoke(&state, &looks, f64::from(step) * 0.1);
             }
             count(&mut effects, 2.9, Shape::Smoke)
         };
+        let puffs = |key: &str, working: bool, built_permille: u16| puffs_of(key, working, built_permille, Default::default());
         assert!(puffs("power_generator", false, 1000) > 0, "a generator steams");
+        assert_eq!(puffs_of("power_generator", false, 1000, crate::render::instances::DIRECTORATE), 0, "a Directorate generator is sealed");
         assert_eq!(puffs("power_generator", false, 500), 0, "but not while it is built");
         assert_eq!(puffs("land_factory_t1", false, 1000), 0, "an idle factory sends up nothing");
         assert!(puffs("land_factory_t1", true, 1000) > 0, "a busy one smokes");
