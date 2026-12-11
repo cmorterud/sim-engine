@@ -70,6 +70,11 @@ const SHELL: [f32; 3] = [1.00, 0.66, 0.26];
 const TRACER: [f32; 3] = [1.00, 0.95, 0.78];
 /// The glowing base of an artillery round, a bomb, or a flak shell, and its dot from afar.
 const ROUND_GLOW: [f32; 3] = [1.00, 0.55, 0.18];
+/// A Survey Directorate round: a blue-white core in a cold blue glow, where the Garrison's
+/// burn orange, and the glow at the base of its heavy rounds.
+const SURVEY_CORE: [f32; 3] = [0.90, 0.96, 1.00];
+pub(super) const SURVEY_TRACER_GLOW: [f32; 3] = [0.42, 0.72, 1.00];
+const SURVEY_ROUND_GLOW: [f32; 3] = [0.50, 0.78, 1.00];
 /// An artillery round at T2, in units: this long and this thick, and more or less by tier.
 const ROUND_LENGTH: f32 = 6.0;
 const ROUND_WIDTH: f32 = 2.0;
@@ -1163,6 +1168,9 @@ impl ShotLook {
 pub struct ShotStyle {
     pub look: ShotLook,
     pub scale: f32,
+    /// Fired by a Survey Directorate unit, whose rounds burn blue-white rather than orange,
+    /// its guns flash clean with little smoke, and its rounds pop in a blue-white flash.
+    pub survey: bool,
 }
 
 /// Shells with a blast reaching at least this far, in units, from a gun out of sight, are taken
@@ -1192,7 +1200,12 @@ impl ShotStyle {
             ShotLook::Artillery | ShotLook::Bomb => shooter.map_or(1.0, |shooter| shooter.shot_scale),
             _ => 1.0,
         };
-        Self { look, scale }
+        Self { look, scale, survey: false }
+    }
+
+    /// This look as `faction` fires it.
+    pub fn of_faction(self, faction: FactionId) -> Self {
+        Self { survey: style(faction) == STYLE_SURVEY, ..self }
     }
 
     /// A shell's look from its blast alone, for one whose gun is not in sight.
@@ -1206,7 +1219,7 @@ impl ShotStyle {
         } else {
             ShotLook::Cannon
         };
-        Self { look, scale: 1.0 }
+        Self { look, scale: 1.0, survey: false }
     }
 }
 
@@ -2540,30 +2553,32 @@ pub fn build_projectile_instances(
             ProjectileKind::Shell => {
                 let shot = shot(projectile);
                 let direction = flight(from, now);
-                let round = |length: f32, width: f32| tracer_instance(center, direction, length, width, ROUND_GLOW, TRACER_ICON_PX, eye);
+                // A Directorate round burns blue-white, a Garrison one orange.
+                let (core, base_glow) = if shot.survey { (SURVEY_CORE, SURVEY_ROUND_GLOW) } else { (TRACER, ROUND_GLOW) };
+                let round = |length: f32, width: f32| tracer_instance(center, direction, length, width, base_glow, TRACER_ICON_PX, eye);
                 // A gun's round is a white-hot streak in a glow of its color, smeared along its
                 // flight as the eye smears it, the faster the longer.
                 let mut streak = |width: f32, color: [f32; 3], solid: &mut Vec<(Shape, UnitInstanceRaw)>| {
                     let length = (width * TRACER_LENGTH_SHARE).max(step * STREAK_SMEAR);
-                    solid.push((Shape::Shell, tracer_instance(center, direction, length, width * STREAK_CORE, TRACER, TRACER_ICON_PX, eye)));
+                    solid.push((Shape::Shell, tracer_instance(center, direction, length, width * STREAK_CORE, core, TRACER_ICON_PX, eye)));
                     glow(center, direction, length * 1.3, width * STREAK_HALO, color, 0.6);
                 };
                 match shot.look {
-                    ShotLook::Tracer => streak(TRACER_WIDTH * 0.75, TRACER_GLOW, &mut solid),
+                    ShotLook::Tracer => streak(TRACER_WIDTH * 0.75, if shot.survey { SURVEY_TRACER_GLOW } else { TRACER_GLOW }, &mut solid),
                     ShotLook::Cannon => {
                         let splash = (f64::from(projectile.splash) * RAW_TO_WORLD) as f32;
-                        streak((TRACER_WIDTH + splash * 0.03).min(TRACER_MAX_WIDTH), SHELL, &mut solid);
+                        streak((TRACER_WIDTH + splash * 0.03).min(TRACER_MAX_WIDTH), if shot.survey { SURVEY_TRACER_GLOW } else { SHELL }, &mut solid);
                     }
                     // A dark round with a glowing base, the bigger the gun the bigger the round.
                     ShotLook::Artillery | ShotLook::HeavyGun => {
                         let (length, width) = (ROUND_LENGTH * shot.scale, ROUND_WIDTH * shot.scale);
                         solid.push((Shape::Round, round(length, width)));
-                        glow(behind(center, direction, length * 0.55), direction, width * 2.6, width * 2.2, ROUND_GLOW, 0.7);
+                        glow(behind(center, direction, length * 0.55), direction, width * 2.6, width * 2.2, base_glow, 0.7);
                     }
                     ShotLook::Bomb => solid.push((Shape::Round, round(ROUND_LENGTH * 0.9 * shot.scale, ROUND_WIDTH * 1.6 * shot.scale))),
                     ShotLook::Flak => {
                         solid.push((Shape::Round, round(ROUND_LENGTH * 0.5, ROUND_WIDTH * 0.6)));
-                        glow(center, direction, ROUND_WIDTH * 2.0, ROUND_WIDTH * 1.5, ROUND_GLOW, 0.5);
+                        glow(center, direction, ROUND_WIDTH * 2.0, ROUND_WIDTH * 1.5, base_glow, 0.5);
                     }
                     // Under water a torpedo shows only by the bubbles over it (effects.rs).
                     ShotLook::Torpedo => {

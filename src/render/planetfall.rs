@@ -466,7 +466,7 @@ impl Planetfall {
             let spot = [pod.ground[0] + angle.cos() * reach, pod.ground[1] + angle.sin() * reach, pod.ground[2] + height * (0.3 + 0.5 * noise(pod.seed ^ u64::from(index)))];
             self.effects.cloud(Shape::Smoke, spot, 22.0, time + 0.02 * f64::from(index), 1.8, (width * 0.45) as f32, 1.6, 1.0, STEAM, STEAM_OLD);
         }
-        self.effects.sparks([pod.ground[0], pod.ground[1], pod.ground[2] + height * 0.9], glam::Vec3::NEG_Z, 2.0, time, pod.seed);
+        self.effects.sparks([pod.ground[0], pod.ground[1], pod.ground[2] + height * 0.9], glam::Vec3::NEG_Z, 2.0, false, time, pod.seed);
     }
 
     /// Where the nose cap is: on top of the closed pod, flying off as it opens, or where it
