@@ -94,3 +94,4 @@ field_workshop_t3
 t1_light_transport
 t2_transport
 t3_heavy_transport
+t3_sonar

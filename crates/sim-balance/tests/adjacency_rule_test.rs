@@ -68,5 +68,5 @@ fn every_structure_has_its_jobs_footprint() {
         assert_eq!(i64::from(unit.footprint), size(job), "{}, a {job} structure", unit.key);
         checked += 1;
     }
-    assert_eq!(checked, 51, "every structure");
+    assert_eq!(checked, 52, "every structure");
 }

@@ -1467,6 +1467,7 @@ pub fn unit_look(key: &str) -> UnitLook {
         },
         "t1_sonar" => look(Shape::Sonar, Some([0.30, 0.60, 0.90]), 1.0),
         "t2_sonar" => look(Shape::SonarT2, Some([0.20, 0.45, 0.85]), 1.2),
+        "t3_sonar" => look(Shape::SonarT3, Some([0.15, 0.35, 0.80]), 1.45),
         "t1_torpedo_launcher" => UnitLook {
             base: Some(Shape::PointDefenseBase),
             ..look(Shape::TorpedoLauncher, Some([0.20, 0.68, 0.56]), 0.7)

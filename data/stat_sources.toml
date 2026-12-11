@@ -592,6 +592,12 @@ economy = "anchor: its upkeep and the build power that drives its upgrade ([econ
 health = "rule: the middle of what a Heavy Tank destroys in [kills] t2_heavy_tank.t2_sonar"
 body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
 sensors = "rule: today's multiple of its T1 building's reach, [sensors] tier_multiples (the design owner's pick, 2026-12-04)"
+economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple; the build power that drives its upgrade [economy] sensor_build_power_tier_multiple"
+
+[units.t3_sonar]
+health = "rule: the middle of what a Heavy Walker destroys in [kills] t3_heavy_walker.t3_sonar"
+body = "rule: one footprint a job, [footprints] size (D3, the design owner's pick, 2026-12-02)"
+sensors = "rule: the sonars' tier multiple again over its T1 building's reach, [sensors] tier_multiples (1.8 a tier, 2026-12-11)"
 economy = "rule: its upkeep [economy] sensor_upkeep_tier_multiple"
 
 [units.t1_torpedo_launcher]

@@ -6309,6 +6309,10 @@ mod tests {
             vec![(db.id("mass_extractor_t2"), vec![SimId(1), SimId(2)]), (db.id("deep_scan_array"), vec![SimId(3)]), (db.id("t2_sonar"), vec![SimId(4)])]
         );
         assert!(upgrade_menu(&current, &[SimId(5)], &db).is_none(), "T3 is the last level");
+        // The sonar's queue climbs to a T3 Sonar, and stops there, as the radar's does.
+        let sonars = snapshot(vec![structure(6, "t2_sonar"), structure(7, "t3_sonar")], vec![]);
+        assert_eq!(upgrade_menu(&sonars, &[SimId(6)], &db).expect("a T2 Sonar upgrades").options, vec![(db.id("t3_sonar"), vec![SimId(6)])]);
+        assert!(upgrade_menu(&sonars, &[SimId(7)], &db).is_none(), "the T3 Sonar is the last level");
         // One extractor upgrading: the other still offers it, and the queue shows it.
         current.upgrades = vec![(SimId(1), 420)];
         let menu = upgrade_menu(&current, &[SimId(1), SimId(2)], &db).unwrap();

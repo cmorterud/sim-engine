@@ -87,7 +87,7 @@ fn every_sensor_building_costs_its_cover() {
         assert!((cost / price - 1.0).abs() < 0.01, "{} costs {cost:.1}, its cover {price:.1}", unit.key);
         priced.push(unit.key.as_str());
     }
-    assert_eq!(priced, ["radar_t2", "t2_sonar"], "the T2 Radar and the T2 Sonar; the Radar, the Sonar and the Deep Scan Array are anchors");
+    assert_eq!(priced, ["radar_t2", "t2_sonar", "t3_sonar"], "the T2 Radar and the T2 and T3 Sonars; the Radar, the Sonar and the Deep Scan Array are anchors");
 }
 
 #[test]
