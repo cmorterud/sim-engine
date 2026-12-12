@@ -3,7 +3,7 @@
 //! `--buttons`, draws instead every unit's build bar button as the game does: its portrait over its
 //! backdrop, its role strip and symbol, and its key.
 //!
-//! `cargo run --release --example icon_sheet -- <output.bmp> [points per pixel] [--buttons]`
+//! `cargo run --release --example icon_sheet -- <output.bmp> [points per pixel] [--buttons] [--faction <key>]`
 //!
 //! egui lays the sheet out and tessellates it as it would in the game, and a small software
 //! rasterizer here fills the triangles, so no window or GPU is needed.
@@ -22,11 +22,15 @@ const BUTTON: f32 = 46.0;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let buttons = args.iter().any(|arg| arg == "--buttons");
-    let mut positional = args.iter().filter(|arg| !arg.starts_with("--"));
+    // `--faction <key>` draws in that faction's look (data/factions.toml), the Garrison Corps' by default.
+    let faction_key = args.iter().position(|arg| arg == "--faction").and_then(|at| args.get(at + 1)).cloned();
+    let mut positional = args.iter().enumerate().filter(|(at, arg)| !arg.starts_with("--") && (*at == 0 || args[at - 1] != "--faction")).map(|(_, arg)| arg);
     let output = positional.next().cloned().unwrap_or_else(|| "icons.bmp".to_string());
     let scale: f32 = positional.next().and_then(|value| value.parse().ok()).unwrap_or(2.0);
     let rows = Icon::ALL.len().div_ceil(COLUMNS);
     let db = BlueprintDb::standard();
+    let faction = faction_key.map_or(sim_engine::sim::blueprints::FactionId::GARRISON, |key| db.find_faction(&key).unwrap_or_else(|| panic!("no faction {key}")));
+    let style = icons::Style::of(faction);
     let units: Vec<_> = db.iter().filter(|unit| unit.class != UnitClass::Ammo).map(|unit| db.id(&unit.key)).collect();
     let size = if buttons {
         let pitch = BUTTON + BUTTON_GAP;
@@ -44,6 +48,7 @@ fn main() {
     ctx.set_pixels_per_point(scale);
     let input = || egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..egui::RawInput::default() };
     let draw = |ctx: &egui::Context| {
+        sim_engine::ui::set_art_faction(ctx, faction);
         egui::CentralPanel::default().frame(egui::Frame::none().fill(Color32::from_gray(27)).inner_margin(6.0)).show(ctx, |ui| {
             if buttons {
                 ui.spacing_mut().item_spacing = Vec2::splat(BUTTON_GAP);
@@ -62,11 +67,11 @@ fn main() {
                 let corner = Pos2::new((index % COLUMNS) as f32 * CELL + 8.0, (index / COLUMNS) as f32 * CELL + 8.0);
                 let rect = Rect::from_min_size(corner, Vec2::splat(BUTTON));
                 painter.rect(rect, visuals.rounding, visuals.weak_bg_fill, visuals.bg_stroke);
-                icons::draw_bar(painter, rect, *icon);
+                icons::draw_bar(painter, rect, *icon, style);
                 let font = FontId::new(13.0, egui::FontFamily::Name("bold".into()));
                 painter.text(rect.left_top() + Vec2::new(3.0, 1.0), Align2::LEFT_TOP, "Q", font, visuals.text_color());
                 let map_center = corner + Vec2::new(BUTTON * 0.5, rows as f32 * CELL + 30.0 + BUTTON * 0.25);
-                icons::draw_map(painter, map_center, icons::map_half(*icon), *icon, (index % 3) as u8 + 1, sim_engine::player_colors::BLUE_SIDE[0].ui, icons::MapLook::Plain);
+                icons::draw_map(painter, map_center, icons::map_half(*icon), *icon, (index % 3) as u8 + 1, sim_engine::player_colors::BLUE_SIDE[0].ui, icons::MapLook::Plain, style);
             }
             painter.line_segment([Pos2::new(0.0, rows as f32 * CELL + 6.0), Pos2::new(size.x, rows as f32 * CELL + 6.0)], Stroke::new(1.0_f32, Color32::from_gray(60)));
             for step in 0..4 {

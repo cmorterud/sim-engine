@@ -61,9 +61,10 @@ pub const ICON_ALTITUDE: f64 = 1_200.0;
 /// The area round a unit's icon where a click picks it, in points from its center: half its
 /// width, and how far it reaches above and below, the tech tab being beneath. Enough to take in
 /// every icon, its frame, keyline, and tech tab, whatever its kind (a test checks). Shrunk with
-/// the icons on 2026-12-07, from 15, 15, and 22.5.
-pub const HIT_HALF_WIDTH_PT: f64 = 13.0;
-pub const HIT_ABOVE_PT: f64 = 12.5;
+/// the icons on 2026-12-07, from 15, 15, and 22.5; 17 wide and 16 above since 2026-12-12, for
+/// the Survey Directorate's halo, which reaches past a bomber's wings and a command rig's head.
+pub const HIT_HALF_WIDTH_PT: f64 = 17.0;
+pub const HIT_ABOVE_PT: f64 = 16.0;
 pub const HIT_BELOW_PT: f64 = 18.5;
 
 /// One look on the map: units sharing it share frame and mark, and differ by tech level.
@@ -637,18 +638,18 @@ pub const TIER_COLORS: [Color32; 4] = [Color32::WHITE, Color32::from_rgb(255, 21
 /// Draws an icon to fill a build bar button: its frame and mark, large, in its role's color. The
 /// bar's tech toggle says the level, so no tab is drawn. The top left corner is left for the
 /// button's key.
-pub fn draw_bar(painter: &Painter, rect: Rect, icon: Icon) {
-    for shape in bar_shapes(rect, icon) {
+pub fn draw_bar(painter: &Painter, rect: Rect, icon: Icon, style: Style) {
+    for shape in bar_shapes(rect, icon, style) {
         painter.add(shape);
     }
 }
 
 /// The shapes `draw_bar` paints.
-pub fn bar_shapes(rect: Rect, icon: Icon) -> Vec<Shape> {
+pub fn bar_shapes(rect: Rect, icon: Icon, style: Style) -> Vec<Shape> {
     let half = rect.height() * 0.23;
     // Below and right of center, clear of the key in the corner.
     let center = rect.center() + Vec2::new(rect.width() * 0.08, rect.height() * 0.1);
-    shapes(center, half, icon, 0, icon.role().color())
+    shapes_in(center, half, icon, 0, icon.role().color(), style)
 }
 
 /// How tall the role strip across the top of a unit's button is, as a share of the button's
@@ -668,6 +669,8 @@ const ROLE_TAB_REACH: f32 = 0.5;
 /// The header of a unit's button, over its portrait: a strip across the top in its role's color,
 /// so that a bar of buttons reads by color first, as the bar of symbols did before portraits,
 /// and with `symbol`, its map symbol in that color on a dark tab hanging from the strip's left end.
+/// The symbol is every faction's alike: the portrait beside it shows whose the unit is, and a halo
+/// would crowd so small a tab.
 pub fn role_header_shapes(rect: Rect, icon: Icon, symbol: bool) -> Vec<Shape> {
     let color = icon.role().color();
     let sized = |(share, least, most): (f32, f32, f32)| (rect.height() * share).clamp(least, most);
@@ -717,6 +720,139 @@ pub const KEYLINE_PT: f32 = 1.2;
 pub const SELECTED_KEYLINE_PT: f32 = 1.6;
 /// The keyline's near black, and the map icon's mark's.
 pub const INK: Color32 = Color32::from_rgb(14, 16, 20);
+
+/// Whose look an icon is drawn in. The frame's outline and the mark are every faction's, so that
+/// a role reads the same whoever fields it; the faction shows in what is drawn round them.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// The Garrison Corps', and any faction's without a look of its own: the frame alone.
+    #[default]
+    Garrison,
+    /// The Survey Directorate's: a halo, a thin arc in the player's color floating over the top of
+    /// the frame, clear of it, as the faction's units carry halos and rise through rings of light.
+    Survey,
+}
+
+impl Style {
+    pub fn of(faction: crate::sim::blueprints::FactionId) -> Self {
+        if faction == crate::render::instances::DIRECTORATE {
+            Self::Survey
+        } else {
+            Self::Garrison
+        }
+    }
+}
+
+/// The Survey halo's gap from the frame's outline, outside the keyline, and its width, in points.
+/// It is edged in near black like the frame (`HALO_KEYLINE_PT` each side), so that it stands out
+/// on light ground as well as dark.
+pub const HALO_GAP_PT: f32 = 1.3;
+pub const HALO_WIDTH_PT: f32 = 1.5;
+pub const HALO_KEYLINE_PT: f32 = 0.7;
+/// How far down the frame the halo comes, as a share of `half` below the center (above it, being
+/// less than 0): it caps the top of the frame, turning its upper corners, and leaves the rest
+/// clear, so that it reads as a halo and not a box round the icon, and never meets the tech tab.
+const HALO_DOWN: f32 = -0.5;
+
+/// A convex outline pushed out by `by` points, its corners rounded.
+fn pushed_out(points: &[Pos2], by: f32) -> Vec<Pos2> {
+    // Without repeated points, such as an arc's end landing on where the outline began.
+    let mut points: Vec<Pos2> = points.iter().copied().fold(Vec::new(), |mut kept, point| {
+        if kept.last().is_none_or(|last: &Pos2| (*last - point).length() > 1e-3) {
+            kept.push(point);
+        }
+        kept
+    });
+    while points.len() > 1 && (points[0] - points[points.len() - 1]).length() <= 1e-3 {
+        points.pop();
+    }
+    let points = &points;
+    let count = points.len();
+    if count < 3 {
+        return points.to_vec();
+    }
+    // Which way is out: the side away from the middle.
+    let middle = points.iter().fold(Vec2::ZERO, |sum, point| sum + point.to_vec2()) / count as f32;
+    let normal = |from: Pos2, to: Pos2| {
+        let along = (to - from).normalized();
+        let side = Vec2::new(along.y, -along.x);
+        if side.dot(from.to_vec2() - middle) < 0.0 { -side } else { side }
+    };
+    let mut out = Vec::new();
+    for index in 0..count {
+        let (before, here, after) = (points[(index + count - 1) % count], points[index], points[(index + 1) % count]);
+        let (first, second) = (normal(before, here), normal(here, after));
+        let bend = 1.0 + first.dot(second);
+        if bend >= 1.9 {
+            // Hardly a corner: the outline's own points along an arc.
+            out.push(here + (first + second) * (by / bend));
+        } else {
+            // A corner, rounded, as a ring of light would go round it, and so that a sharp one,
+            // such as a fighter's nose, does not reach far past the frame.
+            let (from, to) = (first.angle(), second.angle());
+            let turn = (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            for step in 0..=6 {
+                out.push(here + Vec2::angled(from + turn * step as f32 / 6.0) * by);
+            }
+        }
+    }
+    out
+}
+
+/// The part of a closed outline above `limit` (screen y grows downward), as open lines.
+fn above(points: &[Pos2], limit: f32) -> Vec<Vec<Pos2>> {
+    let count = points.len();
+    let Some(start) = (0..count).find(|&index| points[index].y > limit) else {
+        // All of it is above: the whole ring, closed.
+        let mut ring = points.to_vec();
+        ring.push(points[0]);
+        return vec![ring];
+    };
+    let mut lines = Vec::new();
+    let mut line: Vec<Pos2> = Vec::new();
+    for step in 1..=count {
+        let (from, to) = (points[(start + step - 1) % count], points[(start + step) % count]);
+        let crossing = || from + (to - from) * ((limit - from.y) / (to.y - from.y));
+        match (from.y <= limit, to.y <= limit) {
+            (false, true) => line = vec![crossing(), to],
+            (true, true) => line.push(to),
+            (true, false) => {
+                line.push(crossing());
+                lines.push(std::mem::take(&mut line));
+            }
+            (false, false) => {}
+        }
+    }
+    lines
+}
+
+/// The halo over a frame drawn at `center` with `half`, its edge `edge` points out from the
+/// outline (the keyline's, and a remembered icon's outline's).
+fn halo(out: &mut Vec<Shape>, center: Pos2, half: f32, frame: Frame, edge: f32, color: Color32) {
+    let at = |x: f32, y: f32| center + Vec2::new(x * half, y * half);
+    let by = edge + HALO_GAP_PT + HALO_KEYLINE_PT + HALO_WIDTH_PT * 0.5;
+    let stroke = Stroke::new(HALO_WIDTH_PT, color);
+    let keyline = Stroke::new(HALO_WIDTH_PT + HALO_KEYLINE_PT * 2.0, INK);
+    let limit = center.y + half * HALO_DOWN;
+    let mut outlines: Vec<Vec<Pos2>> = parts(frame).into_iter().map(|part| part.into_iter().map(|(x, y)| at(x, y)).collect()).collect();
+    if frame == Frame::Commander {
+        // Over the head alone, which stands above the shoulders.
+        outlines = vec![(0..=32).map(|step| at(0.0, -0.72) + Vec2::angled(step as f32 / 32.0 * std::f32::consts::TAU) * half * 0.45).collect()];
+    }
+    for outline in outlines {
+        let ring = if frame == Frame::Commander {
+            outline.iter().map(|point| at(0.0, -0.72) + (*point - at(0.0, -0.72)).normalized() * (half * 0.45 + by)).collect()
+        } else {
+            pushed_out(&outline, by)
+        };
+        let limit = if frame == Frame::Commander { at(0.0, -0.72).y } else { limit };
+        // Leaving out the crumbs of an outline that only touches the limit.
+        for line in above(&ring, limit).into_iter().filter(|line| line.windows(2).map(|pair| (pair[1] - pair[0]).length()).sum::<f32>() > half * 0.3) {
+            out.push(Shape::line(line.clone(), keyline));
+            out.push(Shape::line(line, stroke));
+        }
+    }
+}
 
 /// How a unit's icon is drawn on the map.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -884,6 +1020,11 @@ pub fn draw(painter: &Painter, center: Pos2, half: f32, icon: Icon, tier: u8, co
 
 /// The shapes `draw` paints, for drawing and for testing that no two icons look alike.
 pub fn shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32) -> Vec<Shape> {
+    shapes_in(center, half, icon, tier, color, Style::Garrison)
+}
+
+/// `shapes`, in a faction's `style`.
+pub fn shapes_in(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32, style: Style) -> Vec<Shape> {
     let stroke = Stroke::new((half / 4.5).clamp(1.2, 3.0), color);
     // A dark shade of the team's color, so the outline stands out and the frame reads as the
     // team's from a distance.
@@ -891,6 +1032,9 @@ pub fn shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32) -> 
     let mut out = Vec::new();
     let frame = icon.frame();
     let at = |x: f32, y: f32| center + Vec2::new(x * half, y * half);
+    if style == Style::Survey && frame != Frame::Munition {
+        halo(&mut out, center, half, frame, stroke.width * 0.5, color);
+    }
     for part in parts(frame) {
         out.push(Shape::convex_polygon(part.into_iter().map(|(x, y)| at(x, y)).collect(), fill, stroke));
     }
@@ -908,8 +1052,9 @@ pub fn shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32) -> 
 }
 
 /// Draws a unit's icon on the map (`map_shapes`).
-pub fn draw_map(painter: &Painter, center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32, look: MapLook) {
-    for shape in map_shapes(center, half, icon, tier, color, look) {
+#[allow(clippy::too_many_arguments)]
+pub fn draw_map(painter: &Painter, center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32, look: MapLook, style: Style) {
+    for shape in map_shapes_in(center, half, icon, tier, color, look, style) {
         painter.add(shape);
     }
 }
@@ -918,6 +1063,11 @@ pub fn draw_map(painter: &Painter, center: Pos2, half: f32, icon: Icon, tier: u8
 /// a keyline round the outside, and its tech tab beneath; or hollow, for `MapLook::Remembered`.
 /// One more shape a frame part than `shapes`, for the keyline.
 pub fn map_shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32, look: MapLook) -> Vec<Shape> {
+    map_shapes_in(center, half, icon, tier, color, look, Style::Garrison)
+}
+
+/// `map_shapes`, in a faction's `style`.
+pub fn map_shapes_in(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32, look: MapLook, style: Style) -> Vec<Shape> {
     let width = (half / 4.5).clamp(1.2, 3.0);
     let (key, key_color) = match look {
         MapLook::Selected => (SELECTED_KEYLINE_PT, Color32::WHITE),
@@ -933,6 +1083,9 @@ pub fn map_shapes(center: Pos2, half: f32, icon: Icon, tier: u8, color: Color32,
     // The keyline: a stroke along the outline, twice as wide as it shows, half of it then covered
     // by the frame drawn over it. Outside an outlined frame, it starts at the outline's edge.
     let keyline = Stroke::new(edge.width + key * 2.0, key_color);
+    if style == Style::Survey && frame != Frame::Munition {
+        halo(&mut out, center, half, frame, edge.width * 0.5 + key, color);
+    }
     for part in parts(frame) {
         out.push(Shape::convex_polygon(part.into_iter().map(|(x, y)| at(x, y)).collect(), Color32::TRANSPARENT, keyline));
     }
@@ -1280,17 +1433,50 @@ mod tests {
     /// for every icon at every tier.
     #[test]
     fn every_icon_lies_within_its_click_area() {
-        for icon in Icon::ALL {
+        for (icon, style) in Icon::ALL.into_iter().flat_map(|icon| [(icon, Style::Garrison), (icon, Style::Survey)]) {
             for tier in 0..=4 {
                 let mut bounds = Rect::NOTHING;
-                for shape in map_shapes(Pos2::ZERO, map_half(icon), icon, tier, Color32::WHITE, MapLook::Selected).into_iter().chain(map_shapes(Pos2::ZERO, map_half(icon), icon, tier, Color32::WHITE, MapLook::Remembered)) {
+                for shape in [MapLook::Plain, MapLook::Selected, MapLook::Remembered].into_iter().flat_map(|look| map_shapes_in(Pos2::ZERO, map_half(icon), icon, tier, Color32::WHITE, look, style)) {
                     bounds = bounds.union(shape.visual_bounding_rect());
                 }
                 let (width, above, below) = (HIT_HALF_WIDTH_PT as f32, HIT_ABOVE_PT as f32, HIT_BELOW_PT as f32);
-                assert!(bounds.min.x >= -width && bounds.max.x <= width && bounds.min.y >= -above && bounds.max.y <= below, "{icon:?} at T{tier} reaches {bounds:?}");
+                assert!(bounds.min.x >= -width && bounds.max.x <= width && bounds.min.y >= -above && bounds.max.y <= below, "{icon:?} at T{tier} in {style:?} reaches {bounds:?}");
                 assert!(reach_below(icon, map_half(icon), tier) + 0.01 >= bounds.max.y, "{icon:?} at T{tier}: what is drawn under it clears its tab");
             }
         }
+    }
+
+    /// The Survey Directorate's icons are the Garrison Corps' frames and marks, unchanged, so that
+    /// a role reads the same on either side, with a halo over the top that tells them apart: on
+    /// the map and on the build bar, for every icon but the munitions', which have no frame.
+    #[test]
+    fn the_directorates_icons_keep_the_frame_and_mark_and_add_a_halo_over_the_top() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(46.0));
+        for icon in Icon::ALL {
+            let half = map_half(icon);
+            for look in [MapLook::Plain, MapLook::Selected, MapLook::Remembered] {
+                let garrison = map_shapes_in(Pos2::ZERO, half, icon, 2, Color32::WHITE, look, Style::Garrison);
+                let survey = map_shapes_in(Pos2::ZERO, half, icon, 2, Color32::WHITE, look, Style::Survey);
+                let (halo, rest) = survey.split_at(survey.len() - garrison.len());
+                assert_eq!(format!("{rest:?}"), format!("{garrison:?}"), "{icon:?}: the frame, mark and tab are the Garrison's");
+                if icon.frame() == Frame::Munition {
+                    assert!(halo.is_empty(), "{icon:?} has no frame to crown");
+                    continue;
+                }
+                assert!(!halo.is_empty(), "{icon:?} has a halo on the map");
+                let frame_top = -half * frame_reach(icon.frame()).0;
+                for shape in halo {
+                    let bounds = shape.visual_bounding_rect();
+                    assert!(bounds.min.y < frame_top - KEYLINE_PT, "{icon:?}: the halo floats over the frame's top");
+                    assert!(bounds.max.y < half * 0.2, "{icon:?}: the halo keeps to the top, clear of the tech tab");
+                }
+            }
+            if icon.frame() != Frame::Munition {
+                assert_ne!(format!("{:?}", bar_shapes(rect, icon, Style::Garrison)), format!("{:?}", bar_shapes(rect, icon, Style::Survey)), "{icon:?} differs on the build bar");
+            }
+        }
+        assert_eq!(Style::of(crate::sim::blueprints::FactionId::GARRISON), Style::Garrison);
+        assert_eq!(Style::of(crate::render::instances::DIRECTORATE), Style::Survey);
     }
 
     /// Every unit's frame says how it moves, by its outline alone, whatever its mark.
@@ -1453,7 +1639,7 @@ mod tests {
     #[test]
     fn no_two_build_bar_icons_look_alike_and_roles_differ_in_color() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(46.0));
-        let drawn: Vec<String> = Icon::ALL.iter().map(|icon| format!("{:?}", bar_shapes(rect, *icon))).collect();
+        let drawn: Vec<String> = Icon::ALL.iter().map(|icon| format!("{:?}", bar_shapes(rect, *icon, Style::Garrison))).collect();
         for first in 0..drawn.len() {
             for second in first + 1..drawn.len() {
                 assert_ne!(drawn[first], drawn[second], "{:?} and {:?} look the same on the bar", Icon::ALL[first], Icon::ALL[second]);
@@ -1470,7 +1656,7 @@ mod tests {
     fn a_build_bar_icon_fills_most_of_its_button() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(46.0));
         for icon in Icon::ALL.into_iter().filter(|icon| icon.frame() != Frame::Munition) {
-            let bounds = bar_shapes(rect, icon).iter().fold(Rect::NOTHING, |bounds, shape| bounds.union(shape.visual_bounding_rect()));
+            let bounds = bar_shapes(rect, icon, Style::Garrison).iter().fold(Rect::NOTHING, |bounds, shape| bounds.union(shape.visual_bounding_rect()));
             assert!(bounds.width() > 23.0 && bounds.height() > 18.0, "{icon:?} is only {bounds:?}");
             assert!(rect.contains_rect(bounds), "{icon:?} spills out of its button: {bounds:?}");
         }

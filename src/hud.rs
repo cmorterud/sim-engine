@@ -469,6 +469,10 @@ pub fn apply_visuals(style: &mut egui::Style) {
 /// Every unit's portrait, rendered by `examples/portrait_sheet.rs`, and which tile is whose.
 const PORTRAIT_SHEET: &[u8] = include_bytes!("../assets/portraits.png");
 const PORTRAIT_INDEX: &str = include_str!("../assets/portraits.txt");
+/// The Survey Directorate's portraits, of its own models, drawn by `examples/portrait_sheet.rs
+/// --faction directorate`, laid out the same way.
+const DIRECTORATE_PORTRAIT_SHEET: &[u8] = include_bytes!("../assets/portraits-directorate.png");
+const DIRECTORATE_PORTRAIT_INDEX: &str = include_str!("../assets/portraits-directorate.txt");
 const PORTRAITS: &str = "unit portraits";
 
 /// The portraits, once loaded: the sheet, and where on it each unit's tile is.
@@ -478,9 +482,21 @@ struct Portraits {
     tiles: BTreeMap<String, Rect>,
 }
 
+/// Every faction's portraits: the Garrison Corps', which are also every faction's without models
+/// of its own, and the Survey Directorate's.
+#[derive(Clone)]
+struct PortraitSheets {
+    garrison: Portraits,
+    directorate: Option<Portraits>,
+}
+
 /// The portrait index: the tile size, the tiles a row, and the units' keys, tile by tile.
 pub fn portrait_index() -> (usize, usize, Vec<&'static str>) {
-    let mut lines = PORTRAIT_INDEX.lines();
+    parse_portrait_index(PORTRAIT_INDEX)
+}
+
+fn parse_portrait_index(index: &'static str) -> (usize, usize, Vec<&'static str>) {
+    let mut lines = index.lines();
     let mut header = lines.next().unwrap_or("").split_whitespace().map(|value| value.parse::<usize>().unwrap_or(1));
     let (tile, columns) = (header.next().unwrap_or(1), header.next().unwrap_or(1));
     (tile, columns, lines.filter(|line| !line.is_empty()).collect())
@@ -489,12 +505,19 @@ pub fn portrait_index() -> (usize, usize, Vec<&'static str>) {
 /// Loads the portraits into the interface. Call once, before the first frame; without it,
 /// buttons show the units' symbols instead.
 pub fn install_portraits(ctx: &egui::Context) {
-    let Some((size, pixels)) = portrait_pixels() else {
+    let Some(garrison) = load_portraits(ctx, PORTRAIT_SHEET, PORTRAIT_INDEX, PORTRAITS) else {
         return;
     };
+    let directorate = load_portraits(ctx, DIRECTORATE_PORTRAIT_SHEET, DIRECTORATE_PORTRAIT_INDEX, "directorate unit portraits");
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new(PORTRAITS), Arc::new(PortraitSheets { garrison, directorate })));
+}
+
+/// One sheet of portraits, as a texture, with where each unit's tile is on it.
+fn load_portraits(ctx: &egui::Context, sheet: &[u8], index: &'static str, name: &str) -> Option<Portraits> {
+    let (size, pixels) = sheet_pixels(sheet)?;
     let image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
-    let texture = ctx.load_texture(PORTRAITS, image, egui::TextureOptions::LINEAR);
-    let (tile, columns, keys) = portrait_index();
+    let texture = ctx.load_texture(name, image, egui::TextureOptions::LINEAR);
+    let (tile, columns, keys) = parse_portrait_index(index);
     let (width, height) = (size[0] as f32, size[1] as f32);
     let tiles = keys
         .into_iter()
@@ -504,17 +527,19 @@ pub fn install_portraits(ctx: &egui::Context) {
             (key.to_string(), Rect::from_min_size(corner, Vec2::new(tile as f32 / width, tile as f32 / height)))
         })
         .collect();
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new(PORTRAITS), Arc::new(Portraits { texture, tiles })));
+    Some(Portraits { texture, tiles })
 }
 
 /// Draws a unit's portrait filling `rect`, if the portraits are loaded and it has one. Returns
 /// whether it did.
-pub fn draw_portrait(painter: &egui::Painter, rect: Rect, key: &str) -> bool {
-    let portraits = painter.ctx().data(|data| data.get_temp::<Arc<Portraits>>(egui::Id::new(PORTRAITS)));
-    let Some(portraits) = portraits else {
+/// In `faction`'s look: its own portrait if it has one, else the Garrison Corps'.
+pub fn draw_portrait(painter: &egui::Painter, rect: Rect, key: &str, faction: crate::sim::blueprints::FactionId) -> bool {
+    let sheets = painter.ctx().data(|data| data.get_temp::<Arc<PortraitSheets>>(egui::Id::new(PORTRAITS)));
+    let Some(sheets) = sheets else {
         return false;
     };
-    let Some(uv) = portraits.tiles.get(key) else {
+    let own = if faction == crate::render::instances::DIRECTORATE { sheets.directorate.as_ref() } else { None };
+    let Some((portraits, uv)) = own.and_then(|portraits| Some((portraits, portraits.tiles.get(key)?))).or_else(|| Some((&sheets.garrison, sheets.garrison.tiles.get(key)?))) else {
         return false;
     };
     painter.image(portraits.texture.id(), rect, *uv, Color32::WHITE);
@@ -523,7 +548,11 @@ pub fn draw_portrait(painter: &egui::Painter, rect: Rect, key: &str) -> bool {
 
 /// The portrait sheet's size, and its pixels as unmultiplied RGBA bytes, row by row.
 fn portrait_pixels() -> Option<([usize; 2], Vec<u8>)> {
-    let mut reader = png::Decoder::new(PORTRAIT_SHEET).read_info().ok()?;
+    sheet_pixels(PORTRAIT_SHEET)
+}
+
+fn sheet_pixels(sheet: &[u8]) -> Option<([usize; 2], Vec<u8>)> {
+    let mut reader = png::Decoder::new(sheet).read_info().ok()?;
     let mut pixels = vec![0; reader.output_buffer_size()];
     let frame = reader.next_frame(&mut pixels).ok()?;
     pixels.truncate(frame.buffer_size());
@@ -693,18 +722,21 @@ mod tests {
     #[test]
     fn the_portrait_sheet_has_a_tile_for_every_unit_and_structure() {
         let db = crate::sim::blueprints::BlueprintDb::standard();
-        let (tile, columns, keys) = portrait_index();
-        assert_eq!((tile, columns), (96, 12));
-        // An experimental's placeholder has no portrait until its model is made; its button shows
-        // its symbol, as every button does without the sheet.
-        for unit in db.iter().filter(|unit| unit.class != crate::sim::blueprints::UnitClass::Ammo && !crate::experimentals::is_experimental(&unit.key)) {
-            assert!(keys.contains(&unit.key.as_str()), "{} has no portrait: run `cargo run --release --example portrait_sheet`", unit.key);
+        // The Garrison Corps' sheet, and the Survey Directorate's, of its own models.
+        for (sheet, index, run) in [(PORTRAIT_SHEET, PORTRAIT_INDEX, ""), (DIRECTORATE_PORTRAIT_SHEET, DIRECTORATE_PORTRAIT_INDEX, " -- --faction directorate")] {
+            let (tile, columns, keys) = parse_portrait_index(index);
+            assert_eq!((tile, columns), (96, 12));
+            // An experimental's placeholder has no portrait until its model is made; its button
+            // shows its symbol, as every button does without the sheet.
+            for unit in db.iter().filter(|unit| unit.class != crate::sim::blueprints::UnitClass::Ammo && !crate::experimentals::is_experimental(&unit.key)) {
+                assert!(keys.contains(&unit.key.as_str()), "{} has no portrait: run `cargo run --release --example portrait_sheet{run}`", unit.key);
+            }
+            let decoder = png::Decoder::new(sheet);
+            let reader = decoder.read_info().expect("the sheet is a PNG");
+            let info = reader.info();
+            assert_eq!(info.width as usize, columns * tile);
+            assert!(info.height as usize >= keys.len().div_ceil(columns) * tile, "every tile fits on the sheet");
         }
-        let decoder = png::Decoder::new(PORTRAIT_SHEET);
-        let reader = decoder.read_info().expect("the sheet is a PNG");
-        let info = reader.info();
-        assert_eq!(info.width as usize, columns * tile);
-        assert!(info.height as usize >= keys.len().div_ceil(columns) * tile, "every tile fits on the sheet");
     }
 
     #[test]
