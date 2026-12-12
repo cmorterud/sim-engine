@@ -2,7 +2,11 @@
 //! into `assets/portraits.png`, with their keys, tile by tile, in `assets/portraits.txt`.
 //!
 //! `cargo run --release --example portrait_sheet [-- --review <folder>] [--team red|blue] [--out <sheet.png>]
-//!  [--only <key>,<key>...] [--uniform [--frame <pixels>]] [--tile <pixels>]`
+//!  [--only <key>,<key>...] [--uniform [--frame <pixels>]] [--tile <pixels>] [--faction <key>]`
+//!
+//! `--faction` draws a faction's own look (`data/factions.toml`): `--faction directorate` writes
+//! the Survey Directorate's sheet, `assets/portraits-directorate.png`, with its index beside it,
+//! which its players' buttons show. Run it for both after changing a model.
 //!
 //! With `--out`, the sheet is written there, with its index beside it (`<sheet>.txt`), and the
 //! game's own portraits are left alone, which is how to compare looks, or see the other team's
@@ -200,6 +204,8 @@ fn main() {
     let tile_side: usize = option("--tile").and_then(|value| value.parse().ok()).unwrap_or(TILE);
     let mut world = world();
     let blueprints = Arc::clone(&world.blueprints);
+    let faction_key = option("--faction").filter(|key| key != "garrison");
+    let faction = faction_key.as_ref().map_or(sim_engine::sim::blueprints::FactionId::GARRISON, |key| blueprints.find_faction(key).unwrap_or_else(|| panic!("no faction {key}")));
     let drawn: Vec<_> = match option("--only") {
         Some(keys) => keys.split(',').map(|key| blueprints.get(blueprints.find(key).unwrap_or_else(|| panic!("no unit {key}")))).collect(),
         None => blueprints.iter().filter(|unit| unit.class != UnitClass::Ammo).collect(),
@@ -253,6 +259,7 @@ fn main() {
         // its turrets, funnels, domes, and towers.
         unit.facing = if ships.contains(&unit.blueprint) { [raw(0.85), raw(-0.53)] } else { [raw(0.55), raw(-0.83)] };
         unit.aim = unit.facing;
+        unit.faction = faction;
     }
     let cell = TERRAIN_CELL_UNITS;
     let heights = HeightField::new(world.terrain.samples_per_side(), world.terrain.heights().to_vec(), f64::from(cell), 1.0 / f64::from(1 << HEIGHT_FRAC_BITS));
@@ -340,7 +347,8 @@ fn main() {
         }
     }
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    let sheet_path = option("--out").map_or_else(|| assets.join("portraits.png"), std::path::PathBuf::from);
+    let own_name = faction_key.as_ref().map_or_else(|| "portraits".to_string(), |key| format!("portraits-{key}"));
+    let sheet_path = option("--out").map_or_else(|| assets.join(format!("{own_name}.png")), std::path::PathBuf::from);
     let file = std::fs::File::create(&sheet_path).expect("sheet can be written");
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), sheet_width as u32, sheet_height as u32);
     encoder.set_color(png::ColorType::Rgba);
@@ -348,7 +356,7 @@ fn main() {
     encoder.set_compression(png::Compression::Best);
     encoder.write_header().expect("header writes").write_image_data(&sheet).expect("sheet writes");
     let index = format!("{tile_side} {COLUMNS}\n{}\n", keys.join("\n"));
-    std::fs::write(if option("--out").is_some() { sheet_path.with_extension("txt") } else { assets.join("portraits.txt") }, index).expect("index writes");
+    std::fs::write(sheet_path.with_extension("txt"), index).expect("index writes");
     println!("{} portraits", keys.len());
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some("--review") {

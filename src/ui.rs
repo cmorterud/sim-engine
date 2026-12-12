@@ -13,7 +13,7 @@ use crate::input::hotkeys::{self, blueprint_hotkey};
 use crate::input::orders::PendingBuild;
 use crate::math::fp::{Fp, FP_FRAC_BITS};
 use crate::render::camera::Camera;
-use crate::sim::blueprints::{BlueprintDb, BlueprintId, Enhancement, EnhancementId, FactoryKind, Res, Slot, Targets, WeaponKind, TICKS_PER_SECOND};
+use crate::sim::blueprints::{BlueprintDb, BlueprintId, Enhancement, FactionId, EnhancementId, FactoryKind, Res, Slot, Targets, WeaponKind, TICKS_PER_SECOND};
 use crate::sim::components::{BuildTask, OrderKind, PlayerId, SimId, Team};
 use crate::sim::world::{EconomyView, MatchResult, PlanStep, PlanStepKind, PlayerView, SimSnapshot, UnitRatesView, UnitView};
 
@@ -483,8 +483,35 @@ fn unit_art_without_symbol(painter: &egui::Painter, rect: Rect, db: &BlueprintDb
     draw_unit_art(painter, rect, db, key, false);
 }
 
+/// Where the faction whose look the interface's unit pictures are drawn in is kept, for the frame:
+/// each panel sets it for what it shows (`set_art_faction`).
+const ART_FACTION: &str = "art faction";
+
+/// Draws the unit pictures that follow (`unit_art`) in `faction`'s look: its portraits, and its
+/// map symbols' style. The command panel sets it to the selection's faction, and the bars of the
+/// viewer's own units to the viewer's.
+pub fn set_art_faction(ctx: &egui::Context, faction: FactionId) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new(ART_FACTION), faction));
+}
+
+fn art_faction(ctx: &egui::Context) -> FactionId {
+    ctx.data(|data| data.get_temp::<FactionId>(egui::Id::new(ART_FACTION))).unwrap_or_default()
+}
+
+/// The faction of the first of `units` in sight: a team's whole side is one faction.
+fn faction_of<'a>(snapshot: &SimSnapshot, units: impl IntoIterator<Item = &'a SimId>) -> FactionId {
+    units.into_iter().find_map(|id| find_unit(snapshot, *id)).map(|unit| unit.faction).unwrap_or_default()
+}
+
+/// The faction `team`'s own units in sight are.
+fn team_faction(snapshot: &SimSnapshot, team: Team) -> FactionId {
+    snapshot.units.iter().find(|unit| unit.team == team && unit.blueprint != u16::MAX && !unit.remembered).map(|unit| unit.faction).unwrap_or_default()
+}
+
 fn draw_unit_art(painter: &egui::Painter, rect: Rect, db: &BlueprintDb, key: &str, symbol: bool) {
     let icon = Icon::for_key(key);
+    let faction = art_faction(painter.ctx());
+    let style = icons::Style::of(faction);
     if let Some(id) = db.find(key) {
         let backdrop = rect.shrink(0.5);
         let clipped = painter.with_clip_rect(backdrop.intersect(painter.clip_rect()));
@@ -493,9 +520,9 @@ fn draw_unit_art(painter: &egui::Painter, rect: Rect, db: &BlueprintDb, key: &st
         }
     }
     // Without a portrait the symbol is drawn large in the middle, so the tab would only repeat it.
-    let portrait = hud::draw_portrait(painter, rect, key);
+    let portrait = hud::draw_portrait(painter, rect, key, faction);
     if !portrait {
-        icons::draw_bar(painter, rect, icon);
+        icons::draw_bar(painter, rect, icon, style);
     }
     for shape in icons::role_header_shapes(rect, icon, symbol && portrait) {
         painter.add(shape);
@@ -2027,6 +2054,7 @@ pub fn quick_select_bar(
     if groups.commander.is_none() && groups.families.is_empty() && snapshot.idle_engineers.is_empty() {
         return;
     }
+    set_art_faction(ctx, team_faction(snapshot, team));
     let top = ctx.data(|data| data.get_temp::<f32>(egui::Id::new(BELOW_SCORE))).unwrap_or(QUICK_SELECT_TOP);
     egui::Area::new(egui::Id::new("quick select")).anchor(Align2::RIGHT_TOP, Vec2::new(-8.0, top)).show(ctx, |ui| {
         quick_rows(ui, snapshot, db, &groups, team_color(team), selected, view_center, state, actions);
@@ -2102,6 +2130,7 @@ pub fn control_group_bar(ctx: &egui::Context, groups: &[(usize, Vec<SimId>)], sn
         return;
     }
     let top = crate::minimap::below_minimap(ctx).unwrap_or(CONTROL_GROUPS_TOP);
+    set_art_faction(ctx, team_faction(snapshot, team));
     egui::Area::new(egui::Id::new("control groups")).anchor(Align2::LEFT_TOP, Vec2::new(8.0, top)).show(ctx, |ui| {
         control_group_rows(ui, groups, snapshot, db, team_color(team), selected, actions);
     });
@@ -2979,6 +3008,7 @@ fn selection_group_bar(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[Si
 /// or what it is made of, over its queue. Above the orders, a panel says what is selected.
 pub fn command_panel(ctx: &egui::Context, snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb, armed: Option<ArmedOrder>, actions: &mut Vec<UiAction>) {
     let menu = factory_menu(snapshot, selected, db);
+    set_art_faction(ctx, faction_of(snapshot, selected));
     let known = selected.iter().filter_map(|id| find_unit(snapshot, *id)).any(|unit| unit.blueprint != u16::MAX);
     if !selected.is_empty() {
         egui::Area::new(egui::Id::new("selection info")).anchor(Align2::LEFT_BOTTOM, Vec2::new(4.0, -(COMMAND_BAR_HEIGHT + 2.0))).show(ctx, |ui| {
@@ -4706,9 +4736,9 @@ pub fn draw_deposit_markers(ctx: &egui::Context, camera: &Camera, heights: &crat
 
 /// Draws a unit's icon on the map: its kind's frame and mark, solid in its player's color, with
 /// its tech tab beneath (`icons::map_shapes`).
-fn draw_icon(painter: &egui::Painter, center: Pos2, key: &str, tier: u8, color: Color32, look: icons::MapLook) {
+fn draw_icon(painter: &egui::Painter, center: Pos2, key: &str, tier: u8, color: Color32, look: icons::MapLook, faction: FactionId) {
     let icon = Icon::for_key(key);
-    icons::draw_map(painter, center, icons::map_half(icon), icon, tier, color, look);
+    icons::draw_map(painter, center, icons::map_half(icon), icon, tier, color, look, icons::Style::of(faction));
 }
 
 /// How far along one of the viewer's own upgrades is, from 0 to 1: an enhancement, an upgrade in
@@ -4796,7 +4826,7 @@ pub fn world_overlay(ctx: &egui::Context, camera: &Camera, snapshot: &SimSnapsho
             } else {
                 icons::MapLook::Plain
             };
-            draw_icon(&painter, center, &blueprint.key, blueprint.tier, palette.unit(unit.team, unit.owner, unit.ally).ui, look);
+            draw_icon(&painter, center, &blueprint.key, blueprint.tier, palette.unit(unit.team, unit.owner, unit.ally).ui, look, unit.faction);
         }
         // Commanders carry their side's name, underlined in its color, so they can be found.
         if blueprint.is_commander() {
