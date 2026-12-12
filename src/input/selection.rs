@@ -29,6 +29,8 @@ pub struct Selection {
     picked: bool,
     /// Which blueprints, by index, can attack. Empty treats every unit as armed.
     armed: Vec<bool>,
+    /// Which blueprints, by index, are commanders (`commander_table`). Empty means none are.
+    commanders: Vec<bool>,
 }
 
 /// Which blueprints, by index, belong with an army when a group is picked (`prefer_fighters`):
@@ -49,14 +51,23 @@ pub fn army_table(blueprints: &crate::sim::blueprints::BlueprintDb) -> Vec<bool>
         .collect()
 }
 
+/// Which blueprints, by index, are commanders.
+pub fn commander_table(blueprints: &crate::sim::blueprints::BlueprintDb) -> Vec<bool> {
+    blueprints.iter().map(|def| def.is_commander()).collect()
+}
+
 /// Of a group picked together, the units that can fight, if there are any: a box over an army
 /// and its engineers means the army. Otherwise mobile units, if any, over structures: a box over
-/// a base and an army means the army. The commander can fight.
-pub fn prefer_fighters(found: Vec<SimId>, units: &[UnitView], armed: &[bool]) -> Vec<SimId> {
+/// a base and an army means the army. The commander can fight, but a box over it and the army
+/// means the army: it is picked with a click, or a box over it without other fighters.
+pub fn prefer_fighters(found: Vec<SimId>, units: &[UnitView], armed: &[bool], commanders: &[bool]) -> Vec<SimId> {
     let unit = |id: &SimId| units.binary_search_by_key(id, |unit| unit.id).ok().map(|index| &units[index]);
     let is_mobile = |id: &SimId| unit(id).is_some_and(|unit| !unit.is_structure);
     let is_fighter = |id: &SimId| is_mobile(id) && unit(id).is_some_and(|unit| armed.is_empty() || armed.get(usize::from(unit.blueprint)).copied().unwrap_or(false));
-    if found.iter().any(is_fighter) {
+    let is_commander = |id: &SimId| unit(id).is_some_and(|unit| commanders.get(usize::from(unit.blueprint)).copied().unwrap_or(false));
+    if found.iter().any(|id| is_fighter(id) && !is_commander(id)) {
+        found.into_iter().filter(|id| is_fighter(id) && !is_commander(id)).collect()
+    } else if found.iter().any(is_fighter) {
         found.into_iter().filter(is_fighter).collect()
     } else if found.iter().any(is_mobile) {
         found.into_iter().filter(is_mobile).collect()
@@ -71,10 +82,15 @@ impl Selection {
         self.armed = armed;
     }
 
+    /// Tells the selection which blueprints, by index, are commanders.
+    pub fn set_commanders(&mut self, commanders: Vec<bool>) {
+        self.commanders = commanders;
+    }
+
     /// Selects every unit of the team, those that can fight if there are any (`prefer_fighters`).
     pub fn select_all(&mut self, units: &[UnitView], team: Team) {
         let all = units.iter().filter(|unit| own(unit, team)).map(|unit| unit.id).collect();
-        let found = prefer_fighters(all, units, &self.armed);
+        let found = prefer_fighters(all, units, &self.armed, &self.commanders);
         self.select(found);
     }
 
@@ -155,7 +171,7 @@ impl Selection {
         }
         let previous = if adding { std::mem::take(&mut self.selected) } else { Vec::new() };
         let found = match dragged {
-            Some((min, max)) => prefer_fighters(units_in_box(units, camera, team, min, max), units, &self.armed),
+            Some((min, max)) => prefer_fighters(units_in_box(units, camera, team, min, max), units, &self.armed, &self.commanders),
             None => nearest_unit(units, camera, team, start).into_iter().collect::<Vec<_>>(),
         };
         self.picked |= !found.is_empty();
@@ -177,7 +193,7 @@ impl Selection {
         let same_type = units.iter().filter(|unit| own(unit, team) && unit.blueprint == blueprint).filter(|unit| {
             screen_position(unit, camera).is_some_and(|p| p[0] >= 0.0 && p[0] <= viewport[0] && p[1] >= 0.0 && p[1] <= viewport[1])
         });
-        let found = prefer_fighters(same_type.map(|unit| unit.id).collect(), units, &self.armed);
+        let found = prefer_fighters(same_type.map(|unit| unit.id).collect(), units, &self.armed, &self.commanders);
         if !adding {
             self.selected.clear();
         }
@@ -528,8 +544,33 @@ mod tests {
         selection.end_drag(&units, &camera, Team::Blue);
         assert_eq!(selection.selected(), [SimId(1)], "the tank, not the engineer or the turret");
         // Without a fighter, the engineer; without units, the structures.
-        assert_eq!(prefer_fighters(vec![SimId(2), SimId(3)], &units, &armed), [SimId(2)]);
-        assert_eq!(prefer_fighters(vec![SimId(3)], &units, &armed), [SimId(3)]);
+        assert_eq!(prefer_fighters(vec![SimId(2), SimId(3)], &units, &armed, &[]), [SimId(2)]);
+        assert_eq!(prefer_fighters(vec![SimId(3)], &units, &armed, &[]), [SimId(3)]);
+    }
+
+    #[test]
+    fn a_box_over_the_commander_and_fighters_selects_only_the_fighters() {
+        // Blueprint 0 is a tank, 1 an engineer, 2 the commander.
+        let mut units = vec![unit(1, Team::Blue, 40_000.0, 40_000.0), unit(2, Team::Blue, 40_002.0, 40_000.0), unit(3, Team::Blue, 40_004.0, 40_000.0)];
+        units[0].blueprint = 2;
+        units[1].blueprint = 0;
+        units[2].blueprint = 1;
+        let armed = [true, false, true];
+        let commanders = [false, false, true];
+        let pick = |found: Vec<SimId>| prefer_fighters(found, &units, &armed, &commanders);
+        assert_eq!(pick(vec![SimId(1), SimId(2), SimId(3)]), [SimId(2)], "the tank, not the commander or the engineer");
+        assert_eq!(pick(vec![SimId(1), SimId(3)]), [SimId(1)], "the commander over an engineer, as before");
+        assert_eq!(pick(vec![SimId(1)]), [SimId(1)], "the commander boxed alone");
+        let camera = camera();
+        let mut selection = Selection::default();
+        selection.set_armed(armed.to_vec());
+        selection.set_commanders(commanders.to_vec());
+        let center = camera.world_to_screen([40_002.0, 40_000.0, 1.0]).unwrap();
+        selection.move_cursor([center[0] - 40.0, center[1] - 40.0]);
+        selection.begin_drag();
+        selection.move_cursor([center[0] + 40.0, center[1] + 40.0]);
+        selection.end_drag(&units, &camera, Team::Blue);
+        assert_eq!(selection.selected(), [SimId(2)]);
     }
 
     /// The whole fleet, missile submarines and escort corvettes too, belongs with an army, and so

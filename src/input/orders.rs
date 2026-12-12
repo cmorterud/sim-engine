@@ -422,13 +422,25 @@ pub fn right_click_orders(click: &RightClick<'_>) -> Vec<SimCommand> {
     if let (Some(target), false) = (friend, parts.builders.is_empty()) {
         let index = click.units.binary_search_by_key(&target, |unit| unit.id).expect("found in this list");
         let unit = &click.units[index];
-        let is_factory = unit.blueprint != u16::MAX && click.blueprints.get(BlueprintId(unit.blueprint)).is_factory();
-        if unit.built_permille < 1000 || is_factory {
-            commands.push(SimCommand::Assist { units: parts.builders.clone(), target });
-            return commands;
-        }
-        if unit.health_permille < 1000 {
-            commands.push(SimCommand::Repair { units: parts.builders.clone(), target });
+        let blueprint = (unit.blueprint != u16::MAX).then(|| click.blueprints.get(BlueprintId(unit.blueprint)));
+        let is_factory = blueprint.is_some_and(|def| def.is_factory());
+        let is_silo = blueprint.is_some_and(|def| def.is_silo());
+        if builds_or_upgrades(unit, click.blueprints) {
+            // What builds or upgrades is assisted: the builders stay, to help with whatever it
+            // makes or upgrades next.
+            if unit.built_permille < 1000 || is_factory || is_silo || unit.upgrade.is_some() {
+                commands.push(SimCommand::Assist { units: parts.builders.clone(), target });
+                return commands;
+            }
+            if unit.health_permille < 1000 {
+                commands.push(SimCommand::Repair { units: parts.builders.clone(), target });
+                return commands;
+            }
+        } else if unit.built_permille < 1000 || unit.health_permille < 1000 {
+            // What builds and upgrades nothing, such as artillery or a power generator, is
+            // repaired: the builders finish its construction or mend it, then stop, rather than
+            // stand by it for good.
+            commands.push(SimCommand::Finish { units: parts.builders.clone(), target });
             return commands;
         }
     }
@@ -466,6 +478,106 @@ pub fn patrol_commands(units: &[SimId], snapshot: &crate::sim::world::SimSnapsho
             Some(SimCommand::Patrol { units: vec![id], points: std::iter::once(start).chain(points.iter().copied()).collect(), queued })
         })
         .collect()
+}
+
+/// Whether a friendly unit builds or upgrades anything, so that builders right-clicking it assist
+/// it rather than repair it: a factory, a missile silo, a structure with a next level (an
+/// extractor, a radar, a sonar), one upgrading now, or a mobile builder.
+fn builds_or_upgrades(unit: &UnitView, blueprints: &BlueprintDb) -> bool {
+    if unit.upgrade.is_some() {
+        return true;
+    }
+    if unit.blueprint == u16::MAX {
+        return false;
+    }
+    let def = blueprints.get(BlueprintId(unit.blueprint));
+    def.is_factory() || def.is_silo() || def.upgrades_to.is_some() || (!def.is_structure() && def.build_power > Fp::ZERO)
+}
+
+/// Why units being enhanced were left out of a click's orders.
+pub const ENHANCING_HELD: &str = "Enhancing: it stays put until the enhancement is done. Press Stop to cancel it";
+
+/// The orders, made safe for the units that are being enhanced: a new order would cancel what is
+/// under way and lose what was spent on it, so only Stop does that. Their build work (building,
+/// assisting, repairing, reclaiming, capturing) is queued instead, and starts once the
+/// enhancement is done, as a builder's work waits while it is busy in place. Orders to go
+/// anywhere or fire leave them out. Orders left with no units are dropped. Also returns whether
+/// any unit was left out.
+pub fn leave_enhancing_alone(commands: Vec<SimCommand>, enhancing: &[SimId]) -> (Vec<SimCommand>, bool) {
+    if enhancing.is_empty() {
+        return (commands, false);
+    }
+    // Splits off the units being enhanced: the rest stay in `units`.
+    let split = |units: &mut Vec<SimId>| -> Vec<SimId> {
+        let (busy, free): (Vec<SimId>, Vec<SimId>) = units.iter().partition(|id| enhancing.contains(id));
+        *units = free;
+        busy
+    };
+    fn units_of(command: &mut SimCommand) -> Option<&mut Vec<SimId>> {
+        match command {
+            SimCommand::Move { units, .. }
+            | SimCommand::AttackMove { units, .. }
+            | SimCommand::Follow { units, .. }
+            | SimCommand::Attack { units, .. }
+            | SimCommand::AttackGround { units, .. }
+            | SimCommand::Patrol { units, .. }
+            | SimCommand::QueueMove { units, .. }
+            | SimCommand::QueueAttack { units, .. }
+            | SimCommand::SpreadAttack { units, .. }
+            | SimCommand::FormationMove { units, .. }
+            | SimCommand::MoveOrder { units, .. }
+            | SimCommand::Load { units, .. }
+            | SimCommand::Teleport { units, .. }
+            | SimCommand::Refit { units, .. }
+            | SimCommand::Dock { units, .. } => Some(units),
+            SimCommand::Faced { order, .. } => units_of(order),
+            _ => None,
+        }
+    }
+    let mut held = false;
+    let mut kept = Vec::new();
+    for mut command in commands {
+        match &mut command {
+            SimCommand::Discharge { unit, .. } if enhancing.contains(unit) => {
+                held = true;
+                continue;
+            }
+            // A structure waits behind the enhancement.
+            SimCommand::Build { units, blueprint, cell_x, cell_y, queued: false } => {
+                let busy = split(units);
+                if !busy.is_empty() {
+                    kept.push(SimCommand::Build { units: busy, blueprint: *blueprint, cell_x: *cell_x, cell_y: *cell_y, queued: true });
+                }
+                if units.is_empty() {
+                    continue;
+                }
+            }
+            SimCommand::Assist { units, .. } | SimCommand::Repair { units, .. } | SimCommand::Finish { units, .. } | SimCommand::Capture { units, .. } | SimCommand::Reclaim { units, .. } => {
+                let busy = split(units);
+                if !busy.is_empty() {
+                    let mut theirs = command.clone();
+                    if let SimCommand::Assist { units, .. } | SimCommand::Repair { units, .. } | SimCommand::Finish { units, .. } | SimCommand::Capture { units, .. } | SimCommand::Reclaim { units, .. } = &mut theirs {
+                        *units = busy;
+                    }
+                    kept.extend(queued_commands(vec![theirs]));
+                }
+                let empty = matches!(&command, SimCommand::Assist { units, .. } | SimCommand::Repair { units, .. } | SimCommand::Finish { units, .. } | SimCommand::Capture { units, .. } | SimCommand::Reclaim { units, .. } if units.is_empty());
+                if empty {
+                    continue;
+                }
+            }
+            other => {
+                if let Some(units) = units_of(other) {
+                    held |= !split(units).is_empty();
+                    if units.is_empty() {
+                        continue;
+                    }
+                }
+            }
+        }
+        kept.push(command);
+    }
+    (kept, held)
 }
 
 /// The same orders, to carry out after what units are already doing. An attack follows its
@@ -1525,7 +1637,7 @@ mod tests {
     #[test]
     fn right_clicking_a_factory_or_site_with_engineers_assists() {
         let db = db();
-        let mut site = view(2, Team::Blue, db.id("power_generator"), &db, 2_100.0, 2_050.0);
+        let mut site = view(2, Team::Blue, db.id("mass_extractor"), &db, 2_100.0, 2_050.0);
         site.built_permille = 400;
         let units = [
             view(1, Team::Blue, db.id("t1_engineer"), &db, 2_000.0, 1_950.0),
@@ -1540,6 +1652,72 @@ mod tests {
     }
 
     #[test]
+    fn orders_leave_units_being_enhanced_alone_until_stop() {
+        let goal = Vec2Fp::new(Fp::from_num(10.0), Fp::from_num(20.0));
+        let commander = SimId(1);
+        let tank = SimId(2);
+        let orders = vec![
+            SimCommand::Move { units: vec![commander, tank], goal },
+            SimCommand::Faced { facing: goal, order: Box::new(SimCommand::FormationMove { units: vec![commander], goal, attack: false, queued: false }) },
+            SimCommand::Reclaim { units: vec![commander], target: SimId(9) },
+            SimCommand::Build { units: vec![commander], blueprint: BlueprintId(0), cell_x: 1, cell_y: 1, queued: false },
+            SimCommand::Stop { units: vec![commander] },
+        ];
+        let (kept, held) = leave_enhancing_alone(orders.clone(), &[commander]);
+        assert!(held);
+        // It goes nowhere, but its build work waits behind the enhancement.
+        assert_eq!(
+            kept,
+            [
+                SimCommand::Move { units: vec![tank], goal },
+                SimCommand::QueueTask { units: vec![commander], task: BuildTask::Reclaim { target: SimId(9) } },
+                SimCommand::Build { units: vec![commander], blueprint: BlueprintId(0), cell_x: 1, cell_y: 1, queued: true },
+                SimCommand::Stop { units: vec![commander] },
+            ]
+        );
+        assert_eq!(leave_enhancing_alone(orders.clone(), &[]), (orders, false), "nothing being enhanced");
+    }
+
+    #[test]
+    fn builders_repair_what_builds_and_upgrades_nothing_and_assist_the_rest() {
+        let db = db();
+        let camera = camera();
+        let engineer = view(1, Team::Blue, db.id("t1_engineer"), &db, 2_000.0, 1_950.0);
+        let click = |target: UnitView| click_at(&[SimId(1)], &[engineer, target], &[], &db, &camera, [2_100.0, 2_050.0]);
+        let at = |key: &str| view(2, Team::Blue, db.id(key), &db, 2_100.0, 2_050.0);
+        let repair = [SimCommand::Finish { units: vec![SimId(1)], target: SimId(2) }];
+        let assist = [SimCommand::Assist { units: vec![SimId(1)], target: SimId(2) }];
+        // Artillery and power generators build and upgrade nothing: a site or damage is
+        // repaired, finished, then left.
+        for key in ["t2_artillery", "t3_artillery", "power_generator", "power_generator_t2"] {
+            let mut site = at(key);
+            site.built_permille = 300;
+            assert_eq!(click(site), repair, "a {key} site");
+            let mut hurt = at(key);
+            hurt.health_permille = 300;
+            assert_eq!(click(hurt), repair, "a damaged {key}");
+            assert!(click(at(key)).iter().all(|order| !matches!(order, SimCommand::Finish { .. } | SimCommand::Assist { .. })), "a whole {key}: nothing to help with");
+        }
+        // An extractor or a radar upgrades, so a site or an upgrade under way is assisted; one
+        // that is only damaged is mended.
+        for key in ["mass_extractor", "radar"] {
+            let mut site = at(key);
+            site.built_permille = 300;
+            assert_eq!(click(site), assist, "a {key} site");
+            let mut upgrading = at(key);
+            upgrading.upgrade = Some((1, 200));
+            assert_eq!(click(upgrading), assist, "an upgrading {key}");
+            let mut hurt = at(key);
+            hurt.health_permille = 300;
+            assert_eq!(click(hurt), [SimCommand::Repair { units: vec![SimId(1)], target: SimId(2) }], "a damaged {key}");
+        }
+        // Factories and silos build, so they are assisted whole too.
+        for key in ["land_factory_t1", "tactical_missile_launcher"] {
+            assert_eq!(click(at(key)), assist, "a {key}");
+        }
+    }
+
+    #[test]
     fn right_clicking_damaged_friend_repairs_and_a_wreck_reclaims() {
         let db = db();
         let mut hurt = view(2, Team::Blue, db.id("power_generator"), &db, 2_100.0, 2_050.0);
@@ -1550,7 +1728,7 @@ mod tests {
         let camera = camera();
         assert_eq!(
             click_at(&[SimId(1)], &units, &wrecks, &db, &camera, [2_100.0, 2_050.0]),
-            [SimCommand::Repair { units: vec![SimId(1)], target: SimId(2) }]
+            [SimCommand::Finish { units: vec![SimId(1)], target: SimId(2) }]
         );
         assert_eq!(
             click_at(&[SimId(1)], &units, &wrecks, &db, &camera, [1_900.0, 2_050.0]),

@@ -1095,7 +1095,7 @@ pub fn enhancement_description(enhancement: &Enhancement, db: &BlueprintDb) -> S
     if let Some(needed) = enhancement.requires {
         text.push_str(&format!(" Builds on {}.", db.enhancement(needed).name));
     }
-    text.push_str(&format!(" Build time {}. It stands still meanwhile, and a new order cancels it.", enhancement.build_time.to_num::<i64>()));
+    text.push_str(&format!(" Build time {}. It stands still meanwhile, and only Stop cancels it.", enhancement.build_time.to_num::<i64>()));
     text
 }
 
@@ -2935,7 +2935,7 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
         if let Some(first) = upgradable.first().and_then(|id| find_unit(snapshot, *id)) {
             let into = db.get(db.get(BlueprintId(first.blueprint)).upgrades_to.expect("only upgradable units are listed"));
             let hint = format!(
-                "[{key}] Upgrade: {}\n{} materiel  {} energy\nA commander stands still while it upgrades, and a new order cancels it.",
+                "[{key}] Upgrade: {}\n{} materiel  {} energy\nA commander stands still while it upgrades, and only Stop cancels it.",
                 into.name,
                 into.mass.to_num::<i64>(),
                 into.energy.to_num::<i64>()
