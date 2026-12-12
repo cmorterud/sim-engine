@@ -1455,7 +1455,7 @@ impl SimWorld {
                 line_blocked: false,
                 closing: None,
                 chasing: false,
-                blocked: None,
+                blocked: super::components::Blocked::NONE,
                 ground_target: None,
                 enabled: true,
             },
@@ -2991,7 +2991,7 @@ impl SimWorld {
                 return true;
             };
             (combat.forced_target, combat.chasing, combat.target) = (None, false, None);
-            combat.blocked = Some((target, tick + UNREACHABLE_CHASE_TICKS));
+            combat.blocked.add(target, tick + UNREACHABLE_CHASE_TICKS);
             false
         });
         for &id in &units {
@@ -3450,10 +3450,8 @@ impl SimWorld {
             if ground.is_none() && combat.forced_target.is_none() {
                 (combat.line_blocked, combat.closing) = (false, None);
             }
-            if combat.blocked.is_some_and(|(_, until)| tick >= until) {
-                combat.blocked = None;
-            }
-            let blocked = combat.blocked.map(|(target, _)| target);
+            combat.blocked.expire(tick);
+            let blocked = combat.blocked;
             // Whether it may pick a target of its own, and whether one it keeps may be swapped for
             // one within reach.
             let mut may_pick = true;
@@ -3482,7 +3480,7 @@ impl SimWorld {
                     Some(_) => {
                         (combat.line_blocked, combat.closing) = (false, None);
                         let other = combat.target.filter(|&target| target != forced);
-                        combat.target = other.filter(|&target| locate(target).is_some_and(can_engage) && blocked != Some(target));
+                        combat.target = other.filter(|&target| locate(target).is_some_and(can_engage) && !blocked.contains(target));
                     }
                     None => {
                         (combat.forced_target, combat.chasing) = (None, false);
@@ -3534,7 +3532,7 @@ impl SimWorld {
                         let distance = reach_distance(other);
                         let reach = radius + i64::from(other.radius);
                         let visible = sensed(other) && !hidden(other.id);
-                        if distance <= reach * reach && far_enough(distance) && visible && blocked != Some(other.id) && can_hit(other) {
+                        if distance <= reach * reach && far_enough(distance) && visible && !blocked.contains(other.id) && can_hit(other) {
                             let rank = if missile.is_none() {
                                 u8::from(other.is_structure)
                             } else if other.is_structure {
@@ -3811,7 +3809,7 @@ impl SimWorld {
                         // Not over it yet.
                     } else if !clear && combat.forced_target != Some(target) {
                         // A target picked by the unit itself is passed over for a while.
-                        combat.blocked = Some((target, tick + BLOCKED_TARGET_TICKS));
+                        combat.blocked.add(target, tick + BLOCKED_TARGET_TICKS);
                         combat.target = None;
                     } else if combat.line_blocked {
                         // Walking closer: no shot yet.
@@ -3928,10 +3926,8 @@ impl SimWorld {
                         salvo.tick();
                     }
                     let reach = i64::from(weapon.range.to_bits());
-                    if weapon.blocked.is_some_and(|(_, until)| tick >= until) {
-                        weapon.blocked = None;
-                    }
-                    let passed_over = weapon.blocked.map(|(target, _)| target);
+                    weapon.blocked.expire(tick);
+                    let passed_over = weapon.blocked;
                     // A gun fixed to the nose, as a fighter-bomber's, hits only what is within its
                     // arc of straight ahead, so the aircraft must turn to aim it. With its target
                     // outside the arc, it fires at the nearest it can hit inside, as a nose gun does.
@@ -3961,7 +3957,7 @@ impl SimWorld {
                             && sensed(entry)
                             && !hidden(entry.id)
                             && ahead(entry)
-                            && passed_over != Some(entry.id)
+                            && !passed_over.contains(entry.id)
                     };
                     let spot = ground.filter(|spot| weapon.hits_ground && squared_distance(spot.x.to_bits(), spot.y.to_bits()) <= reach * reach);
                     let forced = combat.forced_target.and_then(locate).filter(|entry| usable(entry)).map(|entry| entry.id);
@@ -4099,7 +4095,9 @@ impl SimWorld {
                     if missile.is_none() && homing.is_none() && spot.is_none() && !fused && !weapon.lobbed && !shot_is_clear(terrain, from, to, weapon.projectile_speed) {
                         // Passed over for a while, the ordered target too: an extra weapon does
                         // not walk its unit closer, so it fires at what it can hit meanwhile.
-                        weapon.blocked = target.map(|entry| (entry.id, tick + BLOCKED_TARGET_TICKS));
+                        if let Some(entry) = target {
+                            weapon.blocked.add(entry.id, tick + BLOCKED_TARGET_TICKS);
+                        }
                         weapon.target = None;
                         continue;
                     }
@@ -5733,9 +5731,11 @@ impl SimWorld {
         if combat.chasing {
             hasher.write(&[3]);
         }
-        let (blocked, blocked_until) = combat.blocked.map_or((u32::MAX, 0), |(target, until)| (target.0, until));
-        hasher.write(&blocked.to_le_bytes());
-        hasher.write(&blocked_until.to_le_bytes());
+        for held in combat.blocked.0 {
+            let (blocked, blocked_until) = held.map_or((u32::MAX, 0), |(target, until)| (target.0, until));
+            hasher.write(&blocked.to_le_bytes());
+            hasher.write(&blocked_until.to_le_bytes());
+        }
         // Nothing is written without a ground attack, so checksums from before it existed still hold.
         if let Some(spot) = combat.ground_target {
             hasher.write(&[2]);

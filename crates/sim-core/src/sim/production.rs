@@ -572,7 +572,7 @@ impl SimWorld {
                     due: false,
                     lobbed: weapon.lobbed,
                     spreads: unit.tier >= super::world::SPREAD_FIRE_TIER,
-                    blocked: None,
+                    blocked: super::components::Blocked::NONE,
                 })
                 .collect();
             self.ecs.insert_one(entity, super::components::ExtraWeapons(extras)).expect("entity was just spawned");
@@ -3077,7 +3077,7 @@ impl SimWorld {
                     hasher.write(&salvo.next_volley.to_le_bytes());
                 }
                 // Only while one is passed over, so that checksums from before it hold.
-                if let Some((target, until)) = weapon.blocked {
+                for (target, until) in weapon.blocked.0.into_iter().flatten() {
                     hasher.write(&[2]);
                     hasher.write(&target.0.to_le_bytes());
                     hasher.write(&until.to_le_bytes());

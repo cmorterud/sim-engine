@@ -101,9 +101,9 @@ pub struct Combat {
     /// and is chasing, rather than one it was told to attack. Its move waits at the front of its queue,
     /// to go on with once the target is destroyed.
     pub chasing: bool,
-    /// A target the ground stops this unit's shots at, and the tick until which it is passed
+    /// Targets the ground stops this unit's shots at, each with the tick until which it is passed
     /// over, so that the unit looks elsewhere or walks on instead of shelling a hill.
-    pub blocked: Option<(SimId, u32)>,
+    pub blocked: Blocked,
     /// Set by a ground attack: fire at this spot, and at nothing else, until given another order.
     pub ground_target: Option<Vec2Fp>,
     /// The ground stops the shot at the ordered target or spot from here, so the unit walks
@@ -506,7 +506,7 @@ pub struct ExtraWeapon {
     /// cliff kept taking that target and never fired at the enemies it could hit (the order
     /// fuzzer's rules, 2026-12-09: ships below Scattered Isles' cliffs holding fire on an engineer
     /// beside them).
-    pub blocked: Option<(SimId, u32)>,
+    pub blocked: Blocked,
 }
 
 impl ExtraWeapon {
@@ -1411,3 +1411,44 @@ pub struct StunWeapon(pub u32);
 /// A shot that stuns what it hits, or what its blast reaches, for this many ticks.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Stunning(pub u32);
+
+/// Targets a weapon passes over for a while, each with the tick it may be picked again: those
+/// the ground stops its shots at, and those it gave up chasing. More than one, because with a
+/// single one, two targets behind hills took turns being passed over, and a weapon that kept
+/// picking whichever was not held fire on an enemy in plain reach beyond them for good (a
+/// Saddleback 3v3 soak, 2026-12-12).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Blocked(pub [Option<(SimId, u32)>; BLOCKED_TARGETS]);
+
+/// How many targets a weapon can pass over at once. Past that, the one held longest goes first.
+pub const BLOCKED_TARGETS: usize = 4;
+
+impl Blocked {
+    pub const NONE: Self = Self([None; BLOCKED_TARGETS]);
+
+    /// Passes over a target until a tick: in place of itself, an empty place, or the one free
+    /// soonest, and of two free at once, the first.
+    pub fn add(&mut self, target: SimId, until: u32) {
+        let at = self.0.iter().position(|held| held.is_some_and(|(id, _)| id == target)).or_else(|| self.0.iter().position(Option::is_none)).unwrap_or_else(|| {
+            (0..BLOCKED_TARGETS).min_by_key(|&index| self.0[index].map_or(0, |(_, until)| until)).expect("there are places")
+        });
+        self.0[at] = Some((target, until));
+    }
+
+    /// Lets go of those whose time is up.
+    pub fn expire(&mut self, tick: u32) {
+        for held in &mut self.0 {
+            if held.is_some_and(|(_, until)| tick >= until) {
+                *held = None;
+            }
+        }
+    }
+
+    pub fn contains(&self, target: SimId) -> bool {
+        self.0.iter().any(|held| held.is_some_and(|(id, _)| id == target))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(Option::is_none)
+    }
+}

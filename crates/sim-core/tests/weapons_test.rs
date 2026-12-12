@@ -785,7 +785,7 @@ fn every_blast_reaches_exactly_its_splash_radius() {
         world.ecs.get::<&mut sim_core::sim::components::Position>(world.unit_entity(inside).unwrap()).unwrap().0.y = fp_int(spot.1 + smallest + inner_radius - 3);
         world.ecs.get::<&mut sim_core::sim::components::Position>(world.unit_entity(outside).unwrap()).unwrap().0.y = fp_int(spot.1 - widest - outer_radius - 6);
         // The friendly one is not a target, and the enemy one is not shot at directly.
-        world.ecs.get::<&mut Combat>(world.unit_entity(shooter).unwrap()).unwrap().blocked = Some((outside, u32::MAX));
+        world.ecs.get::<&mut Combat>(world.unit_entity(shooter).unwrap()).unwrap().blocked.add(outside, u32::MAX);
         world.advance_tick(&[SimCommand::AttackGround { units: vec![shooter], point: point(spot.0, spot.1) }]);
         let slowest = counted.iter().map(|weapon| weapon.reload_ticks).max().unwrap();
         for _ in 0..(slowest * 4 + 400) {
