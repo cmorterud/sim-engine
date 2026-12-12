@@ -483,6 +483,7 @@ pub fn queued_commands(commands: Vec<SimCommand>) -> Vec<SimCommand> {
             SimCommand::Finish { units, target } => SimCommand::QueueTask { units, task: BuildTask::Finish { target, job: crate::sim::components::FinishJob::Unseen } },
             SimCommand::Capture { units, target } => SimCommand::QueueTask { units, task: BuildTask::Capture { target } },
             SimCommand::Reclaim { units, target } => SimCommand::QueueTask { units, task: BuildTask::Reclaim { target } },
+            SimCommand::Refit { units, staging } => SimCommand::Dock { units, staging: Some(staging), queued: true },
             other => other,
         })
         .collect()

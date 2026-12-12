@@ -4454,6 +4454,15 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     patrol_points.clear();
                                 }
                                 UiAction::Stop => stop_selection(&session, &selection, &mut feedback),
+                                UiAction::Refuel { units } => {
+                                    if ui::has_airfield(&session.current, player_team(), &map.blueprints) {
+                                        let order = SimCommand::Dock { units, staging: None, queued: shift_held };
+                                        feedback.show_orders(std::slice::from_ref(&order), None, &map.blueprints, "");
+                                        session.send(order);
+                                    } else {
+                                        feedback.show_rejected(None, "Build a finished airfield first: aircraft refuel and are repaired on its pads");
+                                    }
+                                }
                                 UiAction::SetSurfaced { units, surfaced } => {
                                     let order = SimCommand::SetSurfaced { units, surfaced };
                                     feedback.show_orders(std::slice::from_ref(&order), None, &map.blueprints, "");

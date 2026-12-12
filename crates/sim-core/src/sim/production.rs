@@ -515,6 +515,7 @@ impl SimWorld {
                 refit: None,
                 docked: false,
                 pad: 0,
+                waiting_since: u32::MAX,
                 hovers: flight.hovers,
                 hovering_since: u32::MAX,
                 min_speed: flight.min_speed,
@@ -997,6 +998,7 @@ impl SimWorld {
             | SimCommand::Teleport { .. }
             | SimCommand::SelfDestruct { .. }
             | SimCommand::Refit { .. }
+            | SimCommand::Dock { .. }
             | SimCommand::Load { .. }
             | SimCommand::Unload { .. }
             | SimCommand::AttackMove { .. }
@@ -2528,6 +2530,12 @@ impl SimWorld {
             if steps.is_empty() && order.kind != OrderKind::Idle {
                 steps.extend(self.order_step(&order));
             }
+            // An aircraft on its way to refuel, or on the pad, or waiting for one.
+            if let Some(staging) = self.ecs.get::<&Flight>(entity).ok().and_then(|flight| flight.refit) {
+                if let Some(at) = self.unit_position(staging) {
+                    steps.push(self.plan_step(PlanStepKind::Support, at.xy(), 0));
+                }
+            }
             if let Ok(queue) = self.ecs.get::<&OrderQueue>(entity) {
                 steps.extend(queue.0.iter().filter_map(|order| self.order_step(order)));
             }
@@ -2837,6 +2845,7 @@ impl SimWorld {
             OrderKind::Attack if self.flow_field.is_following(order.route) => PlanStepKind::Attack,
             OrderKind::Attack => PlanStepKind::AttackGround,
             OrderKind::Move | OrderKind::Idle => PlanStepKind::Move,
+            OrderKind::Refit => PlanStepKind::Support,
         };
         Some(self.plan_step(kind, goal, 0))
     }
@@ -3032,7 +3041,7 @@ impl SimWorld {
             for value in [flight.elevation, flight.altitude, flight.speed] {
                 hasher.write(&value.to_bits().to_le_bytes());
             }
-            for value in [flight.fuel, flight.max_fuel, flight.refit.map_or(u32::MAX, |staging| staging.0), flight.hovering_since] {
+            for value in [flight.fuel, flight.max_fuel, flight.refit.map_or(u32::MAX, |staging| staging.0), flight.hovering_since, flight.waiting_since] {
                 hasher.write(&value.to_le_bytes());
             }
             hasher.write(&flight.break_off.to_bits().to_le_bytes());

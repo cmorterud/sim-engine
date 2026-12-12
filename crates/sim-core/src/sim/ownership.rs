@@ -65,6 +65,7 @@ impl SimWorld {
             | SimCommand::SelfDestruct { units }
             | SimCommand::SetPaused { units, .. }
             | SimCommand::Refit { units, .. }
+            | SimCommand::Dock { units, .. }
             | SimCommand::BuildMissiles { silos: units, .. }
             | SimCommand::RemoveMissiles { silos: units, .. }
             | SimCommand::SetMissileRepeat { silos: units, .. }

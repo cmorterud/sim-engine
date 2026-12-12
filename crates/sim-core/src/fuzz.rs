@@ -324,7 +324,12 @@ pub fn random_order(world: &SimWorld, player: PlayerId, rng: &mut SimRng) -> Opt
             let transport = pick(rng, &transports)?;
             SimCommand::Unload { transports: vec![transport.id], point: point(world, rng, Some(transport.at)) }
         }
-        920..=934 => SimCommand::Refit { units: all_ids(&some_of(rng, &aircraft, 6)), staging: pick(rng, &airfields)?.id },
+        920..=926 => SimCommand::Refit { units: all_ids(&some_of(rng, &aircraft, 6)), staging: pick(rng, &airfields)?.id },
+        // Refuel and repair at the nearest airfield, or a named one, now or queued.
+        927..=934 => {
+            let staging = if rng.below(2) == 0 { None } else { Some(pick(rng, &airfields)?.id) };
+            SimCommand::Dock { units: all_ids(&some_of(rng, &aircraft, 6)), staging, queued: rng.below(2) == 0 }
+        }
         935..=944 => SimCommand::Teleport { units: all_ids(&some_of(rng, &commanders, 1)), point: point(world, rng, None) },
         // Blowing things up is rare, and a commander almost never: it ends the match.
         945..=949 => {

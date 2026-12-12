@@ -167,6 +167,10 @@ pub enum OrderKind {
     AttackMove,
     /// Closes on `Combat::forced_target` and stops once it is in range.
     Attack,
+    /// A queued trip to refuel and be repaired at the airfield its route follows
+    /// (`SimCommand::Dock`). Only ever waiting in a queue: once its turn comes it becomes the
+    /// aircraft's `Flight::refit`, and its order goes idle.
+    Refit,
 }
 
 /// An air transport: the land units it carries, in the order they boarded, and where it is
@@ -358,6 +362,10 @@ pub struct Flight {
     /// On the pad, and which of the four pads.
     pub docked: bool,
     pub pad: u8,
+    /// The tick it came over its airfield and found it had to wait for a pad, or `u32::MAX`
+    /// while it is not waiting. Aircraft waiting on one airfield land in the order they came,
+    /// the earliest first, and of two that came on one tick, the lower `SimId`.
+    pub waiting_since: u32,
     /// Hovers over what it attacks, like a gunship, instead of making passes.
     pub hovers: bool,
     /// The tick it came to hover over what it attacks, or `u32::MAX` while it is not.
@@ -380,6 +388,12 @@ pub struct Flight {
 }
 
 impl Flight {
+    /// Sends it to an airfield to refuel and be repaired, or with `None`, ends its trip there:
+    /// off the pad, and out of the line waiting for one.
+    pub fn set_refit(&mut self, staging: Option<SimId>) {
+        (self.refit, self.docked, self.waiting_since) = (staging, false, u32::MAX);
+    }
+
     /// Off the ground. A landed aircraft is hit by what hits ground units, and not by anti-air.
     pub fn airborne(&self) -> bool {
         self.altitude > Fp::ZERO

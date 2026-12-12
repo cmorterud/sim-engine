@@ -109,6 +109,12 @@ pub enum SimCommand {
     /// Stop structures' upgrades in place (an extractor's, a radar's, a sonar's), from their
     /// upgrade queue. What was spent on one is lost, as a commander's is.
     CancelUpgrade { units: Vec<SimId> },
+    /// The Refuel and repair order: send aircraft to `staging`, an airfield of their team, or
+    /// with none named, to the nearest, to land on a pad once one is free for them, waiting
+    /// their turn over it, and stay until they are refuelled and repaired. `queued` goes after
+    /// what is already ordered, and what is queued after it waits until they are done. Last,
+    /// so that replays saved before it still read.
+    Dock { units: Vec<SimId>, staging: Option<SimId>, queued: bool },
 }
 
 /// A command and the player who gave it: what a replay records and what goes between players

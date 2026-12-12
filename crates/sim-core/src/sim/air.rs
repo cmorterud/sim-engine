@@ -300,15 +300,56 @@ struct Staging {
     pads: [(i32, i32); 4],
     slots: u8,
     used: u8,
+    /// Which of its four pads are taken, a bit for each, in `pads` order.
+    taken: u8,
+    /// The aircraft waiting over it for a pad, by when they came and then by id: the first
+    /// lands next, once there is room for it, and the rest wait behind it, in turn.
+    line: Vec<(u32, SimId)>,
     repair: Fp,
     energy: super::blueprints::Res,
 }
 
+/// The pads an aircraft of this size takes, from the first of them: one for T1, two side by
+/// side for T2 (the first and second pads, or the third and fourth, each pair along one edge
+/// of the deck), and all four for T3.
+fn pad_mask(pad: u8, size: u8) -> u8 {
+    match size {
+        0 | 1 => 1 << (pad % 4),
+        2 => 0b11 << (pad & 2),
+        _ => 0b1111,
+    }
+}
+
 impl Staging {
-    fn pad(&self, pad: u8) -> Vec2Fp {
+    /// Where an aircraft of this size sits on the pads it takes, from the first of them: on its
+    /// pad, between its two, or in the middle of all four.
+    fn pad(&self, pad: u8, size: u8) -> Vec2Fp {
         let offset = fp_int(PAD_OFFSET_UNITS);
-        let (x, y) = self.pads[usize::from(pad % 4)];
-        Vec2Fp::new(self.center.x + offset * x, self.center.y + offset * y)
+        let corner = |pad: u8| {
+            let (x, y) = self.pads[usize::from(pad % 4)];
+            Vec2Fp::new(self.center.x + offset * x, self.center.y + offset * y)
+        };
+        match size {
+            0 | 1 => corner(pad),
+            2 => {
+                let (a, b) = (corner(pad & 2), corner((pad & 2) + 1));
+                Vec2Fp::new((a.x + b.x) / 2, (a.y + b.y) / 2)
+            }
+            _ => self.center,
+        }
+    }
+
+    /// The first pad free for an aircraft of this size, with room in the slots too.
+    fn free_pad(&self, size: u8) -> Option<u8> {
+        if self.used + size > self.slots {
+            return None;
+        }
+        let first: &[u8] = match size {
+            0 | 1 => &[0, 1, 2, 3],
+            2 => &[0, 2],
+            _ => &[0],
+        };
+        first.iter().copied().find(|&pad| self.taken & pad_mask(pad, size) == 0)
     }
 }
 
@@ -350,7 +391,7 @@ impl SimWorld {
         for id in aircraft {
             self.set_order(id, Order::IDLE);
             let (_, entity) = self.find_unit(id).expect("just checked");
-            self.ecs.get::<&mut Flight>(entity).expect("just checked").refit = Some(staging);
+            self.ecs.get::<&mut Flight>(entity).expect("just checked").set_refit(Some(staging));
         }
     }
 
@@ -365,18 +406,123 @@ impl SimWorld {
                 let team = self.ecs.get::<&UnitStats>(entity).ok()?.team;
                 let center = self.ecs.get::<&Position>(entity).ok()?.0.xy();
                 let pads = pad_order(center, Vec2Fp::new(fp_int(self.terrain.map_units() / 2), fp_int(self.terrain.map_units() / 2)));
-                Some(Staging { id, team, center, pads, slots: def.slots, used: 0, repair: def.repair_per_tick, energy: def.energy_per_tick })
+                Some(Staging { id, team, center, pads, slots: def.slots, used: 0, taken: 0, line: Vec::new(), repair: def.repair_per_tick, energy: def.energy_per_tick })
             })
             .collect();
-        for &(_, entity) in &self.aircraft {
+        for &(id, entity) in &self.aircraft {
             let flight = *self.ecs.get::<&Flight>(entity).expect("aircraft fly");
-            if let (true, Some(staging)) = (flight.docked, flight.refit) {
-                if let Some(spot) = stagings.iter_mut().find(|spot| spot.id == staging) {
-                    spot.used += flight.size;
-                }
+            let Some(spot) = flight.refit.and_then(|staging| stagings.iter_mut().find(|spot| spot.id == staging)) else {
+                continue;
+            };
+            if flight.docked {
+                spot.used += flight.size;
+                spot.taken |= pad_mask(flight.pad, flight.size);
+            } else if flight.waiting_since != u32::MAX {
+                spot.line.push((flight.waiting_since, id));
             }
         }
+        for spot in &mut stagings {
+            spot.line.sort_unstable();
+        }
         stagings
+    }
+
+    /// This team's aircraft on trips to refuel, sorted by aircraft, with their places in line.
+    pub(super) fn refits_for(&self, team: super::components::Team) -> Vec<super::world::RefitView> {
+        let stagings = if self.airfields.is_empty() { Vec::new() } else { self.stagings() };
+        self.aircraft
+            .iter()
+            .filter(|&&(_, entity)| self.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.team == team))
+            .filter_map(|&(id, entity)| {
+                let flight = *self.ecs.get::<&Flight>(entity).ok()?;
+                let staging = flight.refit?;
+                let place = stagings
+                    .iter()
+                    .find(|spot| spot.id == staging)
+                    .and_then(|spot| spot.line.iter().position(|waiting| waiting.1 == id))
+                    .map_or(0, |at| u16::try_from(at + 1).unwrap_or(u16::MAX));
+                Some(super::world::RefitView { aircraft: id, staging, docked: flight.docked, place })
+            })
+            .collect()
+    }
+
+    /// The finished airfield of this team nearest a spot, and of two as near, the lower id.
+    pub(super) fn nearest_staging(&self, team: super::components::Team, at: Vec2Fp) -> Option<SimId> {
+        self.airfields
+            .iter()
+            .filter(|&&(_, entity)| self.ecs.get::<&super::components::Construction>(entity).is_err())
+            .filter(|&&(_, entity)| self.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.team == team))
+            .filter_map(|&(id, entity)| Some((self.ecs.get::<&Position>(entity).ok()?.0.xy().distance_squared(&at), id)))
+            .min()
+            .map(|(_, id)| id)
+    }
+
+    /// Whether this is a finished airfield of this team.
+    fn is_staging_of(&self, staging: SimId, team: super::components::Team) -> bool {
+        self.airfields.binary_search_by_key(&staging, |unit| unit.0).is_ok_and(|index| {
+            let entity = self.airfields[index].1;
+            self.ecs.get::<&super::components::Construction>(entity).is_err() && self.ecs.get::<&UnitStats>(entity).is_ok_and(|stats| stats.team == team)
+        })
+    }
+
+    /// The player's Refuel and repair order (`SimCommand::Dock`): aircraft fly to an airfield of
+    /// their team, `staging` or else the nearest, land on a pad once one is free for them,
+    /// waiting their turn over it, and stay until they are refuelled and repaired. Queued, it
+    /// waits for what they are already doing, and the nearest is the one nearest where they
+    /// will be by then; once its turn comes, they go on to their next order when they are done.
+    pub(super) fn command_dock(&mut self, units: &[SimId], staging: Option<SimId>, queued: bool) {
+        let mut trips: Vec<(SimId, SimId)> = Vec::new();
+        for &id in units {
+            let Some((_, entity)) = self.find_unit(id) else { continue };
+            if self.ecs.get::<&Flight>(entity).is_err() {
+                continue;
+            }
+            let team = self.ecs.get::<&UnitStats>(entity).expect("units have stats").team;
+            let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
+            let from = if queued { self.planned_end(entity, here) } else { here };
+            let to = staging.filter(|staging| self.is_staging_of(*staging, team)).or_else(|| if staging.is_some() { None } else { self.nearest_staging(team, from) });
+            if let Some(to) = to {
+                trips.push((to, id));
+            }
+        }
+        if !queued {
+            let aircraft: Vec<SimId> = trips.iter().map(|trip| trip.1).collect();
+            self.clear_unit_plans(&aircraft);
+            for (to, id) in trips {
+                self.set_order(id, Order::IDLE);
+                let (_, entity) = self.find_unit(id).expect("just checked");
+                self.ecs.get::<&mut Flight>(entity).expect("just checked").set_refit(Some(to));
+            }
+            return;
+        }
+        // One route to each airfield, following it, for those going there: it shows the trip in
+        // their plans, and says which airfield it is when the trip's turn comes.
+        trips.sort_unstable();
+        for group in trips.chunk_by(|a, b| a.0 == b.0) {
+            let to = group[0].0;
+            let Some(position) = self.unit_position(to) else { continue };
+            let aircraft: Vec<SimId> = group.iter().map(|trip| trip.1).collect();
+            for (id, order) in self.plan_orders(&aircraft, OrderKind::Refit, position.xy(), Some(to), true, false) {
+                self.enqueue_order(id, order);
+            }
+        }
+    }
+
+    /// Starts a queued trip to refuel: to the airfield it was queued for, or if that is gone by
+    /// now, the nearest. Returns whether it set out: with no airfield left, it goes on to its
+    /// next order.
+    pub(super) fn start_queued_refit(&mut self, id: SimId, order: Order) -> bool {
+        let staging = self.flow_field.follow_target(order.route);
+        self.flow_field.release(order.route);
+        let Some((_, entity)) = self.find_unit(id) else { return false };
+        let team = self.ecs.get::<&UnitStats>(entity).expect("units have stats").team;
+        let here = self.ecs.get::<&Position>(entity).expect("units have positions").0.xy();
+        let Some(to) = staging.filter(|staging| self.is_staging_of(*staging, team)).or_else(|| self.nearest_staging(team, here)) else {
+            return false;
+        };
+        let Ok(mut flight) = self.ecs.get::<&mut Flight>(entity) else { return false };
+        flight.set_refit(Some(to));
+        true
     }
 
     /// Flies every aircraft for a tick. Positions of other units come from the grid, so the
@@ -434,7 +580,7 @@ impl SimWorld {
             if patrolling && flight.move_landing.is_none() && flight.refit.is_none() && flight.fuel * 100 < flight.max_fuel * REFUEL_SHARE_PERCENT {
                 let nearest = stagings.iter().filter(|spot| spot.team == stats.team).min_by_key(|spot| (here.distance_squared(&spot.center), spot.id));
                 if let Some(spot) = nearest {
-                    flight.refit = Some(spot.id);
+                    flight.set_refit(Some(spot.id));
                     if order.kind != OrderKind::Idle {
                         flow.release(order.route);
                         *order = Order::IDLE;
@@ -444,7 +590,7 @@ impl SimWorld {
             // A facility that is gone, or no longer its team's, leaves it where it is.
             let staging = flight.refit.and_then(|id| stagings.iter().position(|spot| spot.id == id && spot.team == stats.team));
             if flight.refit.is_some() && staging.is_none() {
-                (flight.refit, flight.docked) = (None, false);
+                flight.set_refit(None);
             }
 
             // On the pad, it refuels and is repaired, and leaves once it is done.
@@ -456,12 +602,12 @@ impl SimWorld {
                     economy.energy -= spot.energy;
                     health.current = (health.current + spot.repair).min(health.max);
                 }
-                let pad = spot.pad(flight.pad);
+                let pad = spot.pad(flight.pad, flight.size);
                 position.0 = Vec3Fp::new(pad.x, pad.y, terrain.height_at(pad) + stats.radius);
                 velocity.0 = Vec3Fp::ZERO;
                 (flight.speed, flight.altitude) = (Fp::ZERO, Fp::ZERO);
                 if flight.fuel == flight.max_fuel && health.current == health.max {
-                    (flight.refit, flight.docked) = (None, false);
+                    flight.set_refit(None);
                 }
                 continue;
             }
@@ -474,7 +620,7 @@ impl SimWorld {
                 // An attack-move explicitly authorizes engaging targets along its route.
                 OrderKind::AttackMove => combat.target,
                 // Fire-control targets cannot create movement orders by themselves.
-                OrderKind::Idle | OrderKind::Move => None,
+                OrderKind::Idle | OrderKind::Move | OrderKind::Refit => None,
             };
             // A bomber with a gun, after an aircraft, flies as a fighter: its bomb is for the
             // ground, so it makes no bombing passes at a plane.
@@ -505,18 +651,37 @@ impl SimWorld {
             let mut formation_pace = None;
             if let Some(index) = staging {
                 let spot = &mut stagings[index];
-                if here.distance_squared(&spot.center) > wide_mul(close, close) {
+                // Once in line, it circles within a turn or two of the airfield, and lands from
+                // there: one turning too wide to come within `close` again would circle it for good.
+                let holding = close + radius.saturating_mul(fp_int(2));
+                let reach = if flight.waiting_since == u32::MAX { close } else { holding };
+                if here.distance_squared(&spot.center) > wide_mul(reach, reach) {
                     heading_for = Some(spot.center);
-                } else if spot.used + flight.size <= spot.slots {
-                    // Lands on the first pad free, and waits overhead while they are all taken.
-                    flight.docked = true;
-                    flight.pad = spot.used;
-                    spot.used += flight.size;
-                    let pad = spot.pad(flight.pad);
-                    position.0 = Vec3Fp::new(pad.x, pad.y, terrain.height_at(pad) + stats.radius);
-                    velocity.0 = Vec3Fp::ZERO;
-                    (flight.speed, flight.altitude) = (Fp::ZERO, Fp::ZERO);
-                    continue;
+                } else {
+                    // Over it, it joins the line for a pad, if it is not in it already, and keeps
+                    // its place there even if its circling takes it out a way.
+                    if flight.waiting_since == u32::MAX {
+                        flight.waiting_since = tick;
+                        let at = spot.line.partition_point(|waiting| *waiting < (tick, id));
+                        spot.line.insert(at, (tick, id));
+                    }
+                    // Only the first in line lands, on the first pad free for it; the rest
+                    // circle overhead, in turn, behind it, even those small enough for a pad
+                    // that is free (the design owner, 2026-12-12: they wait in order to dock).
+                    let first = spot.line.first().is_some_and(|waiting| waiting.1 == id);
+                    if let Some(pad) = spot.free_pad(flight.size).filter(|_| first) {
+                        spot.line.remove(0);
+                        flight.waiting_since = u32::MAX;
+                        flight.docked = true;
+                        flight.pad = pad;
+                        spot.used += flight.size;
+                        spot.taken |= pad_mask(pad, flight.size);
+                        let pad = spot.pad(pad, flight.size);
+                        position.0 = Vec3Fp::new(pad.x, pad.y, terrain.height_at(pad) + stats.radius);
+                        velocity.0 = Vec3Fp::ZERO;
+                        (flight.speed, flight.altitude) = (Fp::ZERO, Fp::ZERO);
+                        continue;
+                    }
                 }
             } else if heading_for.is_none() && order.kind != OrderKind::Idle && flight.move_landing.is_none() {
                 let goal = flow.goal(order.route).unwrap_or(here);

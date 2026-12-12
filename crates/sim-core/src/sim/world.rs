@@ -321,6 +321,19 @@ pub enum PlanStepKind {
     Patrol,
 }
 
+/// One of the viewer's aircraft on a trip to refuel and be repaired (`Flight::refit`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RefitView {
+    pub aircraft: SimId,
+    /// The airfield it is going to, waiting over, or on.
+    pub staging: SimId,
+    /// On a pad.
+    pub docked: bool,
+    /// Its place in the line waiting over the airfield for a pad, from 1 for the next to land,
+    /// or 0 while it is on its way or on a pad.
+    pub place: u16,
+}
+
 /// One place a unit intends to go or work, as raw `Fp` bits.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanStep {
@@ -714,6 +727,8 @@ pub struct SimSnapshot {
     pub cloaks: Vec<(SimId, bool, bool)>,
     /// Submarines in the snapshot that are on the surface, sorted.
     pub surfaced: Vec<SimId>,
+    /// The viewer's aircraft on trips to refuel and be repaired, sorted by aircraft.
+    pub refits: Vec<RefitView>,
     /// The viewer's finished, unpaused intel structures that are not running for want of energy.
     pub unpowered: Vec<SimId>,
     /// How far along the viewer's upgrades in place are, in thousandths, sorted by `SimId`.
@@ -1584,6 +1599,7 @@ impl SimWorld {
                 SimCommand::Teleport { units, point } => self.command_teleport(units, *point),
                 SimCommand::SelfDestruct { units } => self.command_self_destruct(units),
                 SimCommand::Refit { units, staging } => self.command_refit(units, *staging),
+                SimCommand::Dock { units, staging, queued } => self.command_dock(units, *staging, *queued),
                 SimCommand::Load { units, transport } => self.command_load(units, *transport),
                 SimCommand::Unload { transports, point } => self.command_unload(transports, *point),
                 other => self.apply_production_command(other),
@@ -1693,7 +1709,7 @@ impl SimWorld {
     }
 
     /// Puts an order at the end of a unit's queue: a builder's tasks, or the order queue.
-    fn enqueue_order(&mut self, id: SimId, order: Order) {
+    pub(super) fn enqueue_order(&mut self, id: SimId, order: Order) {
         let (_, entity) = self.find_unit(id).expect("orders are planned for live units");
         self.end_patrol(id, entity);
         if self.ecs.get::<&Builder>(entity).is_ok() {
@@ -1712,6 +1728,9 @@ impl SimWorld {
     /// as one given straight away does; if the target is gone, its route is handed back and
     /// nothing starts. Returns whether the order started.
     pub(super) fn start_queued_order(&mut self, id: SimId, order: Order) -> bool {
+        if order.kind == OrderKind::Refit {
+            return self.start_queued_refit(id, order);
+        }
         if order.kind == OrderKind::Attack {
             let Some(target) = self.flow_field.follow_target(order.route) else {
                 self.flow_field.release(order.route);
@@ -1785,7 +1804,9 @@ impl SimWorld {
         let mut index = 0;
         while index < self.order_queues.len() {
             let (id, entity) = self.order_queues[index];
-            if self.ecs.get::<&Order>(entity).expect("units have orders").kind == OrderKind::Idle {
+            // An aircraft gone to refuel goes on once it is done.
+            let refitting = self.ecs.get::<&Flight>(entity).is_ok_and(|flight| flight.refit.is_some());
+            if self.ecs.get::<&Order>(entity).expect("units have orders").kind == OrderKind::Idle && !refitting {
                 let mut queue = self.ecs.get::<&mut OrderQueue>(entity).expect("queue list only holds queues");
                 let next = queue.0.remove(0);
                 let finished = queue.0.is_empty();
@@ -1830,7 +1851,7 @@ impl SimWorld {
 
     /// Where a unit will be once it has done everything it has been told to, so that the
     /// next group order can line up from there.
-    fn planned_end(&self, entity: hecs::Entity, here: Vec2Fp) -> Vec2Fp {
+    pub(super) fn planned_end(&self, entity: hecs::Entity, here: Vec2Fp) -> Vec2Fp {
         let order_end = |order: &Order| order.slot.or_else(|| self.flow_field.goal(order.route));
         if let Ok(builder) = self.ecs.get::<&Builder>(entity) {
             match builder.tasks.last() {
@@ -1873,7 +1894,7 @@ impl SimWorld {
             let _ = self.ecs.remove_one::<DischargeOrder>(entity);
             // And an aircraft's trip to refuel.
             if let Ok(mut flight) = self.ecs.get::<&mut Flight>(entity) {
-                (flight.refit, flight.docked) = (None, false);
+                flight.set_refit(None);
             }
             // A new order cancels a commander's upgrade, enhancement, or teleport, and what was
             // spent on it is lost.
@@ -2028,7 +2049,7 @@ impl SimWorld {
     /// holds one reference to the route. With `from_planned_end`, a formation is lined up from
     /// where units will be after what they are already doing, instead of from where they are.
     /// With `travel`, a group of two or more also keeps that formation on the way.
-    fn plan_orders(
+    pub(super) fn plan_orders(
         &mut self,
         units: &[SimId],
         kind: OrderKind,
@@ -6264,6 +6285,7 @@ impl SimWorld {
             sensor_ranges,
             cloaks,
             surfaced: self.surfaced.clone(),
+            refits: viewer.map_or_else(Vec::new, |viewer| self.refits_for(viewer)),
             unpowered,
             upgrades,
             enhancements,
