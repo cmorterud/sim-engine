@@ -847,3 +847,28 @@ red = [
     { unit = "radar_t2", cell = [195, 135] },
     { unit = "t2_torpedo_bomber", count = 24, at = [4_600, 2_560], columns = 6, order = "attack" },
 ]
+
+[[scenario]]
+id = "base_on_a_hillside"
+title = "A T2 base on rolling hills"
+theme = "land"
+ground = "hills"
+shows = "A T2 base standing on rolling hills, with no flat ground under it. Every structure stands level on its concrete slab, and once built, the ground around the slab is graded flat to meet it, so no slab sinks into a slope."
+try = "Fly the camera low round the base and look at each slab from the downhill side and the uphill side. Then drive the scout up to the point defenses."
+blue = [
+    { unit = "t1_land_scout", count = 1, at = [700, 2_560] },
+]
+red = [
+    { unit = "land_factory_t2", cell = [180, 122] },
+    { unit = "power_generator_t2", cell = [186, 122] },
+    { unit = "power_generator_t2", cell = [189, 125] },
+    { unit = "power_generator_t2", cell = [186, 129] },
+    { unit = "power_generator_t2", cell = [181, 131] },
+    { unit = "power_generator_t3", cell = [191, 130] },
+    { unit = "power_generator", cell = [184, 134] },
+    { unit = "power_generator", cell = [186, 134] },
+    { unit = "energy_storage", cell = [178, 129] },
+    { unit = "radar_t2", cell = [192, 121] },
+    { unit = "t2_point_defense", cell = [175, 124] },
+    { unit = "t2_point_defense", cell = [175, 132] },
+]

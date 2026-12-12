@@ -13,6 +13,7 @@ use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use winit::window::Window;
 
 use super::camera::{Camera, HeightField};
+use super::grading::{grade, Pad};
 use super::instances::{InstanceBatches, UnitInstanceRaw};
 use super::meshes::{MeshSet, MeshVertex, Shape};
 use super::bloom::{self, Bloom};
@@ -355,6 +356,11 @@ pub struct Renderer {
     lowest_ground: f32,
     /// The ground's heights, for telling where shadows fall when leaving out what is out of sight.
     ground: HeightField,
+    /// The heights the terrain is drawn from before the ground round structures is graded
+    /// (grading.rs): the map's, with the coast rounded off once the water level is known.
+    drawn: HeightField,
+    /// The slabs the ground is graded round now, to grade it afresh when they change.
+    pads: Vec<Pad>,
     icon_scale: f32,
     fog_texture: wgpu::Texture,
     fog_side: u32,
@@ -430,15 +436,8 @@ impl Renderer {
         // follow the heights as drawn.
         let started = Instant::now();
         let drawn = smooth_coast(&self.ground, f64::from(level));
-        let samples = drawn.samples() as u32;
-        self.queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &self.height_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            bytemuck::cast_slice(drawn.heights()),
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(samples * 2), rows_per_image: Some(samples) },
-            wgpu::Extent3d { width: samples, height: samples, depth_or_array_layers: 1 },
-        );
-        let relief = relief_levels(&drawn);
-        self.relief_view = half_float_texture(&self.device, &self.queue, "relief", &relief.iter().map(|level| (level.side, level.texels.as_slice())).collect::<Vec<_>>());
+        self.drawn = HeightField::new(drawn.samples(), drawn.heights().to_vec(), drawn.cell_units(), drawn.units_per_step());
+        self.upload_terrain(&grade(&drawn, &self.pads));
         log::info!("coast rounded off in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         let started = Instant::now();
         let shore = ShoreField::bake(&drawn, f64::from(level));
@@ -453,6 +452,35 @@ impl Renderer {
         log::info!("land map baked in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         self.land_view = rgba_texture(&self.device, &self.queue, "land", &[(land.side() as u32, land.texels())]);
         self.bind_group = make_bind_group(&self.device, &self.bind_group_layout, self);
+    }
+
+    /// Draws the terrain from these heights: the grid, the light and colors that follow the
+    /// ground (relief.rs), and the culling of blocks by how high they reach.
+    fn upload_terrain(&mut self, heights: &HeightField) {
+        let samples = heights.samples() as u32;
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture { texture: &self.height_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(heights.heights()),
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(samples * 2), rows_per_image: Some(samples) },
+            wgpu::Extent3d { width: samples, height: samples, depth_or_array_layers: 1 },
+        );
+        let relief = relief_levels(heights);
+        self.relief_view = half_float_texture(&self.device, &self.queue, "relief", &relief.iter().map(|level| (level.side, level.texels.as_slice())).collect::<Vec<_>>());
+        self.height_ranges = HeightRanges::new(heights.samples(), heights.heights());
+    }
+
+    /// Grades the ground round structures' slabs (grading.rs), when they have changed since the
+    /// last frame: a structure finished, begun or gone.
+    fn grade_ground(&mut self, pads: &[Pad]) {
+        if pads == self.pads.as_slice() {
+            return;
+        }
+        let started = Instant::now();
+        self.pads = pads.to_vec();
+        let graded = grade(&self.drawn, pads);
+        self.upload_terrain(&graded);
+        self.bind_group = make_bind_group(&self.device, &self.bind_group_layout, self);
+        log::debug!("ground graded round {} slabs in {:.1} ms", pads.len(), started.elapsed().as_secs_f64() * 1000.0);
     }
 
     /// Draws land, sea and sky in this climate's colors from the next frame on.
@@ -986,6 +1014,8 @@ impl Renderer {
             water_level: -1.0e6,
             lowest_ground: heights.heights().iter().copied().min().map_or(0.0, |lowest| f32::from(lowest) * heights.units_per_step() as f32),
             ground: HeightField::new(heights.samples(), heights.heights().to_vec(), heights.cell_units(), heights.units_per_step()),
+            drawn: HeightField::new(heights.samples(), heights.heights().to_vec(), heights.cell_units(), heights.units_per_step()),
+            pads: Vec::new(),
             icon_scale,
             fog_texture,
             fog_side: fog_extent,
@@ -1067,6 +1097,7 @@ impl Renderer {
     }
 
     fn prepare(&mut self, scene: &FrameScene<'_>) {
+        self.grade_ground(&scene.instances.pads);
         let camera = scene.camera;
         let eye = camera.eye();
         let viewport = camera.viewport();

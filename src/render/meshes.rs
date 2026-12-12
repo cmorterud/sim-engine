@@ -510,10 +510,13 @@ pub enum Shape {
     /// A Directorate structure being raised: a flat ring of light round it, with four ceramic
     /// emitters on its rim that turn about it. Its sites have no scaffolding.
     SurveyRaiseRing,
+    /// The plain concrete footing under a structure's foundation on a slope, down to the ground
+    /// on the low side: as tall as it needs, with nothing on it to stretch.
+    Footing,
 }
 
 impl Shape {
-    pub const ALL: [Self; 235] = [
+    pub const ALL: [Self; 236] = [
         Self::Cube,
         Self::Commander,
         Self::CommanderLegs,
@@ -749,6 +752,7 @@ impl Shape {
         Self::SurveyGeneratorT2,
         Self::SurveyGeneratorT3,
         Self::SurveyRaiseRing,
+        Self::Footing,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -791,6 +795,7 @@ impl Shape {
                 | Self::Halo
                 | Self::SurveyRaiseRing
                 | Self::Apron
+                | Self::Footing
                 | Self::Beam
                 | Self::Cable
         )
@@ -818,6 +823,7 @@ impl Shape {
             | Self::SelectionRing
             | Self::SelectionBox
             | Self::Apron
+            | Self::Footing
             | Self::Beam
             | Self::Cable
             | Self::Round
@@ -2979,6 +2985,10 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             mesh.ball([0.0, 0.0, 0.16], 0.3, 10, 6);
             mesh.paint(Material::Glow);
             mesh.frustum([0.0, 0.0], [0.12, 0.2], [0.305, 0.305], 14);
+        }
+        Shape::Footing => {
+            mesh.paint(Material::Panel);
+            mesh.block([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
         }
         Shape::Apron => {
             mesh.paint(Material::Panel);

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_1_SQRT_2;
 
+use super::grading::Pad;
 use super::meshes::Shape;
 use super::pipeline::LOD_DOT_RATIO;
 use crate::sim::blueprints::{BlueprintDb, FactionId, Targets, WeaponDef, WeaponKind};
@@ -103,6 +104,11 @@ const RAISE_RING_TURNS: f64 = 0.2;
 /// world units, half of it below the ground so that it sits flush on a slope.
 const APRON_WIDTH: f32 = 1.1;
 const APRON_HEIGHT: f32 = 2.4;
+/// How far above the ground a unit's underside may be and still stand on it, in world units.
+const GROUNDED_WITHIN: f64 = 3.0;
+/// How far up into the foundation the concrete footing under it on a slope reaches, from the
+/// foundation's underside, in world units: a little, so that no gap shows between the two.
+const FOOTING_OVERLAP: f64 = 0.2;
 /// The faction's hull color, a pale grey-blue: every unit and structure's body is this, whatever
 /// it is and whoever's, and the team's color is on its trim. Until 2026-11-23 each kind of unit
 /// had a hull color of its own, a yellow engineer beside a tan tank, which read as many factions.
@@ -273,12 +279,15 @@ pub(super) fn painted(center: [f64; 3], size: [f32; 3], heading: [f32; 2], trim:
 /// Instances grouped by shape, ready for one draw per shape.
 pub struct InstanceBatches {
     by_shape: [Vec<UnitInstanceRaw>; Shape::COUNT],
+    /// The slabs structures stand on this frame, for grading the ground round them
+    /// (grading.rs), in the order of the structures' ids.
+    pub pads: Vec<Pad>,
 }
 
 // Arrays only derive `Default` up to 32 long.
 impl Default for InstanceBatches {
     fn default() -> Self {
-        Self { by_shape: std::array::from_fn(|_| Vec::new()) }
+        Self { by_shape: std::array::from_fn(|_| Vec::new()), pads: Vec::new() }
     }
 }
 
@@ -287,6 +296,7 @@ impl InstanceBatches {
         for batch in &mut self.by_shape {
             batch.clear();
         }
+        self.pads.clear();
     }
 
     pub fn push(&mut self, shape: Shape, instance: UnitInstanceRaw) {
@@ -412,6 +422,10 @@ pub struct Motion {
     /// The ground, for standing structures level on a slope. Without it, a structure stands at
     /// the height of the ground at its middle.
     ground: Option<crate::render::camera::HeightField>,
+    /// The ground as drawn, graded round finished structures (grading.rs), when it is: units on
+    /// the ground stand on it, raised or lowered from where the simulation has them by as much
+    /// as the grading moved the ground under them.
+    graded: Option<crate::render::camera::HeightField>,
     /// The clock the waves move on, in seconds, for ships riding the swell the water shows.
     pub wave_time: f64,
     /// The height of the map's water, if it has any.
@@ -496,6 +510,19 @@ impl Motion {
     }
 
     /// Gives it the map's ground, for standing structures level on slopes.
+    /// The ground graded round finished structures, or `None` where none is.
+    pub fn set_graded(&mut self, graded: Option<crate::render::camera::HeightField>) {
+        self.graded = graded;
+    }
+
+    /// How far the grading round structures moved the ground at a point, up or down.
+    fn graded_by(&self, x: f64, y: f64) -> f64 {
+        match (&self.ground, &self.graded) {
+            (Some(ground), Some(graded)) => graded.height_at(x, y) - ground.height_at(x, y),
+            _ => 0.0,
+        }
+    }
+
     pub fn set_ground(&mut self, ground: crate::render::camera::HeightField) {
         self.ground = Some(ground);
     }
@@ -503,18 +530,7 @@ impl Motion {
     /// The lowest and highest ground under a square `half` either way of a point, at every
     /// terrain corner in it and at its own corners.
     fn ground_under(&self, x: f64, y: f64, half: f64) -> Option<(f64, f64)> {
-        let ground = self.ground.as_ref()?;
-        let step = ground.cell_units().max(1.0);
-        let count = ((half * 2.0) / step).ceil() as i32;
-        let (mut low, mut high) = (f64::MAX, f64::MIN);
-        for row in 0..=count {
-            for column in 0..=count {
-                let at = |index: i32| (-half + f64::from(index) * step).min(half);
-                let height = ground.height_at(x + at(column), y + at(row));
-                (low, high) = (low.min(height), high.max(height));
-            }
-        }
-        Some((low, high))
+        Some(self.ground.as_ref()?.drawn_range(x, y, half))
     }
 
     /// Forgets units for which `keep` is false.
@@ -939,7 +955,7 @@ impl Motion {
     /// turn that lays it on the ground and rocks it, about the middle of its underside, and
     /// how far its tracks have crawled.
     fn ride(&mut self, unit: &UnitView, look: &UnitLook, center: [f64; 3], heading: [f32; 2], length: f32) -> (Tilt, [f32; 2]) {
-        let ground = self.ground.as_ref().map(|ground| ride::ground_points(center, heading, length).map(|[x, y]| ground.height_at(x, y)));
+        let ground = self.graded.as_ref().or(self.ground.as_ref()).map(|ground| ride::ground_points(center, heading, length).map(|[x, y]| ground.height_at(x, y)));
         let bottom = center[2] - f64::from(length) * 0.5;
         let shot = self.shots.get(&unit.id).map(|shot| {
             let aim = unit_vector(unit.aim).unwrap_or(heading);
@@ -1871,6 +1887,14 @@ pub fn build_unit_instances(
             let shape = look.map_or(Shape::Cube, |look| look.shape);
             let size = (f64::from(unit.radius) * RAW_TO_WORLD * 2.0) as f32;
             let mut center = interpolate(from, now, alpha);
+            // A unit on the ground stands on it as drawn, where it is graded round a structure.
+            if !unit.is_structure && look.is_some_and(|look| matches!(look.moves, Moves::Drives | Moves::Walks | Moves::Hovers | Moves::Stands)) {
+                let shift = motion.graded_by(center[0], center[1]);
+                let on_ground = motion.ground.as_ref().is_some_and(|ground| center[2] - f64::from(unit.radius) * RAW_TO_WORLD - ground.height_at(center[0], center[1]) < GROUNDED_WITHIN);
+                if shift != 0.0 && on_ground && motion.water.is_none_or(|water| center[2] - f64::from(unit.radius) * RAW_TO_WORLD > water) {
+                    center[2] += shift;
+                }
+            }
             // An aircraft just made lifts off its factory's bay floor, rather than appearing over it.
             if look.is_some_and(|look| matches!(look.moves, Moves::Flies | Moves::Hangs)) {
                 if before.is_none() && !motion.lifts.contains_key(&unit.id) {
@@ -2060,42 +2084,29 @@ pub fn build_unit_instances(
                     out.push(shape, body);
                 }
                 // The foundation it stands on, laid before it rises, a little wider than it: a level
-                // slab from the highest ground under it to below the lowest.
+                // slab at the highest ground under it, and on a slope, a plain concrete footing
+                // under that down below the lowest. The foundation is never stretched to reach:
+                // its concrete is the lower part of its box, and stretched, its top sank into
+                // the hill on the high side, and its corner marks grew into posts.
                 if look.is_some_and(|look| look.apron) {
                     let ground = center[2] - f64::from(height) * 0.5;
-                    let (bottom, top) = slab.map_or(
-                        (
-                            ground - f64::from(APRON_HEIGHT) * 0.5,
-                            ground + f64::from(APRON_HEIGHT) * 0.5,
-                        ),
-                        |(low, _)| {
-                            (
-                                low - f64::from(APRON_HEIGHT) * 0.5,
-                                ground + f64::from(APRON_HEIGHT) * 0.5,
-                            )
-                        },
-                    );
+                    let width = footprint * APRON_WIDTH;
                     // The soil around a land factory follows the map, outside its level slab.
                     // Portraits have no map ground. Both exits use the factory's fixed east-west axis.
                     if slab.is_some() && matches!(shape, Shape::Factory | Shape::FactoryT2 | Shape::FactoryT3 | Shape::FactoryT2Support | Shape::FactoryT3Support | Shape::SurveyFactory | Shape::SurveyFactoryT2 | Shape::SurveyFactoryT3 | Shape::SurveyFactoryT2Support | Shape::SurveyFactoryT3Support) {
-                        let width = footprint * APRON_WIDTH;
                         let yard = [-1.0, 0.3 + 0.7 * built, 0.0];
                         out.push(Shape::Scar, instance([center[0], center[1], ground], [2.0 * width, 1.4 * width, 1.0], NORTH, yard, NO_ICON, eye));
                     }
-                    let thick = (top - bottom) as f32;
-                    out.push(
-                        Shape::Apron,
-                        painted(
-                            [center[0], center[1], (top + bottom) * 0.5],
-                            [footprint * APRON_WIDTH, footprint * APRON_WIDTH, thick],
-                            NORTH,
-                            color,
-                            hull,
-                            hull,
-                            NO_ICON,
-                            eye,
-                        ),
-                    );
+                    out.push(Shape::Apron, painted([center[0], center[1], ground], [width, width, APRON_HEIGHT], NORTH, color, hull, hull, NO_ICON, eye));
+                    if let Some((low, _)) = slab {
+                        let underside = ground - f64::from(APRON_HEIGHT) * 0.5;
+                        let (bottom, top) = (low - f64::from(APRON_HEIGHT) * 0.5, underside + FOOTING_OVERLAP);
+                        if bottom < underside {
+                            out.push(Shape::Footing, painted([center[0], center[1], (top + bottom) * 0.5], [width, width, (top - bottom) as f32], NORTH, color, hull, hull, NO_ICON, eye));
+                        }
+                        // Once it is finished, the ground round it is graded level with it.
+                        out.pads.push(Pad { center: [center[0], center[1]], half: f64::from(width) * 0.5, level: ground, built: unit.built_permille >= 1000 });
+                    }
                 }
                 // The Directorate's rises through a ring of light on the ground, under a thin ring
                 // turning where its top will be.
@@ -3839,10 +3850,36 @@ mod tests {
         let body = &out.shape(Shape::Generator)[0];
         let foot = f64::from(body.model_matrix[3][2] - body.model_matrix[2][2] * 0.5);
         assert!((foot - high).abs() < 0.05, "it stands at the highest ground under it, {high}, not {foot}");
+        // The foundation keeps its own thickness, its concrete (the lower six tenths of its box)
+        // topping out just above where it stands; stretched, its top sank into the hill.
         let slab = &out.shape(Shape::Apron)[0];
-        let (slab_bottom, slab_top) = (f64::from(slab.model_matrix[3][2] - slab.model_matrix[2][2] * 0.5), f64::from(slab.model_matrix[3][2] + slab.model_matrix[2][2] * 0.5));
-        assert!(slab_bottom < low, "its slab reaches below the lowest ground, {low}: {slab_bottom}");
-        assert!(slab_top >= foot, "and up to where it stands: {slab_top} against {foot}");
+        assert!((slab.model_matrix[2][2] - APRON_HEIGHT).abs() < 1e-4, "the foundation is not stretched to reach the ground");
+        let (slab_bottom, concrete_top) = (f64::from(slab.model_matrix[3][2] - slab.model_matrix[2][2] * 0.5), f64::from(slab.model_matrix[3][2] + slab.model_matrix[2][2] * 0.1));
+        assert!(concrete_top > foot && concrete_top < foot + 0.5, "its concrete tops out just above where it stands: {concrete_top} against {foot}");
+        // A plain footing under it reaches below the lowest ground, up into the foundation.
+        let footing = &out.shape(Shape::Footing)[0];
+        let (footing_bottom, footing_top) = (f64::from(footing.model_matrix[3][2] - footing.model_matrix[2][2] * 0.5), f64::from(footing.model_matrix[3][2] + footing.model_matrix[2][2] * 0.5));
+        assert!(footing_bottom < low, "its footing reaches below the lowest ground, {low}: {footing_bottom}");
+        assert!(footing_top > slab_bottom, "and up into the foundation: {footing_top} against {slab_bottom}");
+        assert!(out.pads.len() == 1 && out.pads[0].built && (out.pads[0].half - half).abs() < 1e-3, "one finished slab to grade round: {:?}", out.pads);
+        assert!((out.pads[0].level - high).abs() < 0.05, "its ground is graded to where it stands");
+    }
+
+    /// On flat ground a structure needs no footing under its foundation.
+    #[test]
+    fn a_structure_on_flat_ground_has_no_footing() {
+        let db = BlueprintDb::standard();
+        let looks = unit_looks(&db);
+        let mut motion = Motion::new();
+        motion.set_ground(crate::render::camera::HeightField::new(101, vec![160; 101 * 101], 20.0, 1.0 / 16.0));
+        let raw = |value: f64| (value * 4096.0) as i32;
+        let mut generator = unit(1, 0);
+        (generator.blueprint, generator.is_structure, generator.radius) = (db.id("power_generator").0, true, raw(20.0));
+        (generator.x, generator.y, generator.z) = (raw(1_000.0), raw(1_000.0), raw(30.0));
+        let mut out = InstanceBatches::default();
+        build_unit_instances(&[], &[generator], 1.0, [0.0; 3], &[], &looks, &[], &Palette::default(), &mut motion, &mut out);
+        assert_eq!(out.shape(Shape::Apron).len(), 1);
+        assert!(out.shape(Shape::Footing).is_empty());
     }
 
     /// Each player's units wear the color they were given before the match; with ally colors

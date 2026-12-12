@@ -278,6 +278,7 @@ const fn ground_tag(ground: Ground) -> &'static str {
         Ground::Land => "Land",
         Ground::Water => "Sea",
         Ground::Shore => "Shore",
+        Ground::Hills => "Hills",
     }
 }
 

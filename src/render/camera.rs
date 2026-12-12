@@ -59,6 +59,63 @@ impl HeightField {
         let far = at(cx, cy + 1) + (at(cx + 1, cy + 1) - at(cx, cy + 1)) * tx;
         (near + (far - near) * ty) * self.units_per_step
     }
+
+    /// The height on the triangles the terrain draws at full detail, which split each cell
+    /// from its (1, 0) corner to its (0, 1) corner (`ground_at` in shaders.wgsl), rather than
+    /// blended across all four corners as `height_at` does: the two differ inside a cell.
+    pub fn drawn_height_at(&self, x: f64, y: f64) -> f64 {
+        let last = (self.samples - 1) as f64;
+        let fx = (x / self.cell_units).clamp(0.0, last - 1e-6);
+        let fy = (y / self.cell_units).clamp(0.0, last - 1e-6);
+        let (cx, cy) = (fx as usize, fy as usize);
+        let (tx, ty) = (fx - cx as f64, fy - cy as f64);
+        let at = |ix: usize, iy: usize| f64::from(self.heights[iy * self.samples + ix]);
+        let (a, b, c, d) = (at(cx, cy), at(cx + 1, cy), at(cx, cy + 1), at(cx + 1, cy + 1));
+        let height = if tx + ty <= 1.0 { a + (b - a) * tx + (c - a) * ty } else { d + (c - d) * (1.0 - tx) + (b - d) * (1.0 - ty) };
+        height * self.units_per_step
+    }
+
+    /// The lowest and highest the drawn ground goes (`drawn_height_at`) over the square
+    /// `half` either way of `x`, `y`: exactly, from every height sample inside it and every
+    /// point where its edge crosses a grid line or a cell's diagonal, the corners of the flat
+    /// triangles it covers. Probing it at points a cell apart missed the samples between them,
+    /// and a crest there showed through a structure's slab.
+    pub fn drawn_range(&self, x: f64, y: f64, half: f64) -> (f64, f64) {
+        let cell = self.cell_units;
+        let (min_x, max_x, min_y, max_y) = (x - half, x + half, y - half, y + half);
+        let (mut low, mut high) = (f64::MAX, f64::MIN);
+        let mut take = |px: f64, py: f64| {
+            let height = self.drawn_height_at(px, py);
+            (low, high) = (low.min(height), high.max(height));
+        };
+        let lines = |from: f64, to: f64| ((from / cell).ceil() as i64)..=((to / cell).floor() as i64);
+        for row in lines(min_y, max_y) {
+            for column in lines(min_x, max_x) {
+                take(column as f64 * cell, row as f64 * cell);
+            }
+        }
+        for (px, py) in [(min_x, min_y), (max_x, min_y), (min_x, max_y), (max_x, max_y)] {
+            take(px, py);
+        }
+        for edge in [min_y, max_y] {
+            for column in lines(min_x, max_x) {
+                take(column as f64 * cell, edge);
+            }
+            // The diagonals, where x + y is a whole number of cells.
+            for sum in lines(min_x + edge, max_x + edge) {
+                take(sum as f64 * cell - edge, edge);
+            }
+        }
+        for edge in [min_x, max_x] {
+            for row in lines(min_y, max_y) {
+                take(edge, row as f64 * cell);
+            }
+            for sum in lines(min_y + edge, max_y + edge) {
+                take(edge, sum as f64 * cell - edge);
+            }
+        }
+        (low, high)
+    }
 }
 
 pub struct Camera {
@@ -524,3 +581,23 @@ mod tests {
         assert!(camera.view_projection().is_finite());
     }
 }
+
+#[cfg(test)]
+mod height_field_tests {
+    use super::HeightField;
+
+    /// A crest along one row of samples, between the points a cell apart that the slab's
+    /// ground was once probed at, is found.
+    #[test]
+    fn the_drawn_range_finds_a_crest_between_probes() {
+        let samples = 11;
+        let heights = (0..samples * samples).map(|index| if index / samples == 5 { 160 } else { 0 }).collect();
+        let ground = HeightField::new(samples, heights, 20.0, 1.0 / 16.0);
+        // A square 33 either way of a point 10 off the crest's row: no probe a cell apart from
+        // its corner lands on the row.
+        let (low, high) = ground.drawn_range(100.0, 110.0, 33.0);
+        assert!((high - 10.0).abs() < 1e-9, "the crest's height: {high}");
+        assert!(low.abs() < 1e-9);
+    }
+}
+

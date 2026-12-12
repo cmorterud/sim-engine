@@ -7,6 +7,7 @@
 use super::camera::HeightField;
 use super::effects::Effects;
 use super::flora::Flora;
+use super::grading::{grade, Pad};
 use super::instances::{self, InstanceBatches, Motion, UnitLook};
 use super::links::{self, WorkBeam};
 use super::meshes::Shape;
@@ -71,7 +72,11 @@ pub struct WorldScene {
     pub motion: Motion,
     pub effects: Effects,
     pub looks: Vec<UnitLook>,
+    /// The map's ground, and the same graded round finished structures' slabs as the terrain
+    /// draws it (grading.rs), for what stands on it: cover, gulls, explosions' scorch.
+    base: HeightField,
     ground: HeightField,
+    pads: Vec<Pad>,
 }
 
 impl WorldScene {
@@ -79,7 +84,7 @@ impl WorldScene {
         let mut motion = Motion::new();
         // Structures stand level on slopes, on a slab down to the ground.
         motion.set_ground(copy_of(ground));
-        Self { motion, effects: Effects::new(), looks, ground: copy_of(ground) }
+        Self { motion, effects: Effects::new(), looks, base: copy_of(ground), ground: copy_of(ground), pads: Vec::new() }
     }
 
     /// Adds the world's instances for one frame to `out`, and notes what changed between the
@@ -95,6 +100,11 @@ impl WorldScene {
         motion.note_arms(&previous.arms, &current.arms);
         motion.note_beams(&current.landed, &current.units, looks);
         instances::build_unit_instances(&previous.units, &current.units, alpha, eye, frame.selected, looks, &current.work_links, frame.palette, motion, out);
+        if out.pads != self.pads {
+            self.pads.clone_from(&out.pads);
+            self.ground = grade(&self.base, &self.pads);
+            motion.set_graded(self.pads.iter().any(|pad| pad.built).then(|| copy_of(&self.ground)));
+        }
         // Explosions, missile trails, and wakes, made from the snapshots alone. The snapshot's
         // events come first, so that a new shell's look, from the weapon that fired it, is
         // known before it is drawn.
@@ -128,13 +138,13 @@ impl WorldScene {
         }
         for &(x, y) in &map.deposits {
             let (center_x, center_y) = ((f64::from(x) + 0.5) * cell, (f64::from(y) + 0.5) * cell);
-            let center = [center_x, center_y, ground.height_at(center_x, center_y) + 0.5];
+            let center = [center_x, center_y, self.base.height_at(center_x, center_y) + 0.5];
             out.push(Shape::Cube, instances::deposit_instance(center, cell * 0.8, eye));
         }
         // A vent is wider, as wide as the plant that goes on it.
         for &(x, y) in &map.vents {
             let (center_x, center_y) = ((f64::from(x) + 0.5) * cell, (f64::from(y) + 0.5) * cell);
-            let center = [center_x, center_y, ground.height_at(center_x, center_y) + 0.5];
+            let center = [center_x, center_y, self.base.height_at(center_x, center_y) + 0.5];
             out.push(Shape::Cube, instances::vent_instance(center, cell * 2.6, eye));
         }
         wrecks::build_wreck_instances(&previous.wrecks, &current.wrecks, alpha, eye, effects, looks, map.water, map.flora, motion.time, out);

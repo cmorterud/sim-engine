@@ -1,7 +1,8 @@
 //! The balance harness's grounds (2026-11-24), shared with the playtest scenarios that play its
 //! fights by hand (`data/scenarios.toml`): flat land, as every duel was before; open sea over the
 //! whole ground; or a shore, the sea in the west, on Blue's side, and land in the east, on Red's,
-//! for ships against what stands ashore.
+//! for ships against what stands ashore; or hills, rolling land with no flat stretch, for seeing
+//! how what stands on a slope looks.
 
 use serde::Deserialize;
 
@@ -19,6 +20,7 @@ pub enum Ground {
     Land,
     Water,
     Shore,
+    Hills,
 }
 
 /// The sea grounds, in units: the water's surface, the sea floor below it, as deep as every
@@ -27,6 +29,11 @@ pub enum Ground {
 const WATER_LEVEL: i32 = 100;
 const SEA_FLOOR: i32 = WATER_LEVEL - SEA_DEPTH_UNITS;
 const SHORE_LAND: i32 = 110;
+/// The hills: land as high as the shore's on the whole, rising this much in every hundred units
+/// to the east, under swells this high either way, about this far apart, in units.
+const HILLS_RISE: i32 = 6;
+const HILLS_SWELL: i32 = 34;
+const HILLS_SPACING: i32 = 560;
 
 impl Ground {
     /// Where the shore's land begins on a ground `map_units` across: west of the middle, so that a
@@ -42,6 +49,7 @@ impl Ground {
             Ground::Land => false,
             Ground::Water => true,
             Ground::Shore => x < Self::shore_x(map_units),
+            Ground::Hills => false,
         }
     }
 
@@ -59,6 +67,7 @@ impl Ground {
             Ground::Land => "flat open ground",
             Ground::Water => "open sea",
             Ground::Shore => "a shore, the sea in the west and land in the east",
+            Ground::Hills => "rolling hills, rising to the east",
         }
     }
 
@@ -71,6 +80,11 @@ impl Ground {
         let map_units = config.map_units;
         let cells = (map_units / TERRAIN_CELL_UNITS) as usize;
         let samples = cells + 1;
+        if self == Ground::Hills {
+            let heights = (0..samples * samples).map(|index| Self::hill_height(map_units, index % samples, index / samples) as i16).collect();
+            let terrain = Terrain::from_heights(map_units, heights, &vec![false; cells * cells], fp_int(-1000));
+            return SimWorld::with_terrain(config, seed, terrain);
+        }
         let shore = (Self::shore_x(map_units) / TERRAIN_CELL_UNITS) as usize;
         let ashore = |sample: usize| self == Ground::Shore && sample >= shore;
         let heights = (0..samples * samples).map(|index| ((if ashore(index % samples) { SHORE_LAND } else { SEA_FLOOR }) << HEIGHT_FRAC_BITS) as i16).collect();
@@ -78,5 +92,21 @@ impl Ground {
         let blocked: Vec<bool> = (0..cells * cells).map(|index| !ashore(index % cells)).collect();
         let terrain = Terrain::from_heights(map_units, heights, &blocked, fp_int(WATER_LEVEL));
         SimWorld::with_terrain(config, seed, terrain)
+    }
+
+    /// The hills' height at a sample, in height steps: a slope up to the east under two crossing
+    /// swells, a triangle wave smoothed into curves, from integers alone, so the same everywhere.
+    fn hill_height(map_units: i32, x: usize, y: usize) -> i32 {
+        let (x, y) = (x as i32 * TERRAIN_CELL_UNITS, y as i32 * TERRAIN_CELL_UNITS);
+        // A smooth swell from -1024 to 1024 with this period: a parabola each half.
+        let swell = |at: i32, period: i32| {
+            let phase = at.rem_euclid(period) * 2048 / period;
+            let half = phase % 1024;
+            let bump = half * (1024 - half) / 256;
+            if phase < 1024 { bump } else { -bump }
+        };
+        let rise = (x - map_units / 2) * HILLS_RISE / 100;
+        let swells = (swell(x, HILLS_SPACING) + swell(y + x / 3, HILLS_SPACING * 3 / 2)) * HILLS_SWELL / 2048;
+        (SHORE_LAND + rise + swells) << HEIGHT_FRAC_BITS
     }
 }
