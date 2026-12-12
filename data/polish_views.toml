@@ -228,3 +228,27 @@ frames = 20
 every = 1
 look_at = [1780, 2560, 190]
 
+
+# Structures on a slope stand level on their slabs, with the ground graded flat round them.
+[[view]]
+name = "hillside_base"
+scenario = "base_on_a_hillside"
+tick = 30
+look_at = [3720, 2560, 260]
+orbit = [250, 28]
+
+[[view]]
+name = "hillside_base_directorate"
+scenario = "base_on_a_hillside"
+tick = 30
+look_at = [3720, 2560, 260]
+orbit = [250, 28]
+factions = ["garrison", "directorate"]
+
+# Close and low, from the downhill side, on the T2 power generators.
+[[view]]
+name = "hillside_slab_close"
+scenario = "base_on_a_hillside"
+tick = 30
+look_at = [3700, 2540, 110]
+orbit = [290, 22]

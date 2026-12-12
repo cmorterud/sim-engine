@@ -204,7 +204,7 @@ impl SetPiece {
                 title: self.title.clone(),
                 // Only the scenarios page reads a theme; a set piece is filed by its ground.
                 theme: match self.ground {
-                    sim_core::sim::grounds::Ground::Land => sim_core::sim::playtest_scenarios::Theme::Land,
+                    sim_core::sim::grounds::Ground::Land | sim_core::sim::grounds::Ground::Hills => sim_core::sim::playtest_scenarios::Theme::Land,
                     sim_core::sim::grounds::Ground::Water => sim_core::sim::playtest_scenarios::Theme::Navy,
                     sim_core::sim::grounds::Ground::Shore => sim_core::sim::playtest_scenarios::Theme::Coast,
                 },
