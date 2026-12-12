@@ -1416,7 +1416,7 @@ impl Effects {
             let length = tumble.iter().map(|value| value * value).sum::<f32>().sqrt();
             let color = match index % 4 {
                 0 => team.map(|channel| channel * 0.7),
-                1 => super::instances::FACTION_HULL.map(|channel| channel * 0.55),
+                1 => super::instances::FACTION_HULL.map(|channel| channel * 0.8),
                 _ => CHARRED_PIECE,
             };
             if self.debris.len() >= MAX_DEBRIS {

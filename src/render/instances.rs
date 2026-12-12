@@ -109,12 +109,13 @@ const GROUNDED_WITHIN: f64 = 3.0;
 /// How far up into the foundation the concrete footing under it on a slope reaches, from the
 /// foundation's underside, in world units: a little, so that no gap shows between the two.
 const FOOTING_OVERLAP: f64 = 0.2;
-/// The faction's hull color, a pale grey-blue: every unit and structure's body is this, whatever
+/// The faction's hull color, a dark gunmetal: every unit and structure's body is this, whatever
 /// it is and whoever's, and the team's color is on its trim. Until 2026-11-23 each kind of unit
 /// had a hull color of its own, a yellow engineer beside a tan tank, which read as many factions.
-/// It is pale, and takes on none of the team's color, so that Blue's trim stands as far from it
-/// as Red's does: a stronger light blue with a little of the team's in it left Blue blue on blue.
-pub(super) const FACTION_HULL: [f32; 3] = [0.80, 0.86, 0.91];
+/// It takes on none of the team's color, so that Blue's trim stands as far from it as Red's does.
+/// Until 2026-12-12 it was a pale grey-blue (0.80, 0.86, 0.91), which read almost as white as
+/// the Survey Directorate's ceramic, so the two factions looked alike from the camera.
+pub(super) const FACTION_HULL: [f32; 3] = [0.40, 0.44, 0.48];
 /// The Survey Directorate's sealed white ceramic (#E6E3DC), its body in place of the Garrison
 /// Corps' grey-blue armor: a warmer, brighter white with no plates or bolts showing (`fs_unit`).
 pub(super) const SURVEY_CERAMIC: [f32; 3] = [0.90, 0.89, 0.86];
@@ -3309,7 +3310,10 @@ mod tests {
             assert!(apart >= 0.5, "{team:?}'s color is only {apart} from the hull's");
         }
         let [red, green, blue] = FACTION_HULL;
-        assert!(blue > green && green > red && red >= 0.7, "the hull is a pale blue: {FACTION_HULL:?}");
+        assert!(blue > green && green > red && blue <= 0.55, "the hull is a dark blue-grey: {FACTION_HULL:?}");
+        // Far from the Directorate's white ceramic, so the factions tell apart at a glance.
+        let from_ceramic = (0..3).map(|channel| (FACTION_HULL[channel] - SURVEY_CERAMIC[channel]).abs()).fold(f32::INFINITY, f32::min);
+        assert!(from_ceramic >= 0.35, "the Garrison's hull is only {from_ceramic} from the Directorate's");
     }
 
     /// A Directorate vehicle floats clear of the ground where a Garrison one sits on it, and
