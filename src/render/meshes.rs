@@ -2617,6 +2617,11 @@ fn survey_side(half: f32, bow_start: f32) -> Vec<[f32; 2]> {
     side
 }
 
+/// Whether the Survey Directorate's ships are single round hulls (true) or carry slim side
+/// floats as catamarans and trimarans (false). Cody wasn't sure of the floats (2026-12-12), so
+/// both are kept until he picks; the one not picked goes.
+const MONOHULL: bool = true;
+
 fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
     match shape {
         Shape::Cube => mesh.block([-0.5; 3], [0.5; 3]),
@@ -5845,14 +5850,18 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         // ships' do, down the middle hull.
         Shape::SurveyFrigate => {
             // A catamaran: two slim hulls under one wing deck, a raised pad forward for its gun.
-            for x in [-0.09_f32, 0.09] {
-                mesh.survey_float(x, [-0.5, 0.5], 0.04, -0.2);
+            if MONOHULL {
+                mesh.survey_hull(&survey_side(0.118, 0.18), 0.06);
+            } else {
+                for x in [-0.09_f32, 0.09] {
+                    mesh.survey_float(x, [-0.5, 0.5], 0.04, -0.2);
+                }
+                mesh.survey_wing_deck(0.12, [-0.4, 0.26], -0.19);
+                mesh.paint(Material::Hull);
+                mesh.lens([0.0, 0.2], -0.19, [0.07, 0.08], 0.03);
+                mesh.paint(Material::Trim);
+                mesh.prism(&rounded_outline(0.124, [-0.4, 0.26], 0.04), [-0.245, -0.225], [1.0, 1.0]);
             }
-            mesh.survey_wing_deck(0.12, [-0.4, 0.26], -0.19);
-            mesh.paint(Material::Hull);
-            mesh.lens([0.0, 0.2], -0.19, [0.07, 0.08], 0.03);
-            mesh.paint(Material::Trim);
-            mesh.prism(&rounded_outline(0.124, [-0.4, 0.26], 0.04), [-0.245, -0.225], [1.0, 1.0]);
             mesh.survey_teardrop(0.075, [-0.27, 0.1], 0.0);
             mesh.survey_mast(-0.05, -0.02, 0.38, 0.05);
             // A gold-foiled helipad on the stern.
@@ -5863,26 +5872,36 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         }
         Shape::SurveyDestroyer => {
             // A trimaran: a long, lean middle hull and an outrigger either side amidships.
-            mesh.survey_hull(&survey_side(0.068, 0.12), 0.1);
-            for x in [-0.15_f32, 0.15] {
-                mesh.survey_float(x, [-0.36, 0.14], 0.028, -0.22);
+            mesh.survey_hull(&survey_side(if MONOHULL { 0.076 } else { 0.068 }, 0.12), 0.1);
+            if !MONOHULL {
+                for x in [-0.15_f32, 0.15] {
+                    mesh.survey_float(x, [-0.36, 0.14], 0.028, -0.22);
+                }
+                mesh.survey_wing_deck(0.15, [-0.3, 0.06], -0.215);
             }
-            mesh.survey_wing_deck(0.15, [-0.3, 0.06], -0.215);
             // One long, low sealed deckhouse instead of funnels, rising to the bridge forward.
             mesh.survey_teardrop(0.058, [-0.32, 0.22], 0.04);
             mesh.survey_mast(0.08, 0.05, 0.42, 0.04);
             mesh.paint(Material::Metal);
-            for x in [-0.15_f32, 0.15] {
+            let tubes = if MONOHULL { 0.058 } else { 0.15 };
+            for x in [-tubes, tubes] {
                 mesh.beam([x, -0.3, -0.2], [x, -0.2, -0.2], 0.012, 0.012);
             }
         }
         Shape::SurveyCruiser => {
             // A trimaran whose outriggers carry its radar domes: from above still a cross.
-            mesh.survey_hull(&survey_side(0.1, 0.18), 0.08);
-            for x in [-0.2_f32, 0.2] {
-                mesh.survey_float(x, [-0.3, 0.2], 0.04, -0.22);
+            mesh.survey_hull(&survey_side(if MONOHULL { 0.125 } else { 0.1 }, 0.18), 0.08);
+            let domes = if MONOHULL { 0.15 } else { 0.2 };
+            if MONOHULL {
+                // A round-ended sponson across it amidships carries its radar domes past its sides.
+                mesh.paint(Material::Hull);
+                mesh.prism(&rounded_outline(0.2, [-0.07, 0.07], 0.06), [-0.3, -0.21], [1.0, 1.0]);
+            } else {
+                for x in [-0.2_f32, 0.2] {
+                    mesh.survey_float(x, [-0.3, 0.2], 0.04, -0.22);
+                }
+                mesh.survey_wing_deck(0.2, [-0.16, 0.12], -0.215);
             }
-            mesh.survey_wing_deck(0.2, [-0.16, 0.12], -0.215);
             mesh.survey_teardrop(0.09, [-0.24, 0.11], 0.0);
             // Its cruise missile cells, a flush field of dark hatches in gold foil down the spine.
             for (y0, y1, z) in [(0.12_f32, 0.3_f32, -0.16_f32)] {
@@ -5900,7 +5919,7 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
                 }
             });
             mesh.survey_teardrop(0.05, [-0.08, 0.08], 0.16);
-            for x in [-0.2_f32, 0.2] {
+            for x in [-domes, domes] {
                 mesh.paint(Material::Glass);
                 mesh.frustum([x, 0.0], [-0.21, -0.12], [0.07, 0.045], 8);
                 mesh.frustum([x, 0.0], [-0.12, -0.09], [0.045, 0.0], 8);
@@ -5910,11 +5929,13 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         Shape::SurveyBattleship => {
             // A long, heavy trimaran, the biggest of them: a broad middle hull for its three
             // turrets, outriggers the length of its citadel, and a wing deck between.
-            mesh.survey_hull(&survey_side(0.14, 0.22), 0.06);
-            for x in [-0.27_f32, 0.27] {
-                mesh.survey_float(x, [-0.44, 0.24], 0.05, -0.22);
+            mesh.survey_hull(&survey_side(if MONOHULL { 0.163 } else { 0.14 }, 0.22), 0.06);
+            if !MONOHULL {
+                for x in [-0.27_f32, 0.27] {
+                    mesh.survey_float(x, [-0.44, 0.24], 0.05, -0.22);
+                }
+                mesh.survey_wing_deck(0.27, [-0.3, 0.08], -0.205);
             }
-            mesh.survey_wing_deck(0.27, [-0.3, 0.08], -0.205);
             // One great sealed citadel amidships, stepped once, clear of the turrets.
             mesh.survey_teardrop(0.12, [-0.25, 0.06], -0.02);
             mesh.survey_teardrop(0.08, [-0.2, 0.03], 0.1);
@@ -5931,17 +5952,19 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
         Shape::SurveyBattlecruiser => {
             // A swept arrowhead: a long, narrow middle hull and short outriggers well aft,
             // reaching back past its stern like barbs.
-            mesh.survey_hull(&survey_side(0.08, 0.16), 0.0);
-            for x in [-0.2_f32, 0.2] {
-                mesh.survey_float(x, [-0.5, -0.04], 0.035, -0.22);
+            mesh.survey_hull(&survey_side(if MONOHULL { 0.087 } else { 0.08 }, 0.16), 0.0);
+            if !MONOHULL {
+                for x in [-0.2_f32, 0.2] {
+                    mesh.survey_float(x, [-0.5, -0.04], 0.035, -0.22);
+                }
+                mesh.paint(Material::Hull);
+                for sign in [-1.0_f32, 1.0] {
+                    let wing = [[0.06, -0.3], [0.2, -0.36], [0.2, -0.14], [0.06, 0.12]].map(|[x, y]| [x * sign, y]);
+                    mesh.prism(&wing, [-0.27, -0.215], [0.9, 1.0]);
+                }
+                mesh.paint(Material::Glow);
+                mesh.block([-0.17, -0.37, -0.26], [0.17, -0.355, -0.235]);
             }
-            mesh.paint(Material::Hull);
-            for sign in [-1.0_f32, 1.0] {
-                let wing = [[0.06, -0.3], [0.2, -0.36], [0.2, -0.14], [0.06, 0.12]].map(|[x, y]| [x * sign, y]);
-                mesh.prism(&wing, [-0.27, -0.215], [0.9, 1.0]);
-            }
-            mesh.paint(Material::Glow);
-            mesh.block([-0.17, -0.37, -0.26], [0.17, -0.355, -0.235]);
             // A sealed teardrop tower, swept forward to a point, and no funnels.
             mesh.survey_teardrop(0.082, [-0.27, 0.1], -0.04);
             mesh.survey_teardrop(0.06, [-0.19, 0.08], 0.09);
@@ -5953,7 +5976,8 @@ fn build_shape(shape: Shape, mesh: &mut MeshBuilder) {
             });
             // Its torpedo tubes, out of the front of each outrigger.
             mesh.paint(Material::Metal);
-            for x in [-0.2_f32, 0.2] {
+            let tubes = if MONOHULL { 0.07 } else { 0.2 };
+            for x in [-tubes, tubes] {
                 for tube in [-0.013_f32, 0.013] {
                     mesh.beam([x + tube, -0.08, -0.25], [x + tube, -0.02, -0.25], 0.009, 0.009);
                 }
