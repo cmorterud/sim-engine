@@ -301,7 +301,7 @@ impl Minimap {
                         actions.push(UiAction::MinimapOrder([x.round() as i32, y.round() as i32]));
                     }
                 }
-                response.on_hover_text("Click or drag to move the view. Right-click to send the selection there: Shift queues, Alt attack-moves, Ctrl keeps formation.");
+                response.on_hover_text("Click or drag to move the view. Right-click to send the selection there (or, with nothing selected, to move the view): Shift queues, Alt attack-moves, Ctrl keeps formation.");
             });
         });
         ctx.data_mut(|data| data.insert_temp(egui::Id::new(BELOW_MINIMAP), area.response.rect.bottom() + 6.0));

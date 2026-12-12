@@ -270,13 +270,18 @@ Usage: sim-engine [options]
 
 Controls:
   Left-drag or click   Select your units. A box over fighting units and engineers or
-                       structures selects only the fighting units, commander included
+                       structures selects only the fighting units. The commander is left
+                       out when other fighting units are in the box: click it, or box
+                       it alone (or with only engineers), to select it
   Double-click         Select all your units of that type on screen
   Shift + click        Add a unit to the selection, or remove it
   Shift (hold)         Show every unit's pending orders
   Shift + drag         Add a box of units to the selection
   Right-click          Attack an enemy, assist or repair a friend, reclaim a wreck,
-                       tree, or rock, move to the ground, or set a factory's rally point
+                       tree, or rock, move to the ground, or set a factory's rally point.
+                       Builders assist what builds or upgrades (factories, silos,
+                       extractors, radars) and repair everything else. With nothing
+                       selected, centers the view on the spot, at the same zoom
   Shift + a factory unit  Queue 5 at a time, by button or key
   Shift + drag an icon Move an order or rally point somewhere else
   Shift + right-click  Queue the order after what the selection is already doing
@@ -2192,13 +2197,28 @@ fn right_click_refusal(session: &Session, selection: &Selection, camera: &Camera
 
 /// Sends orders planned from a click, and shows what happened. Returns whether anything was ordered.
 fn send_orders(session: &Session, selection: &Selection, map: &MapInfo, feedback: &mut OrderFeedback, orders: Vec<SimCommand>, ground: Option<[f64; 2]>, reason: &str) -> bool {
-    let reason = if selection.selected().is_empty() { "No units selected" } else { reason };
+    let (orders, held) = spare_enhancing(session, orders);
+    let reason = if selection.selected().is_empty() {
+        "No units selected"
+    } else if held && orders.is_empty() {
+        sim_engine::input::orders::ENHANCING_HELD
+    } else {
+        reason
+    };
     feedback.show_orders(&orders, ground_point(ground, &map.heights), &map.blueprints, reason);
     let ordered = !orders.is_empty();
     for order in orders {
         session.send(order);
     }
     ordered
+}
+
+/// The orders, made safe for your units being enhanced or upgraded in place, such as a
+/// commander: only Stop cancels that.
+fn spare_enhancing(session: &Session, orders: Vec<SimCommand>) -> (Vec<SimCommand>, bool) {
+    let upgrading = session.current.units.iter().filter(|unit| unit.team == player_team() && !unit.is_structure && unit.upgrade.is_some()).map(|unit| unit.id);
+    let enhancing: Vec<SimId> = session.current.enhancing.iter().map(|&(id, _, _)| id).chain(upgrading).collect();
+    sim_engine::input::orders::leave_enhancing_alone(orders, &enhancing)
 }
 
 /// A move whose button is still down: it goes when the button comes up. Held past
@@ -2287,7 +2307,14 @@ fn issue_minimap_order(session: &Session, selection: &Selection, camera: &Camera
     let orders = if queued { queued_commands(orders) } else { orders };
     let orders = if formation { formation_commands(orders) } else { orders };
     let orders = if attack_move && !formation { spread_aircraft(orders, &session.current.units, &map.blueprints) } else { orders };
-    let reason = if selection.selected().is_empty() { "No units selected" } else { "The selected units cannot move" };
+    let (orders, held) = spare_enhancing(session, orders);
+    let reason = if selection.selected().is_empty() {
+        "No units selected"
+    } else if held && orders.is_empty() {
+        sim_engine::input::orders::ENHANCING_HELD
+    } else {
+        "The selected units cannot move"
+    };
     feedback.show_orders(&orders, ground_point(ground, &map.heights), &map.blueprints, reason);
     for order in orders {
         session.send(order);
@@ -2321,7 +2348,12 @@ fn start_patrol(session: &Session, selection: &Selection, map: &MapInfo, feedbac
         feedback.show_rejected(None, "No units selected that can patrol");
         return;
     }
-    let orders = sim_engine::input::orders::patrol_commands(&units, &session.current, &points, queued);
+    let (orders, held) = spare_enhancing(session, sim_engine::input::orders::patrol_commands(&units, &session.current, &points, queued));
+    let units: Vec<SimId> = units.into_iter().filter(|id| orders.iter().any(|order| matches!(order, SimCommand::Patrol { units, .. } if units.contains(id)))).collect();
+    if units.is_empty() {
+        feedback.show_rejected(None, if held { sim_engine::input::orders::ENHANCING_HELD } else { "No units selected that can patrol" });
+        return;
+    }
     // One line for the whole group, as if it were one order, counting each unit's own start.
     let summary = SimCommand::Patrol { units: units.clone(), points: std::iter::once(Vec2Fp::ZERO).chain(points.iter().copied()).collect(), queued };
     feedback.show_orders(std::slice::from_ref(&summary), None, &map.blueprints, "");
@@ -2379,7 +2411,10 @@ fn place_structures(
     let units = selection.selected().to_vec();
     for (index, &(cell_x, cell_y)) in valid.iter().enumerate() {
         feedback.add_marker(MarkerKind::Build, position_of((cell_x, cell_y)), None);
-        session.send(SimCommand::Build { units: units.clone(), blueprint, cell_x, cell_y, queued: queued || index > 0 });
+        // A unit being enhanced is queued it, so that the enhancement goes on.
+        for order in spare_enhancing(session, vec![SimCommand::Build { units: units.clone(), blueprint, cell_x, cell_y, queued: queued || index > 0 }]).0 {
+            session.send(order);
+        }
     }
     let blocked = cells.len() - valid.len();
     let mut label = match valid.len() {
@@ -3103,6 +3138,7 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
 
     let mut selection = Selection::default();
     selection.set_armed(sim_engine::input::selection::army_table(&map.blueprints));
+    selection.set_commanders(sim_engine::input::selection::commander_table(&map.blueprints));
     let mut placing: Option<BlueprintId> = None;
     let mut armed: Option<ArmedOrder> = None;
     // Where a Shift-drag row of structures began, while the button is held.
@@ -3426,8 +3462,12 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                                     armed = None;
                                                 }
                                                 let order = SimCommand::SpreadAttack { units, goal: Vec2Fp::new(Fp::from_num(point[0]), Fp::from_num(point[1])), queued: shift_held };
-                                                feedback.show_orders(std::slice::from_ref(&order), ground_point(ground, &map.heights), &map.blueprints, "");
-                                                session.send(order);
+                                                let (orders, held) = spare_enhancing(&session, vec![order]);
+                                                let reason = if held { sim_engine::input::orders::ENHANCING_HELD } else { "" };
+                                                feedback.show_orders(&orders, ground_point(ground, &map.heights), &map.blueprints, reason);
+                                                for order in orders {
+                                                    session.send(order);
+                                                }
                                             }
                                             None => feedback.show_rejected(None, "Click the ground to attack"),
                                         }
@@ -3509,6 +3549,13 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                 let queued = shift_held || !patrol_points.is_empty();
                                 if patrol_to_cursor(&session, &selection, &camera, &map, &mut feedback, queued) {
                                     patrol_points.push(Vec2Fp::ZERO);
+                                }
+                            } else if selection.selected().is_empty() {
+                                // With nothing selected there is nothing to order, so the camera
+                                // jumps to put the spot clicked in the middle of the view, at the
+                                // same zoom.
+                                if let Some([x, y]) = camera.screen_to_ground(selection.cursor(), &map.heights) {
+                                    camera.look_at(x, y, 0.0);
                                 }
                             } else {
                                 // Ctrl (or Cmd) makes a move a formation move. A move goes when
@@ -4494,10 +4541,12 @@ async fn run_windowed(mut seed: u64, mut options: Options, mut map_source: MapSo
                                     open_menu(&mut game_menu, &session);
                                 }
                                 UiAction::CenterCamera([x, y]) => camera.look_at(f64::from(x), f64::from(y), 0.0),
-                                UiAction::MinimapOrder([x, y]) if is_match => {
+                                UiAction::MinimapOrder([x, y]) if is_match && !selection.selected().is_empty() => {
                                     issue_minimap_order(&session, &selection, &camera, &map, &mut feedback, [f64::from(x), f64::from(y)], alt_held, shift_held, command_held);
                                 }
-                                UiAction::MinimapOrder(_) => {}
+                                // With nothing selected, or only watching, a right-click on the
+                                // minimap moves the view there, as a left-click does.
+                                UiAction::MinimapOrder([x, y]) => camera.look_at(f64::from(x), f64::from(y), 0.0),
                                 UiAction::SetPaused { units, paused } => {
                                     let word = if paused { "Paused" } else { "Resumed" };
                                     feedback.set_label(MarkerKind::Build, format!("{word}: {}", units.len()));
