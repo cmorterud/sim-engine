@@ -159,6 +159,23 @@ fn enemy_behind_a_wall() -> (SimWorld, SimId, SimId) {
     (world, shooter, target)
 }
 
+/// Two enemies behind a wall, nearer than one in the open: passing over one at a time, it took
+/// the other each time and never fired at the one it could hit (a Saddleback 3v3 soak,
+/// 2026-12-12: two Heavy Walkers held fire for good on each other).
+#[test]
+fn two_targets_behind_a_wall_do_not_hide_one_in_the_open() {
+    let (mut world, shooter, behind) = enemy_behind_a_wall();
+    let also_behind = passive_unit(&mut world, Team::Red, point(141, 102));
+    let open = passive_unit(&mut world, Team::Red, point(112, 130));
+    for _ in 0..300 {
+        world.advance_tick(&[]);
+    }
+    assert!(world.unit_health(open).is_none_or(|health| health < fp_int(100)), "it fires at the one it can hit");
+    assert_eq!(world.unit_health(behind), Some(fp_int(100)));
+    assert_eq!(world.unit_health(also_behind), Some(fp_int(100)));
+    let _ = shooter;
+}
+
 #[test]
 fn a_unit_does_not_shell_a_wall_in_front_of_its_target() {
     let (mut world, shooter, target) = enemy_behind_a_wall();
@@ -168,7 +185,7 @@ fn a_unit_does_not_shell_a_wall_in_front_of_its_target() {
     }
     assert_eq!(world.unit_health(target), Some(fp_int(100)));
     let combat = *world.ecs.get::<&Combat>(world.unit_entity(shooter).unwrap()).unwrap();
-    assert_eq!(combat.blocked.map(|(blocked, _)| blocked), Some(target));
+    assert!(combat.blocked.contains(target));
 }
 
 #[test]

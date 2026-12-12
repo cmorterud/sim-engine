@@ -201,6 +201,9 @@ pub enum UiAction {
     SetCloak { units: Vec<SimId>, on: bool },
     /// Bring the selected submarines up, or take them down.
     SetSurfaced { units: Vec<SimId>, surfaced: bool },
+    /// Send the selected aircraft to the nearest airfield to refuel and be repaired, after
+    /// what they are doing if Shift is held (`SimCommand::Dock`).
+    Refuel { units: Vec<SimId> },
     /// Start a field enhancement on these units.
     Enhance { units: Vec<SimId>, enhancement: EnhancementId },
     /// Several at once, from one key that several options share.
@@ -1262,6 +1265,12 @@ pub fn hotkey_action(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintD
     if letter == hotkeys::REPAIR && has_mobile_builders(snapshot, selected, db) && factory_menu(snapshot, selected, db).is_none() {
         return Some(UiAction::Arm(ArmedOrder::Repair));
     }
+    // And sends aircraft to refuel, with neither a factory nor a builder selected.
+    if letter == hotkeys::REFUEL && factory_menu(snapshot, selected, db).is_none() && !has_mobile_builders(snapshot, selected, db) {
+        if let Some(action) = refuel_action(snapshot, selected, db) {
+            return Some(action);
+        }
+    }
     // With a factory selected, the build keys are its bar's, and a builder's bar is not shown.
     let Some(menu) = factory_menu(snapshot, selected, db) else {
         let options = builder_options(snapshot, selected, db);
@@ -1378,6 +1387,53 @@ pub fn surface_action(snapshot: &SimSnapshot, selected: &[SimId], db: &Blueprint
     }
     let all_up = subs.iter().all(|id| snapshot.surfaced.binary_search(id).is_ok());
     Some(UiAction::SetSurfaced { units: subs, surfaced: !all_up })
+}
+
+/// The selected aircraft, which can be sent to refuel and be repaired at an airfield.
+pub fn refuel_action(snapshot: &SimSnapshot, selected: &[SimId], db: &BlueprintDb) -> Option<UiAction> {
+    let units: Vec<SimId> = selected
+        .iter()
+        .filter_map(|id| find_unit(snapshot, *id))
+        .filter(|unit| unit.blueprint != u16::MAX && !unit.remembered && db.get(BlueprintId(unit.blueprint)).is_air())
+        .map(|unit| unit.id)
+        .collect();
+    (!units.is_empty()).then_some(UiAction::Refuel { units })
+}
+
+/// Whether this team has a finished airfield to refuel at.
+pub fn has_airfield(snapshot: &SimSnapshot, team: Team, db: &BlueprintDb) -> bool {
+    snapshot
+        .units
+        .iter()
+        .any(|unit| unit.team == team && !unit.remembered && unit.built_permille == 1000 && unit.blueprint != u16::MAX && db.get(BlueprintId(unit.blueprint)).airfield.is_some())
+}
+
+/// An aircraft's trip to refuel, or what an airfield has on its pads and waiting over it, in
+/// words, for the selection panel.
+fn refit_status(snapshot: &SimSnapshot, id: SimId) -> Option<String> {
+    if let Ok(index) = snapshot.refits.binary_search_by_key(&id, |refit| refit.aircraft) {
+        let refit = snapshot.refits[index];
+        return Some(match (refit.docked, refit.place) {
+            (true, _) => "refuelling and repairing on a pad".to_string(),
+            (false, 0) => "flying to an airfield to refuel".to_string(),
+            (false, place) => format!("waiting for a pad, {} in line", ordinal(u32::from(place))),
+        });
+    }
+    let on = snapshot.refits.iter().filter(|refit| refit.staging == id && refit.docked).count();
+    let waiting = snapshot.refits.iter().filter(|refit| refit.staging == id && refit.place > 0).count();
+    (on + waiting > 0).then(|| format!("{on} on its pads, {waiting} waiting"))
+}
+
+/// 1st, 2nd, 3rd, 4th, ..., 11th, 12th, 13th, 21st.
+fn ordinal(number: u32) -> String {
+    let suffix = match (number % 10, number % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{number}{suffix}")
 }
 
 /// Cloaks the selected units that can cloak, unless they all are already, in which case it
@@ -1611,7 +1667,11 @@ fn task_icon(task: &BuildTask) -> ChipIcon {
         BuildTask::Reclaim { .. } => ChipIcon::Order(Glyph::Reclaim),
         BuildTask::Repair { .. } | BuildTask::Finish { .. } => ChipIcon::Order(Glyph::Repair),
         BuildTask::Capture { .. } => ChipIcon::Order(Glyph::Capture),
-        BuildTask::Walk { order, .. } => ChipIcon::Order(if order.kind == OrderKind::AttackMove { Glyph::AttackMove } else { Glyph::Move }),
+        BuildTask::Walk { order, .. } => ChipIcon::Order(match order.kind {
+            OrderKind::AttackMove => Glyph::AttackMove,
+            OrderKind::Refit => Glyph::Refuel,
+            _ => Glyph::Move,
+        }),
     }
 }
 
@@ -1623,7 +1683,12 @@ pub fn task_name(task: &BuildTask, db: &BlueprintDb) -> String {
         BuildTask::Reclaim { .. } => "Reclaim".to_string(),
         BuildTask::Repair { .. } | BuildTask::Finish { .. } => "Repair".to_string(),
         BuildTask::Capture { .. } => "Capture".to_string(),
-        BuildTask::Walk { order, .. } => if order.kind == OrderKind::AttackMove { "Attack-move" } else { "Move" }.to_string(),
+        BuildTask::Walk { order, .. } => match order.kind {
+            OrderKind::AttackMove => "Attack-move",
+            OrderKind::Refit => "Refuel and repair",
+            _ => "Move",
+        }
+        .to_string(),
     }
 }
 
@@ -2708,6 +2773,7 @@ fn selection_info(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
                 notes.extend(stock_status(snapshot, first.id, db));
                 notes.extend(intel_status(snapshot, first.id));
                 notes.extend(cargo_status(snapshot, first.id));
+                notes.extend(refit_status(snapshot, first.id));
                 if !notes.is_empty() {
                     ui.label(egui::RichText::new(notes.join(", ")).size(11.0).color(hud::DIM_TEXT));
                 }
@@ -2843,6 +2909,15 @@ fn toggle_buttons(ui: &mut egui::Ui, snapshot: &SimSnapshot, selected: &[SimId],
             (Glyph::Dive, "Dive\nTake them back down, where only torpedoes reach them and only sonar finds them.")
         };
         if glyph_button(ui, glyph, "", !*surfaced, hint).clicked() {
+            actions.push(action);
+        }
+    }
+    if let Some(action) = refuel_action(snapshot, selected, db) {
+        // R is a factory's Repeat or a builder's Repair, when there is one to take it.
+        let key = if menu.is_none() && !has_mobile_builders(snapshot, selected, db) { hotkeys::key_name(hotkeys::REFUEL) } else { String::new() };
+        let shown = if key.is_empty() { String::new() } else { format!("[{key}] ") };
+        let hint = format!("{shown}Refuel and repair\nFly to the nearest airfield, wait in line for a free pad, and land there until refuelled and repaired. Shift: after their other orders.");
+        if glyph_button(ui, Glyph::Refuel, &key, false, &hint).clicked() {
             actions.push(action);
         }
     }
@@ -5245,6 +5320,31 @@ mod tests {
         current.sensor_ranges = vec![crate::sim::world::SensorRangeView { center: [200 * 4096, 200 * 4096], radar: 100 * 4096, deep_scan: 0 }];
         assert!(senses_spot(&current, [250.0, 250.0]), "on radar");
         assert!(!senses_spot(&current, [300.0, 300.0]));
+    }
+
+    #[test]
+    fn r_sends_aircraft_to_refuel_unless_a_builder_takes_it_for_repair() {
+        let db = BlueprintDb::standard();
+        let mut current = commander_and_engineer(&db);
+        let mut plane = unit(30, 50.0);
+        plane.blueprint = db.id("t1_interceptor").0;
+        current.units.push(plane);
+        current.units.sort_unstable_by_key(|unit| unit.id);
+        let r = |selected: &[SimId]| hotkey_action(&current, selected, &db, hotkeys::REFUEL, BuildTiers::default(), None);
+        assert_eq!(r(&[SimId(30)]), Some(UiAction::Refuel { units: vec![SimId(30)] }));
+        assert_eq!(r(&[SimId(12), SimId(30)]), Some(UiAction::Refuel { units: vec![SimId(30)] }), "only the aircraft go");
+        assert_eq!(r(&[SimId(10), SimId(30)]), Some(UiAction::Arm(ArmedOrder::Repair)), "with a builder selected, R repairs");
+        assert_eq!(r(&[SimId(12)]), None, "nothing to refuel");
+        // Each in turn, with how many are on its pads and waiting over it.
+        current.refits = vec![
+            crate::sim::world::RefitView { aircraft: SimId(30), staging: SimId(40), docked: false, place: 2 },
+            crate::sim::world::RefitView { aircraft: SimId(31), staging: SimId(40), docked: true, place: 0 },
+        ];
+        assert_eq!(refit_status(&current, SimId(30)).as_deref(), Some("waiting for a pad, 2nd in line"));
+        assert_eq!(refit_status(&current, SimId(31)).as_deref(), Some("refuelling and repairing on a pad"));
+        assert_eq!(refit_status(&current, SimId(40)).as_deref(), Some("1 on its pads, 1 waiting"));
+        assert_eq!(ordinal(11), "11th");
+        assert_eq!(ordinal(23), "23rd");
     }
 
     #[test]

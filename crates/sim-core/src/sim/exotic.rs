@@ -190,7 +190,7 @@ impl SimWorld {
                 && tier < EXPERIMENTAL_TIER;
             if !liftable {
                 let mut combat = self.ecs.get::<&mut Combat>(holder).expect("units have combat");
-                combat.blocked = Some((target_id, tick + BLOCKED_TARGET_TICKS));
+                combat.blocked.add(target_id, tick + BLOCKED_TARGET_TICKS);
                 combat.target = None;
                 continue;
             }

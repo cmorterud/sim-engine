@@ -199,6 +199,8 @@ pub enum Glyph {
     BuildMissile,
     /// The game menu: three bars.
     Menu,
+    /// Refuel and repair at an airfield: a drop of fuel, with a green plus beside it.
+    Refuel,
 }
 
 /// Draws a glyph inside `rect`. Each order has its own shape as well as its own color, so that
@@ -378,6 +380,19 @@ pub fn draw_glyph(painter: &egui::Painter, rect: Rect, glyph: Glyph) {
             let plus = Stroke::new((r * 0.22).max(1.8), green);
             painter.line_segment([at(0.55, -0.35), at(0.55, 0.45)], plus);
             painter.line_segment([at(0.15, 0.05), at(0.95, 0.05)], plus);
+        }
+        Glyph::Refuel => {
+            // A drop of fuel on the left: a point at the top widening to a round bottom.
+            let (x, y) = (-0.3, 0.25);
+            let mut drop = vec![at(x, -0.85)];
+            drop.extend((0..=10).map(|index| {
+                let angle = std::f32::consts::PI * (index as f32 / 10.0);
+                at(x + 0.5 * angle.cos(), y + 0.5 * angle.sin())
+            }));
+            painter.add(Shape::convex_polygon(drop, yellow, Stroke::NONE));
+            let plus = Stroke::new((r * 0.22).max(1.8), green);
+            painter.line_segment([at(0.6, -0.5), at(0.6, 0.3)], plus);
+            painter.line_segment([at(0.2, -0.1), at(1.0, -0.1)], plus);
         }
         Glyph::Menu => {
             let gray = Color32::from_rgb(200, 210, 222);

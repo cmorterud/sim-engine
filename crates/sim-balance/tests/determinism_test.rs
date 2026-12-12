@@ -466,18 +466,24 @@ fn every_hashed_field_changes_the_checksum() {
         &|w| w.ecs.get::<&mut Combat>(entity).unwrap().ticks_until_ready -= 1,
     );
     // Nothing is blocked yet, which hashes as no target until tick 0. Each part must count alone.
-    assert_eq!(world.ecs.get::<&Combat>(entity).unwrap().blocked, None);
+    assert!(world.ecs.get::<&Combat>(entity).unwrap().blocked.is_empty());
     assert_changes(
         "blocked target",
         &mut world,
-        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked = Some((SimId(7), 0)),
-        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked = None,
+        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked.0[0] = Some((SimId(7), 0)),
+        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked = sim_core::sim::components::Blocked::NONE,
+    );
+    assert_changes(
+        "a second blocked target",
+        &mut world,
+        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked.0[1] = Some((SimId(7), 0)),
+        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked = sim_core::sim::components::Blocked::NONE,
     );
     assert_changes(
         "blocked until",
         &mut world,
-        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked = Some((SimId(u32::MAX), 1)),
-        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked = None,
+        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked.0[0] = Some((SimId(u32::MAX), 1)),
+        &|w| w.ecs.get::<&mut Combat>(entity).unwrap().blocked = sim_core::sim::components::Blocked::NONE,
     );
     for (name, spot) in [("ground target", Vec2Fp::ZERO), ("ground target x", Vec2Fp::new(one_bit, Fp::ZERO)), ("ground target y", Vec2Fp::new(Fp::ZERO, one_bit))] {
         assert_changes(

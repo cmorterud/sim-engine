@@ -25,6 +25,9 @@ pub const REPEAT: char = 'R';
 /// Shared with Repeat, as builders have no queue to repeat: with builders selected and no
 /// factory, R arms a repair.
 pub const REPAIR: char = 'R';
+/// Shared with Repeat and Repair too, as aircraft are neither factories nor builders: with
+/// aircraft selected and no factory or builder, R sends them to refuel and be repaired.
+pub const REFUEL: char = 'R';
 /// With silos selected (the missile launchers, the strategic missile defense, the missile
 /// submarine), and no factory or builder bar to take it: build one more missile.
 pub const BUILD_MISSILE: char = 'B';

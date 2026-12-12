@@ -1675,3 +1675,134 @@ fn mirror_image_flights_in_formation_stay_mirror_images() {
         }
     }
 }
+
+#[test]
+fn refuel_and_repair_sends_aircraft_to_the_nearest_airfield_of_their_team() {
+    let mut world = world();
+    let near = world.spawn_finished_structure(world.blueprints.id("airfield"), Team::Blue, 100, 100).unwrap();
+    let far = world.spawn_finished_structure(world.blueprints.id("airfield"), Team::Blue, 230, 230).unwrap();
+    let enemy = world.spawn_finished_structure(world.blueprints.id("airfield"), Team::Red, 110, 110).unwrap();
+    let interceptor = spawn(&mut world, "t1_interceptor", Team::Blue, point(2_400, 2_400));
+    let other = spawn(&mut world, "t1_interceptor", Team::Blue, point(4_400, 4_400));
+    world.advance_tick(&[SimCommand::Dock { units: vec![interceptor, other], staging: None, queued: false }]);
+    assert_eq!(flight(&world, interceptor).refit, Some(near), "never the enemy's {enemy:?}, though it is nearer");
+    assert_eq!(flight(&world, other).refit, Some(far));
+    // Named, it is that one, and the enemy's is refused.
+    world.advance_tick(&[SimCommand::Dock { units: vec![interceptor], staging: Some(far), queued: false }]);
+    assert_eq!(flight(&world, interceptor).refit, Some(far));
+    world.advance_tick(&[SimCommand::Dock { units: vec![other], staging: Some(enemy), queued: false }]);
+    assert_eq!(flight(&world, other).refit, Some(far), "an order it cannot carry out changes nothing");
+    let docked = (0..400).any(|_| {
+        world.advance_tick(&[]);
+        flight(&world, other).docked
+    });
+    assert!(docked);
+}
+
+#[test]
+fn a_queued_refuel_waits_for_the_orders_before_it_and_the_next_order_waits_for_it() {
+    let mut world = world();
+    let staging = world.spawn_finished_structure(world.blueprints.id("airfield"), Team::Blue, 100, 100).unwrap();
+    let interceptor = spawn(&mut world, "t1_interceptor", Team::Blue, point(1_000, 1_000));
+    world.ecs.get::<&mut sim_core::sim::components::Health>(world.unit_entity(interceptor).unwrap()).unwrap().current = fp_int(40);
+    world.advance_tick(&[SimCommand::Move { units: vec![interceptor], goal: point(4_000, 1_000) }]);
+    world.advance_tick(&[SimCommand::Dock { units: vec![interceptor], staging: None, queued: true }]);
+    world.advance_tick(&[SimCommand::QueueMove { units: vec![interceptor], goal: point(1_000, 4_000), attack: false }]);
+    assert_eq!(flight(&world, interceptor).refit, None, "not until its move is done");
+    // It flies its move first, then to the airfield, then on to its last move.
+    let mut set_out = None;
+    for tick in 0..1_500 {
+        world.advance_tick(&[]);
+        if flight(&world, interceptor).refit == Some(staging) {
+            set_out = Some(tick);
+            assert!(distance(&world, interceptor, point(4_000, 1_000)) < 600, "it sets out from the end of its move");
+            break;
+        }
+    }
+    let set_out = set_out.expect("it sets out to refuel");
+    assert!(set_out > 20, "after its move: tick {set_out}");
+    let mut done = false;
+    for _ in 0..800 {
+        world.advance_tick(&[]);
+        if flight(&world, interceptor).refit.is_none() {
+            done = true;
+            break;
+        }
+        assert_eq!(world.unit_order(interceptor).unwrap().kind, OrderKind::Idle, "its last move waits while it refuels");
+    }
+    assert!(done, "it is refuelled and repaired");
+    assert_eq!(world.unit_health(interceptor), Some(world.blueprints.get(world.blueprints.id("t1_interceptor")).health));
+    run(&mut world, 1_000);
+    assert!(distance(&world, interceptor, point(1_000, 4_000)) < 300, "then it flies its last move");
+}
+
+#[test]
+fn aircraft_waiting_for_a_pad_land_in_the_order_they_came() {
+    let mut world = world();
+    let staging = world.spawn_finished_structure(world.blueprints.id("airfield"), Team::Blue, 100, 100).unwrap();
+    // The farthest has the lowest id: id order is not the order they come in.
+    let late: Vec<SimId> = [3_400, 3_000, 2_600].iter().map(|&x| spawn(&mut world, "t1_air_scout", Team::Blue, point(x, 2_030))).collect();
+    // Four already over the airfield take the pads first.
+    let first: Vec<SimId> = (0..4).map(|index| spawn(&mut world, "t1_air_scout", Team::Blue, point(2_020 + index * 5, 2_030))).collect();
+    for &scout in late.iter().chain(&first) {
+        set_fuel(&mut world, scout, 0);
+        world.ecs.get::<&mut sim_core::sim::components::Health>(world.unit_entity(scout).unwrap()).unwrap().current = fp_int(1);
+    }
+    for &scout in &first {
+        // Long on the pad, so that the late ones have to wait: 400 ticks of filling up.
+        let mut flight = world.ecs.get::<&mut sim_core::sim::components::Flight>(world.unit_entity(scout).unwrap()).unwrap();
+        flight.max_fuel = 100_000;
+    }
+    world.advance_tick(&[SimCommand::Dock { units: late.iter().chain(&first).copied().collect(), staging: None, queued: false }]);
+    let mut landed: Vec<(u32, SimId)> = Vec::new();
+    let mut waited = false;
+    for tick in 0..2_000 {
+        world.advance_tick(&[]);
+        let docked = first.iter().chain(&late).filter(|&&scout| flight(&world, scout).docked).count();
+        assert!(docked <= 4, "four pads");
+        let view = world.snapshot_for(Some(Team::Blue));
+        waited |= view.refits.iter().any(|refit| refit.place == 3);
+        for &scout in &late {
+            if flight(&world, scout).docked && landed.iter().all(|seen| seen.1 != scout) {
+                landed.push((tick, scout));
+            }
+        }
+        if landed.len() == 3 {
+            break;
+        }
+    }
+    assert!(waited, "all three waited in line");
+    let order: Vec<SimId> = landed.iter().map(|seen| seen.1).collect();
+    assert_eq!(order, vec![late[2], late[1], late[0]], "first come, first landed: {landed:?}");
+    assert!(landed.windows(2).all(|pair| pair[0].0 < pair[1].0), "one at a time, in turn");
+    let _ = staging;
+}
+
+#[test]
+fn a_bigger_aircraft_first_in_line_waits_for_room_and_those_behind_wait_for_it() {
+    let mut world = world();
+    world.spawn_finished_structure(world.blueprints.id("airfield"), Team::Blue, 100, 100).unwrap();
+    // Three T1 aircraft on three of the four pads, a T2 gunship first in line, and a T1 behind.
+    let small: Vec<SimId> = (0..3).map(|index| spawn(&mut world, "t1_air_scout", Team::Blue, point(2_020 + index * 5, 2_030))).collect();
+    let gunship = spawn(&mut world, "t2_gunship", Team::Blue, point(2_500, 2_030));
+    let behind = spawn(&mut world, "t1_air_scout", Team::Blue, point(3_300, 2_030));
+    for &unit in small.iter().chain([&gunship, &behind]) {
+        set_fuel(&mut world, unit, 0);
+        world.ecs.get::<&mut sim_core::sim::components::Health>(world.unit_entity(unit).unwrap()).unwrap().current = fp_int(1);
+    }
+    world.advance_tick(&[SimCommand::Dock { units: small.clone(), staging: None, queued: false }]);
+    run(&mut world, 5);
+    world.advance_tick(&[SimCommand::Dock { units: vec![gunship, behind], staging: None, queued: false }]);
+    let mut gunship_landed = None;
+    for tick in 0..3_000 {
+        world.advance_tick(&[]);
+        if flight(&world, gunship).docked && gunship_landed.is_none() {
+            gunship_landed = Some(tick);
+        }
+        if flight(&world, behind).docked {
+            assert!(gunship_landed.is_some(), "the one behind never lands ahead of the gunship, though a pad was free (tick {tick})");
+            return;
+        }
+    }
+    panic!("both should land in time: gunship {gunship_landed:?}");
+}
